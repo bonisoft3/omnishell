@@ -1142,3 +1142,64 @@ Deno.test({
     assert(app.link("home").getAttribute("aria-current") === null, "previous route is no longer current");
   },
 });
+
+Deno.test({
+  name: "document splash stays through startup and is dismissed once before navigation",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const app = boot({slowCatalogues: ["pt-BR"]});
+    const splash = document.createElement("div");
+    splash.id = "pronto-splash";
+    document.body.prepend(splash);
+    const {createShell} = await import("./shell.js");
+    const starting = createShell({config: "./shell/shell.yaml", mount: app.mount});
+    await settle();
+    assert(document.getElementById("pronto-splash") === splash, "startup removed splash before a screen was ready");
+    app.releaseCatalogues();
+    await starting;
+    assert(!document.getElementById("pronto-splash"), "first presentation left splash over the screen");
+    await app.goto("/other");
+    assert(!document.getElementById("pronto-splash"), "navigation recreated the document splash");
+  },
+});
+
+Deno.test({
+  name: "startup errors dismiss the document splash so the failure is visible",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const app = boot({rejects: ["home"]});
+    const splash = document.createElement("div");
+    splash.id = "pronto-splash";
+    document.body.prepend(splash);
+    const {createShell} = await import("./shell.js");
+    let failure;
+    try {
+      await createShell({config: "./shell/shell.yaml", mount: app.mount});
+    } catch (error) {
+      failure = error;
+    }
+    assert(failure, "startup failure was swallowed");
+    assert(!document.getElementById("pronto-splash"), "splash concealed the error");
+    assert(app.mount.querySelector("[data-shell-error]"), "startup error was not displayed");
+  },
+});
+
+Deno.test({
+  name: "the document splash cannot cover the sign-in gate awaiting a session",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const app = boot({config: CONFIG_YAML + "\nauth: {required: true, service: /auth, providers: []}\n"});
+    const splash = document.createElement("div");
+    splash.id = "pronto-splash";
+    document.body.prepend(splash);
+    const {createShell} = await import("./shell.js");
+    const starting = createShell({config: "./shell/shell.yaml", mount: app.mount});
+    await settle();
+    assert(!document.getElementById("pronto-splash"), "splash concealed sign-in while boot awaited a session");
+    assert(app.mount.querySelector(".shell-login"), "sign-in gate was not mounted");
+    void starting;
+  },
+});

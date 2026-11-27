@@ -2,7 +2,7 @@
 //
 //   omnishell read markup <appDir>
 //   omnishell read markup --self-test
-//   read-markup.ts --actors-stdin <appDir>  # {actors, screens} from authored declarations
+//   read-markup.ts --actors-stdin <appDir>  # {actors, screens, splash?} from authored declarations
 //
 // The terminal publishes the markup's grammar, so it publishes the readings of
 // it too (interpreter/lint.ts, interpreter/fragment.js). A compiler needs the
@@ -55,6 +55,8 @@
 // the run exits 1 having printed nothing: a partial projection would be read
 // as an app whose screens say less than they do.
 
+import { parseHTML } from "npm:linkedom@0.18.4";
+import { markupViolations } from "./interpreter/markup.js";
 import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
 import { machineShape, parseFilterSpec } from "./interpreter/fragment.js";
 
@@ -112,6 +114,17 @@ export function projectScreen(html: string, actors: Record<string, unknown> = {}
   return { handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], machines };
 }
 
+export function splashErrors(html: string): string[] {
+  const { document } = parseHTML("<!doctype html><html><body></body></html>");
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const errors = markupViolations(template.content);
+  for (const el of template.content.querySelectorAll("html, head, body, iframe, link, style, #app, #pronto-splash")) {
+    errors.push(`<${el.localName}> is not static splash content or uses a shell-owned id`);
+  }
+  return errors;
+}
+
 /** Authored screens keyed by declaration name, or filename for standalone use. */
 export async function projectApp(
   appDir: URL,
@@ -166,6 +179,10 @@ export function selfTest(): { failures: string[] } {
   const html = `<main data-live="match" data-reads="round" data-on-mutation="table">` +
     `<div data-live="held" data-filter="id=eq.the" data-empty-row='{"id":"the","state":"off"}' ` +
     `data-machine='${JSON.stringify(chart)}'></div></main>`;
+  check("static splash markup", splashErrors('<p>Opening…</p><svg><circle r="2"/></svg>'), []);
+  for (const html of ['<script src="/escape.js"></script>', '<img onerror="run()">', '<a href="java&#x73;cript:run()">', '<iframe src="/escape"></iframe>', '<div id="app"></div>']) {
+    check(`active splash refused: ${html}`, splashErrors(html).length > 0, true);
+  }
   check("the whole projection of one screen", projectScreen(html), {
     handlers: ["table"],
     adapters: [],
@@ -345,6 +362,7 @@ export async function run(args: string[]): Promise<void> {
   const input = fromStdin ? JSON.parse(await new Response(Deno.stdin.readable).text()) : {};
   if (input === null || typeof input !== "object" || Array.isArray(input)) throw new Error("read-markup: input must be a JSON object");
   const { screens, errors } = await projectApp(dir, input.actors, input.screens);
+  if (input.splash !== undefined) errors.push(...splashErrors(input.splash).map(error => `surface.splash.html: ${error}`));
   for (const e of errors) console.error(`read-markup: ${e}`);
   if (errors.length > 0) Deno.exit(1);
   console.log(JSON.stringify({ screens }));

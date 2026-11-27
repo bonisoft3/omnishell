@@ -328,17 +328,21 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// (pronto/emit.cue-owned, not declared here). Their CONTENT comes from
 		// assets below; see _shellHtmlAsset. design.css isn't listed here —
 		// it's #App's own generated file, nothing omnishell-specific about it.
-		entry: #Path
-		entry: *#Render.entry.source | string
-		css:   #Path
-		css:   *"shell/shell.css" | string
-		boot:  #Path
-		boot:  *"shell/boot.js" | string
-		sw:    #Path
-		sw:    *"offline-first-sw.js" | string
+		entry:        #Path
+		entry:        *#Render.entry.source | string
+		css:          #Path
+		css:          *"shell/shell.css" | string
+		boot:         #Path
+		boot:         *"shell/boot.js" | string
+		splash?:      {html: string, css: string}
+		_splash:      [if splash != _|_ {"<div id=\"pronto-splash\" role=\"status\">\(splash.html)</div>"}, ""][0]
+		_splashStyle: [if splash != _|_ {"<link rel=\"stylesheet\" href=\"./splash.css\">"}, ""][0]
+
+		sw: #Path
+		sw: *"offline-first-sw.js" | string
 
 		assets: {
-			html: strings.Replace(strings.Replace(
+			html: strings.Replace(strings.Replace(strings.Replace(strings.Replace(
 				strings.Replace(
 					strings.Replace(
 						strings.Replace(_shellHtmlAsset, "{description}", T.description, 1),
@@ -347,7 +351,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 					"{direction}", T.direction, 1,
 				),
 				"{modulepreload}", _preloadHtml, 1,
-			), "{sharedstyles}", _sharedStyles, 1)
+			), "{sharedstyles}", _sharedStyles, 1), "{splashstyle}", T.surface._splashStyle, 1), "{splash}", T.surface._splash, 1)
 			css:  _shellCssAsset
 			boot: *_bootJsAsset | string
 			sw:   _swJsAsset
@@ -608,13 +612,16 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 				// `just generate` from the program, and a design token or a seed
 				// row that does not reach the running container is a hot reload
 				// that works for some edits and not others.
-				{file: T.surface.entry, target: "/srv/\(T.surface.entry)", watch: true},
-				{file: T.surface.css, target: "/srv/\(T.surface.css)", watch: true},
-				{file: T.surface.boot, target: "/srv/\(T.surface.boot)", watch: true},
-				{file: T.surface.sw, target: "/srv/\(T.surface.sw)", watch: true},
-				{file: "shell/shell.yaml", target: "/srv/shell/shell.yaml", watch: true},
-				{file: "shell/shell.json", target: "/srv/shell/shell.json", watch: true},
-				{file: "shell/design.css", target: "/srv/shell/design.css", watch: true},
+				{file: T.surface.entry, target: "/srv/\(T.surface.entry)", watch: true}
+				{file: T.surface.css, target: "/srv/\(T.surface.css)", watch: true}
+				if T.surface.splash != _|_ {
+					{file: "shell/splash.css", target: "/srv/shell/splash.css", watch: true}
+				}
+				{file: T.surface.boot, target: "/srv/\(T.surface.boot)", watch: true}
+				{file: T.surface.sw, target: "/srv/\(T.surface.sw)", watch: true}
+				{file: "shell/shell.yaml", target: "/srv/shell/shell.yaml", watch: true}
+				{file: "shell/shell.json", target: "/srv/shell/shell.json", watch: true}
+				{file: "shell/design.css", target: "/srv/shell/design.css", watch: true}
 			],
 			[for s in T.surface.screens for kind in ["html", "css"] {
 				file:   s[kind]

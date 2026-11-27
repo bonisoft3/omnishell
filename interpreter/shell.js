@@ -267,7 +267,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   let served = mount.querySelector(":scope > .shell-screen[data-served]");
   let servedStrip = mount.previousElementSibling?.localName === "nav" ? mount.previousElementSibling : null;
   const servedCas = document.querySelector('meta[name="pronto-cas"]')?.getAttribute("content");
+  const dismissSplash = () => document.getElementById("pronto-splash")?.remove();
   const banner = (err) => {
+    dismissSplash();
     if (!mount.querySelector(".shell-screen .screen")) mount.replaceChildren();
     mount.querySelector(":scope > [data-shell-error]")?.remove();
     const pre = document.createElement("pre");
@@ -455,6 +457,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       } else {
         const gate = localeAt(cfg, location.pathname || "/", location.search ?? "", globalThis.navigator?.languages);
         await Promise.all([catalogued, ensureMessages(gate.locale)]);
+        dismissSplash();
         session = await renderLogin(mount, cfg, (key) => chrome(key, gate.locale), conversions?.made);
         // The gate takes its own chrome down. The navigation stack appends
         // each screen beside whatever is already mounted rather than replacing
@@ -643,6 +646,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (keepOf(previous.route) === 0) discard(previous);
       }
       presented = entry;
+      dismissSplash();
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       mount.querySelector(":scope > [data-shell-error]")?.remove();
       evict(entry.route);
