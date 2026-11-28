@@ -40,6 +40,10 @@ class QuickJsOmnishellEngine(
     private val _uiAst = MutableStateFlow("")
     override val uiAst: StateFlow<String> = _uiAst.asStateFlow()
 
+    var onAstChanged: ((String) -> Unit)? = null
+    var onPatchChanged: ((String) -> Unit)? = null
+    var onVariableChanged: ((String, Any) -> Unit)? = null
+
     private var quickJs: QuickJs? = null
 
     override fun start() {
@@ -86,6 +90,18 @@ class QuickJsOmnishellEngine(
         qjs.function("__emitUiAst") { args ->
             val astJson = args.firstOrNull() as? String ?: ""
             _uiAst.value = astJson
+            onAstChanged?.invoke(astJson)
+        }
+
+        qjs.function("__emitUiPatch") { args ->
+            val patchJson = args.firstOrNull() as? String ?: ""
+            onPatchChanged?.invoke(patchJson)
+        }
+
+        qjs.function("__setDivVariable") { args ->
+            val name = args.getOrNull(0) as? String ?: return@function
+            val value = args.getOrNull(1) ?: ""
+            onVariableChanged?.invoke(name, value)
         }
 
         qjs.function("__nativeFetch") { args ->
@@ -348,6 +364,13 @@ class QuickJsOmnishellEngine(
             globalThis.emitUiAst = function(ast) {
                 const json = typeof ast === 'string' ? ast : JSON.stringify(ast);
                 __emitUiAst(json);
+            };
+            globalThis.emitUiPatch = function(patch) {
+                const json = typeof patch === 'string' ? patch : JSON.stringify(patch);
+                __emitUiPatch(json);
+            };
+            globalThis.setDivVariable = function(name, value) {
+                __setDivVariable(String(name), value === undefined || value === null ? "" : value);
             };
 
             if (typeof globalThis.setTimeout === "undefined" && typeof __nativeSleep === "function") {

@@ -713,4 +713,13 @@ class SnapcardsNativeHostTest {
         assertEquals("[]", storageBridge.sqlQuery("SELECT * FROM mecha_shape_row WHERE subject = 'user_del_android';", null))
         assertTrue(storageBridge.sqlQuery("SELECT * FROM mecha_shape_row WHERE subject = '';", null).contains("d1"))
     }
+
+    @Test
+    fun `setActionCallback dispatches pronto actions once`() {
+        val host = OmnishellDivKitHost()
+        val dispatched = mutableListOf<String>()
+        host.setActionCallback { uri -> dispatched.add(uri) }
+        host.dispatchActionUri("pronto://action?target=toggle-bookmark")
+        assertEquals(listOf("pronto://action?target=toggle-bookmark"), dispatched)
+    }
 }

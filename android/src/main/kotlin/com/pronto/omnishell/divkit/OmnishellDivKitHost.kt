@@ -138,6 +138,8 @@ class OmnishellDivKitHost {
     private val explicitStateSelections = ConcurrentHashMap<String, String>()
     private val activePalette = ConcurrentHashMap<String, Pair<String, String>>()
     private var onActionCallback: ((String) -> Unit)? = null
+    private val pendingPatches = CopyOnWriteArrayList<String>()
+    var onHostUpdated: (() -> Unit)? = null
 
     fun configureDisplay(
         viewportWidthDp: Int = this.viewportWidthDp,
@@ -227,6 +229,10 @@ class OmnishellDivKitHost {
         return out
     }
 
+    fun setActionCallback(callback: (String) -> Unit) {
+        onActionCallback = callback
+    }
+
     fun render(astJson: String, onAction: (String) -> Unit): Boolean {
         onActionCallback = onAction
         return try {
@@ -313,11 +319,34 @@ class OmnishellDivKitHost {
             lastRenderedAst = astJson
             hasError = false
             astParseCount += 1
+            onHostUpdated?.invoke()
             true
         } catch (e: Exception) {
             renderErrorFallback("Invalid DivKit JSON AST: ${e.message}")
+            onHostUpdated?.invoke()
             false
         }
+    }
+
+    fun applyPatch(patchJson: String): Boolean {
+        return try {
+            val root = Json.parseToJsonElement(patchJson).jsonObject
+            if (root["patch"] == null && root["changes"] == null) {
+                return false
+            }
+            pendingPatches.add(patchJson)
+            onHostUpdated?.invoke()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun drainPendingPatches(): List<String> {
+        if (pendingPatches.isEmpty()) return emptyList()
+        val drained = ArrayList(pendingPatches)
+        pendingPatches.clear()
+        return drained
     }
 
     fun updateVariable(name: String, value: Any) {
