@@ -1717,7 +1717,7 @@ export function conversionLinkLint(html: string, links: readonly string[]): { fi
       findings.push(`<${tag.toLowerCase()} data-conversion="${name}"> is not a link: a link conversion is a click on <a href>`);
       continue;
     }
-    if (!links.includes(name)) findings.push(`data-conversion="${name}" names no link conversion in meta.googleTag.conversions.links`);
+    if (!links.includes(name)) findings.push(`data-conversion="${name}" names no link conversion in meta.ads.buy.google.conversions.links`);
     if (!/^https:\/\//.test(attr("href") ?? "")) findings.push(`<a data-conversion="${name}"> leaves for no https:// address: a link conversion is a click to another site`);
     if (attr("target") !== "_blank") findings.push(`<a data-conversion="${name}"> opens in this tab, whose tag frame goes before it can send the conversion: add target="_blank"`);
   }

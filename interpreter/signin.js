@@ -177,6 +177,11 @@ export async function adoptGuest(cfg, s) {
   if (!res.ok && res.status !== 409) throw new Error(`${res.status} POST ${cfg.auth.service}/session/adopt`);
 }
 
+/** Whether a visitor is given a guest session: an app whose terminal syncs a
+ * table, whose writes need an owner, and an app that measures itself, whose
+ * events name the session as their owner. */
+export const mintsGuests = (cfg) => (cfg.tables?.length ?? 0) > 0 || cfg.events !== undefined;
+
 /** A guest session from the auth service. A served or kept document on show
  * (`reading`) stays the page while no answer can arrive — a tab opened offline
  * paints what the worker kept, and holds no session yet, since one lives in

@@ -822,6 +822,9 @@ it("restores interaction with the presented screen when a destination fails", as
       })).toContain("503")
       expect(await page.locator('[data-screen="home"]').isVisible()).toBe(true)
       expect(await page.locator('[data-screen="home"]').evaluate(el => el.closest('.shell-screen')!.hasAttribute('inert'))).toBe(false)
+      // Recovered is settled: the stamp stayed after a failure, and a driver
+      // waiting on it never saw the restored screen as ready.
+      expect(await page.evaluate(() => document.documentElement.hasAttribute('data-navigating'))).toBe(false)
       await page.locator('[data-screen="home"] input[name="draft"]').fill("still usable")
     })
   } finally { await server.close() }
@@ -1136,6 +1139,7 @@ it("holds the first screen through initial reads and releases later updates", as
       const initialTop = await page.locator(".shell-screen").evaluate(el => el.getBoundingClientRect().top)
       await page.evaluate(() => (window as any).releaseInitialRead())
       await ready(page, "A")
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-navigating'))
       expect(await page.locator(".shell-screen").evaluate(el => el.getBoundingClientRect().top)).toBe(initialTop)
       expect(await page.locator('.shell-screen').evaluate(el => getComputedStyle(el).opacity)).toBe("1")
       expect(await page.locator('[role="status"]').count()).toBe(0)
@@ -1167,6 +1171,9 @@ it("reveals a slow first screen after a bounded wait", async () => {
       expect(await page.evaluate(() => document.activeElement?.id)).not.toBe("draft")
       await page.waitForFunction(() => !document.querySelector('.shell-screen[data-entering]'))
       expect(await page.locator('[data-screen="home"] h1').isVisible()).toBe(true)
+      // Revealed is not shown: a driver that took the reveal for readiness
+      // left /kids before its page view was made, and the lake never saw it.
+      expect(await page.evaluate(() => document.documentElement.hasAttribute('data-navigating'))).toBe(true)
       expect(await page.locator('[data-screen="home"]').evaluate(el => getComputedStyle(el).getPropertyValue('--cold-boot-style').trim())).toBe('applied')
       expect(await page.locator('[role="status"]').count()).toBe(0)
       await page.locator('[data-screen="home"] input[name="draft"]').focus()

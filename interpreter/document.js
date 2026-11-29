@@ -71,7 +71,7 @@ export async function renderDocument({
     const guestSignin = servesGuests(cfg) && ((cfg.auth?.providers?.length ?? 0) > 0 || stripRoutes(cfg).length > 0);
     if (hasStrip(cfg, null, guestSignin)) {
       const nav = drawStrip(doc, cfg);
-      if (servesGuests(cfg) && offersSignin(cfg)) nav.append(signinBox(doc, cfg));
+      if (cfg.nav !== "none" && servesGuests(cfg) && offersSignin(cfg)) nav.append(signinBox(doc, cfg));
       localizeStrip(nav, cfg, { locale, here, messages, explicitLocale: Boolean(cfg.i18n && locale === cfg.i18n.default && params?.locale === locale) });
       doc.getElementById("app").before(nav);
     }

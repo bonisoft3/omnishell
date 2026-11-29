@@ -1,5 +1,5 @@
 // The advertising conversions the terminal reports, at moments only it sees,
-// through the entry's tag bridge (pronto's meta.googleTag), which sends
+// through the entry's tag bridge (pronto's meta.ads.buy.google), which sends
 // nothing off its declared hosts. The declaration is shell.json's
 // `conversions`: `signup`'s Google Ads `send_to`, and under `links` each link
 // conversion's.

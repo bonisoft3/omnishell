@@ -20,8 +20,10 @@ import { parseMarkup } from "./markup.js";
 
 import { chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes, supportsPasskeys } from "./chrome.js";
 import { startConsent } from "./consent.js";
+import { createRecorder, landingClicks } from "./attribution.js";
+import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
 import { startConversions } from "./conversions.js";
-import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, screenEnv, Unanswered } from "./fragment.js";
+import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
 import { compileCatalog } from "./vendor/messages.js";
 import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
@@ -33,7 +35,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -155,6 +157,7 @@ export function shellPreferredLanguages(served, document, navigator) {
 
 export async function createShell({ config, mount, preload = true, hostDomModules }) {
   installModalInert(document);
+  const landedClicks = landingClicks(new URL(location.href), Date.now());
   let initialDraftOwner = storedSessionOwner();
   const editedFields = new WeakSet();
   const morphDrafts = new Map();
@@ -386,22 +389,77 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       });
       return { storybook: true, stop: book.stop };
     }
+    // The choice and the landing's clicks become rows once a store reaches a
+    // session, for an app with a server: one that signs its readers in, or
+    // whose tables a guest is minted for. A failed record is an unhandled
+    // rejection, as any background write's.
+    let store = null;
+    let openStore = null;
+    const storeOpened = new Promise((resolve) => { openStore = resolve; });
+    const recorder = cfg.consent && (cfg.auth?.required || (cfg.tables?.length ?? 0) > 0)
+      ? createRecorder({
+        clicks: landedClicks,
+        storage: localStorage,
+        context: () => ({ user_agent: globalThis.navigator.userAgent, page: location.origin + location.pathname }),
+        http: async (url, init) => (await storeOpened, store).http(url, init),
+        owner: async () => {
+          await storeOpened;
+          const s = session ?? await guestSession;
+          return sessionOwner(session ?? s);
+        },
+      })
+      : null;
+    // The app's own measurement, for an app that declares meta.events: the
+    // session's owner is who an event is from, once it has one. A failed send
+    // is the sender's to count (events.js).
+    const events = cfg.events
+      ? createEventSender({
+        post: async (batch) => {
+          const res = await fetch("/e", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch }), keepalive: true });
+          if (!res.ok) throw new Error(`/e answered ${res.status}`);
+        },
+        owner: () => ownerOf({ session, pending: guestSession, opened: storeOpened, current: async () => session ?? await guestSession, idOf: sessionOwner }),
+        now: Date.now,
+        uuid: () => crypto.randomUUID(),
+        beacon: (url, body) => navigator.sendBeacon(url, body),
+        target: globalThis,
+        storage: sessionStorage,
+      })
+      : null;
+    if (events && cfg.events.actions) {
+      document.addEventListener("pronto:action", (e) => {
+        const { route, written } = currentRoute();
+        const { name, properties } = actionTrack(e.detail, routePattern(route, written));
+        events.track(name, properties);
+      });
+      document.addEventListener("pronto:intent", (e) => {
+        const { route, params, written } = currentRoute();
+        const { name, properties } = intentTrack(e.detail.type, params, routePattern(route, written));
+        events.track(name, properties);
+      });
+    }
+    // Read only for an app that measures itself: an app without events
+    // touches nothing of the page's history.
+    let referrer = events ? referrerOf(document.referrer) : "";
     // Before any screen, so the tag hears the reader's consent before any
-    // event; the entry's bridge (pronto's meta.googleTag) is its `gtag`.
+    // event; the entry's bridge (pronto's meta.ads.buy.google) is its `gtag`.
+    // An app whose destinations are server-side alone (Meta's) has no tag,
+    // and the choice is only recorded.
     if (cfg.consent) {
-      if (typeof globalThis.gtag !== "function") throw new Error("consent is declared, and the entry carries no tag bridge to state it to");
+      if (cfg.consent.tag && typeof globalThis.gtag !== "function") throw new Error("consent names a tag, and the entry carries no tag bridge to state it to");
       const locale = arriving?.locale ?? cfg.i18n?.default;
       startConsent({
         consent: cfg.consent,
         doc: document,
         storage: localStorage,
         sessionStorage: globalThis.sessionStorage,
+        events: globalThis,
         navigator: globalThis.navigator,
-        location,
-        gtag: globalThis.gtag,
+        gtag: cfg.consent.tag ? globalThis.gtag : () => {},
         text: (key) => chrome(key, locale),
         ready: catalogued,
         now: Date.now,
+        onChoice: (record, source) => { recorder?.choice(record, source); },
       }).catch(banner);
     }
     // After consent is stated, which the bridge takes before any event.
@@ -435,7 +493,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (sessionOwner(e.newValue === null ? null : JSON.parse(e.newValue)) !== sessionOwner(session)) location.reload();
     });
     if (cfg.auth) await upgradeEarlierGuest(cfg);
-    const adopted = cfg.auth?.required || (cfg.tables?.length ?? 0) > 0 ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
     if (offered !== null) Object.assign(cfg.auth, await offered);
     if (cfg.auth?.required) {
       const stored = localStorage.getItem("pronto-token");
@@ -466,7 +524,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         mount.replaceChildren();
         localStorage.setItem("pronto-token", JSON.stringify(session));
       }
-    } else if ((cfg.tables?.length ?? 0) > 0) {
+    } else if (mintsGuests(cfg)) {
       let stored = localStorage.getItem("pronto-token");
       if (stored) {
         try {
@@ -528,6 +586,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         return s;
       });
     }
+    // Once the session the owner reads exists: what an earlier load kept goes
+    // out now (events.js).
+    events?.start();
     const commitGuest = async () => {
       const before = session;
       const s = await sessionLifecycle.commitGuest();
@@ -572,7 +633,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       ensureSession: guestSession ? () => guestSession : null,
       onRemoteWrite: () => { if (gesture > 0) commitGuest(); },
     });
-    let store = makeStore();
+    store = makeStore();
+    recorder?.sessionOpened();
     const linkPrefetch = startLinkPrefetch({ addresses, appBase, storeOf: () => store });
     recovery = JSON.parse(sessionStorage.getItem(recoveryKey) ?? "null");
     const owner = session === null ? storedSessionOwner() : sessionOwner(session);
@@ -715,6 +777,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       await store.close();
       store = makeStore();
       globalThis.__prontoStore = store;
+      recorder?.sessionOpened();
       linkPrefetch.forget();
       const box = nav?.querySelector(":scope > .shell-me");
       if (box) {
@@ -726,7 +789,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       await show("replace");
     };
-    const becomeVisitor = async () => await become((cfg.tables?.length ?? 0) > 0 ? await mintGuest(cfg, false) : null);
+    const becomeVisitor = async () => await become(mintsGuests(cfg) ? await mintGuest(cfg, false) : null);
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
@@ -765,7 +828,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       else if (servedStrip) servedStrip.replaceWith(nav);
       else mount.before(nav);
       const servedBox = kept?.querySelector(":scope > .shell-me") ?? null;
-      if (session) {
+      // A strip drawn for Privacy choices alone carries no account.
+      if (cfg.nav === "none") servedBox?.remove();
+      else if (session) {
         const box = renderSession(session, cfg, store, chrome, servedBox);
         if (box !== servedBox) {
           servedBox?.remove();
@@ -898,7 +963,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       signedIn = !next.user.guest;
       localStorage.setItem("pronto-token", JSON.stringify(next));
       session = next;
-      if (nav) {
+      if (nav && cfg.nav !== "none") {
         const oldBox = nav.querySelector(":scope > .shell-me");
         oldBox?.querySelector("[data-step]")?._release?.();
         const nextBox = renderSession(next, cfg, store, chrome);
@@ -1603,10 +1668,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const activate = async (navigationType = "push", signal) => {
       if (signal?.aborted) return;
       const turn = ++showing;
+      document.documentElement.dataset.navigating = "";
       let resolveAbort;
       const aborted = new Promise((resolve) => { resolveAbort = resolve; });
+      // A chart can leave its navigating state with no route after it, so an
+      // abort of the current turn ends the navigation; a later turn sets it anew.
       const cancel = () => {
-        if (turn === showing) showing++;
+        if (turn === showing) {
+          showing++;
+          delete document.documentElement.dataset.navigating;
+        }
         resolveAbort();
       };
       signal?.addEventListener("abort", cancel, { once: true });
@@ -1652,6 +1723,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       boundPresentation();
       try {
         await Promise.race([showTurn(navigationType, turn, boundPresentation), expired, aborted]);
+        if (turn === showing) {
+          if (events) {
+            events.page(location.pathname, referrer);
+            referrer = referrerOf(location.href);
+          }
+          // Over once the screen is presented and its page view counted, which
+          // a first screen revealed early is not.
+          delete document.documentElement.dataset.navigating;
+        }
       } catch (error) {
         if (turn !== showing) return;
         const recoveryTurn = ++showing;
@@ -1670,6 +1750,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         // say so too: a link pulsed for a destination that never came, and the
         // strip marked the address the navigation had already taken.
         feedback.settle();
+        delete document.documentElement.dataset.navigating;
         if (presented) {
           const shown = presented;
           // After this navigation has finished failing: restating the address
@@ -1945,6 +2026,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     await show();
     if (guestSession) await guestSession;
     booted = true;
+    // The recorder's sends wait for the first screen, so a failed one degrades
+    // that screen rather than being the boot's failure.
+    openStore();
     sessionStorage.removeItem?.(HEAL_KEY);
     // Painted from the worker's copy, which is any deployment old.
     if (document.querySelector('meta[name="pronto-kept"]')) heed();

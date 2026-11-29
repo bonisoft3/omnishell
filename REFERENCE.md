@@ -346,6 +346,7 @@ Hooks a stylesheet or a test observes and never writes:
 | `data-exit` | a row's node | it is leaving; it is also `inert` and loses its ids, because its replacement may carry the same ones |
 | `data-dragging` | a row's node | it is being dragged |
 | `data-entering` | the arriving `.shell-screen` | the frame before its entry transition |
+| `data-navigating` | the document's root | a navigation is under way: set as it starts, cleared once its screen is presented and its page view counted, or once a failed one has put the outgoing screen back or an aborted one has no navigation after it |
 
 ## The escape
 

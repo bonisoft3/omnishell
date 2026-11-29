@@ -119,6 +119,8 @@ function boot({ config = CONFIG_YAML, catalogue = null, guestFails = false, cook
     if (u.endsWith(".html")) return Promise.resolve(new Response(SCREEN_HTML));
     if (u.endsWith(".css")) return Promise.resolve(new Response(""));
     if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google", "apple"] }));
+    // A consenting app with a server records the choice and the landing's clicks.
+    if (u.endsWith("/crud/rpc/record_consent") || u.endsWith("/crud/rpc/record_attribution")) return Promise.resolve(new Response(null, { status: 204 }));
     return Promise.reject(new Error(`unexpected fetch ${u}`));
   };
   return { document, Event, mount: document.getElementById("shell"), asked, reloads, jar: () => jar };
@@ -421,16 +423,40 @@ const GUEST_YAML = CONFIG_YAML
   .replace("tables: []", "tables: [note]\nread: [note]");
 
 // A tag whose consent asks nobody, and the signup it reports (pronto's
-// meta.googleTag.conversions).
+// meta.ads.buy.google.conversions).
 const CONVERSION_YAML = `
 consent:
   mode: none
   none: {advertising: denied}
   policy: {url: "https://smoke.example/privacy", version: "1"}
-  hosts: []
+  tag: true
 conversions:
   signup: AW-1/label
 `;
+
+// An app whose one destination is Meta's server-side conversions has no tag:
+// the terminal threw at boot on the missing bridge, so it never asked.
+const META_ONLY_YAML = `
+consent:
+  mode: none
+  none: {advertising: granted}
+  policy: {url: "https://smoke.example/privacy", version: "1"}
+  tag: false
+`;
+
+Deno.test({
+  name: "consent with no tag boots without a bridge and records the choice",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    if (typeof globalThis.gtag === "function") throw new Error("a test left a gtag behind");
+    const { mount, asked } = boot({ config: GUEST_YAML + META_ONLY_YAML });
+    const { createShell } = await import("./shell.js");
+    createShell({ config: "./shell.yaml", mount });
+    await settle(300);
+    if (!asked.includes("POST /crud/rpc/record_consent")) throw new Error(`smoke failed: the choice is recorded, asked ${asked}`);
+  },
+});
 
 Deno.test({
   name: "the nav's My device is offered wherever the browser has passkeys",
@@ -1123,7 +1149,7 @@ Deno.test({
     const tagged = [];
     globalThis.gtag = (...args) => tagged.push(args);
     try {
-      const { mount, Event } = boot({ config: CONFIG_YAML + CONVERSION_YAML });
+      const { mount, Event, asked } = boot({ config: CONFIG_YAML + CONVERSION_YAML });
       const named = [];
       const prevFetch = globalThis.fetch;
       globalThis.fetch = (url, init) => {
@@ -1152,6 +1178,9 @@ Deno.test({
       assert(!mount.querySelector(".shell-login"), "the gate comes down");
       const reported = tagged.filter(([command]) => command === "event");
       assert(JSON.stringify(reported) === JSON.stringify([["event", "conversion", { send_to: "AW-1/label", transaction_id: "u1" }]]), `the account made is one signup, got ${JSON.stringify(reported)}`);
+      // Regression: the recorder waited for tables, so an app whose server is
+      // its sign-in alone never recorded the choice its 804 step is for.
+      assert(asked.includes("POST /crud/rpc/record_consent"), `a signed-in app without tables records the choice, asked ${asked}`);
     } finally {
       delete globalThis.gtag;
       globalThis.PublicKeyCredential = origCred;
@@ -2068,4 +2097,30 @@ Deno.test("a provider's return reports signup when it promoted the device's gues
     assert(asked === 1, `the session was asked ${asked} times`);
     assert(JSON.stringify(told) === JSON.stringify(expected), `reported ${JSON.stringify(told)}`);
   }
+});
+
+// Regression: the recorder posted while the first screen was still mounting,
+// so a failed record (offline, a 503) before boot was the boot's fatal banner.
+Deno.test({
+  name: "the consent record waits for the first screen",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    globalThis.gtag = () => {};
+    try {
+      const { mount } = boot({ config: GUEST_YAML + CONVERSION_YAML });
+      const prevFetch = globalThis.fetch;
+      const screenUp = [];
+      globalThis.fetch = (url, init) => {
+        if (String(url).endsWith("/crud/rpc/record_consent")) screenUp.push(Boolean(mount.querySelector('[data-screen="home"]')));
+        return prevFetch(url, init);
+      };
+      const { createShell } = await import("./shell.js");
+      createShell({ config: "./shell.yaml", mount });
+      await settle(300);
+      check(mount)(screenUp.length === 1 && screenUp[0], `recorded once the screen was up, got ${JSON.stringify(screenUp)}`);
+    } finally {
+      delete globalThis.gtag;
+    }
+  },
 });

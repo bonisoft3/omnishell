@@ -254,17 +254,38 @@ export function stripRoutes(cfg) {
  * is not one: there is nothing to gain, and signing out only mints another.
  * `session` is the restored one; `mintedGuest`, one minted on first write. */
 export function hasStrip(cfg, session, mintedGuest = false) {
-  if (cfg.nav === "none") return false;
+  // No strip but Privacy choices, where the app draws none and asks consent.
+  if (cfg.nav === "none") return asksConsent(cfg);
   const guest = session ? Boolean(session.user?.guest) : mintedGuest;
   const person = guest ? offersSignin(cfg) : Boolean(session);
-  return stripRoutes(cfg).length > 1 || person || Boolean(cfg.brand?.label);
+  return stripRoutes(cfg).length > 1 || person || Boolean(cfg.brand?.label) || asksConsent(cfg);
 }
+
+/** The strip's control that reopens the consent bar (consent.js). */
+export const PRIVACY_CHOICES = "body > nav > .shell-privacy";
+
+// The bar asks, so the reader can always take the answer back from the nav,
+// as easily as they gave it.
+const asksConsent = (cfg) => cfg.consent?.mode === "bar";
 
 /** The strip, before any locale is resolved. Its addresses change with the
  * one the reader is in, so it names routes, and localizeStrip writes the hrefs
  * on every navigation. */
 export function drawStrip(doc, cfg) {
   const nav = doc.createElement("nav");
+  if (cfg.nav !== "none") drawRoutes(doc, nav, cfg);
+  if (asksConsent(cfg)) {
+    const choices = doc.createElement("button");
+    choices.type = "button";
+    choices.className = "shell-privacy";
+    choices.setAttribute("data-display", "icon-only");
+    choices.append(drawIcon(doc, "shield"));
+    nav.append(choices);
+  }
+  return nav;
+}
+
+function drawRoutes(doc, nav, cfg) {
   if (cfg.brand?.label) {
     const brand = doc.createElement("span");
     brand.className = "shell-brand";
@@ -289,7 +310,6 @@ export function drawStrip(doc, cfg) {
       nav.append(link);
     }
   }
-  return nav;
 }
 
 export const supportsPasskeys = () =>
@@ -552,6 +572,12 @@ export function localizeStrip(nav, cfg, { locale, here, search = "", messages, e
       a.setAttribute("aria-label", word);
       a.setAttribute("title", word);
     }
+  }
+  const choices = nav.querySelector(":scope > .shell-privacy");
+  if (choices) {
+    const word = chromeText("chrome_consent_choices", { messages, locale });
+    choices.setAttribute("aria-label", word);
+    choices.setAttribute("title", word);
   }
   for (const el of nav.querySelectorAll(".shell-me [data-key]")) {
     el.textContent = chromeText(el.getAttribute("data-key"), { messages, locale });

@@ -43,6 +43,14 @@ export class AssetMissing extends Error {
   }
 }
 
+// The HTML invoker commands a browser runs itself (the `command` attribute).
+const BUILTIN_COMMANDS = new Set(["show-modal", "close", "request-close", "show-popover", "hide-popover", "toggle-popover"]);
+
+/** Whether a click on `el` submits the form it sits in. */
+const submitsForm = (el) => el.closest?.("form") != null &&
+  ((el.tagName === "BUTTON" && (el.getAttribute("type") ?? "submit").toLowerCase() === "submit") ||
+    (el.tagName === "INPUT" && (el.getAttribute("type") ?? "").toLowerCase() === "submit"));
+
 export async function fetchText(url, init) {
   const res = await fetch(assetURL(url), init).catch((err) => {
     // fetch rejects with a TypeError when no answer arrived at all.
@@ -2651,6 +2659,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         if (target !== undefined) screenOpts.navigate(target);
         return;
       }
+      // The terminal's measurement hears the action's name and the fields it
+      // declares, never their values.
+      form.dispatchEvent(new form.ownerDocument.defaultView.CustomEvent("pronto:action", {
+        bubbles: true,
+        detail: { screen: route.screen, action, fields: [...new Set([...form.querySelectorAll("[name]")].map((input) => input.name))], params },
+      }));
       setState("form-submit");
       // form-submit is a SCREEN state, so a rule keyed on it alone dims every
       // submit button in view — favouriting a piece flashed its author's
@@ -3172,6 +3186,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (el.hasAttribute?.("commandfor") || el.hasAttribute?.("data-commandfor")) {
               fired.commandfor = el.getAttribute("commandfor") || el.getAttribute("data-commandfor");
             }
+            if (event === "click") announceCommand(e, el);
             if ((event === "input" || event === "change" || event === "keydown") && typeof el.value === "string") {
               fired.value = el.value;
             }
@@ -3202,6 +3217,21 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         });
       }
     };
+    // An app's own command is an action as a submitted form is (wireForm):
+    // the terminal's measurement hears its name, without a custom command's
+    // `--`, and no field rides along. A built-in invoker works the page's
+    // furniture, and a submit button's action is its form's, announced by
+    // the submit. A click a handler and a machine both hear is announced once.
+    const announced = new WeakSet();
+    function announceCommand(e, el) {
+      const command = el.getAttribute?.("command") || el.getAttribute?.("data-command");
+      if (!command || BUILTIN_COMMANDS.has(command) || submitsForm(el) || announced.has(e)) return;
+      announced.add(e);
+      el.dispatchEvent(new el.ownerDocument.defaultView.CustomEvent("pronto:action", {
+        bubbles: true,
+        detail: { screen: route.screen, action: command.replace(/^--/, ""), fields: [], params },
+      }));
+    }
     // Down the tree, not just at its root: an affordance is rarely the element
     // that declares the read. Inside an item it acts on that row and carries
     // its id; outside one it acts on what the region read. The walk stops at
@@ -3811,6 +3841,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           try {
             if (!enabled()) return;
             const fired = { type };
+            if (type === "click") {
+              const invoker = e.target?.closest?.("[command], [data-command]");
+              if (invoker && region.contains(invoker)) announceCommand(e, invoker);
+            }
             const src = e.target?.closest?.("[id]");
             if (src && src.id !== "" && region.contains(src)) fired.from = src.id;
             // The affordance, not whatever child the pointer landed on: a

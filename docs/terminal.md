@@ -67,10 +67,11 @@ Remote presentation resources require the app's explicit declaration
 Google Ads tag runs outside the terminal, in a frame of the app's origin with
 a policy and a realm of its own; the entry admits only the inline bridge that
 mounts it
-([[../../pronto/docs/component-contracts#google-ads-tag-metagoogletag|component contracts]]).
+([[../../pronto/docs/component-contracts#google-ads-tag-metaadsbuygoogle|component contracts]]).
 The terminal draws the reader's consent bar itself, as it draws the login
-gate, and states the choice to that bridge before any screen mounts
-([[../../pronto/docs/component-contracts#consent-metaconsent|component contracts]]).
+gate, on every host, reopened from Privacy choices in the nav, and states the
+choice to that bridge, where the app has a tag, before any screen mounts
+([[../../pronto/docs/component-contracts#privacy-metaprivacy|component contracts]]).
 Through the same bridge it reports the conversions the app declares, a guest
 becoming a person among them, since only the terminal sees that moment.
 

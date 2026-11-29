@@ -11,7 +11,7 @@ describe("conversionLinkLint", () => {
 
   it("refuses a name the app does not declare", () => {
     expect(conversionLinkLint(GOOD.replace('"github">', '"omnishell">'), LINKS).findings).toEqual([
-      'data-conversion="omnishell" names no link conversion in meta.googleTag.conversions.links',
+      'data-conversion="omnishell" names no link conversion in meta.ads.buy.google.conversions.links',
     ])
   })
 
