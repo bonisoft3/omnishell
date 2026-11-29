@@ -27,7 +27,7 @@ import { canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, 
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
-import { bearer, bearerSubject, dropBearer, emitBearer } from "./bearer.js";
+import { bearer, bearerGeneration, refuseBearer } from "./bearer.js";
 import { assetURL } from "./preloads.js";
 
 export { columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseLimit, parseSelect, routeOf };
@@ -114,7 +114,7 @@ function currentSession() {
   // A bearer the app handed over stands in for the session while it is held,
   // and is never read from or written to either store below.
   const held = bearer();
-  if (held) return { token: held.token, user: { id: bearerSubject(held.token) }, bearer: true };
+  if (held) return { token: held.token, user: { id: held.sub }, bearer: true, generation: held.generation };
   const bridge = globalThis.AuthBridge ?? globalThis.__omnishellAuth;
   if (typeof bridge?.loadSession === "function") {
     const loaded = bridge.loadSession();
@@ -152,6 +152,13 @@ function token() {
 
 function userId() {
   return currentSession()?.user?.id ?? null;
+}
+
+// What the store keeps rows and queued writes under. A bearer's is its own key
+// (bearer.js), never the `sub` it names, which another provider could mint too
+// and which is what rows' owners are compared against (userId).
+function cacheSubject() {
+  return bearer()?.key ?? userId();
 }
 
 /** Whether the reader is a guest: no session yet, or a guest's. */
@@ -277,6 +284,9 @@ const CONFLICT_FIRST_MS = 25;
 const reloading = new Set();
 
 let inflightRefresh = null;
+// The base and the bearer generation the open store was made for (createStore).
+let storeBase = "";
+let storeGeneration = 0;
 let previousRendererBearer = null;
 
 async function tryRefreshSession(requestUrl, held, refreshUrl) {
@@ -285,7 +295,10 @@ async function tryRefreshSession(requestUrl, held, refreshUrl) {
   const refreshToken = held?.refresh_token ?? held?.refreshToken;
   if (!refreshToken) return null;
   if (inflightRefresh) return inflightRefresh;
-  const endpoint = refreshUrl ?? new URL("/auth/refresh", new URL(requestUrl, globalThis.location?.origin || globalThis.__omnishellOrigin || "https://localhost")).href;
+  // The session's refresh token goes to the page's own auth service, whatever
+  // the request's address: a request that went to a bearer's base is not a
+  // reason to send it there.
+  const endpoint = refreshUrl ?? new URL("/auth/refresh", globalThis.location?.origin || globalThis.__omnishellOrigin || "https://localhost").href;
   inflightRefresh = (async () => {
     try {
       const r = await fetch(endpoint, {
@@ -317,9 +330,14 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
   if (init?.signal?.aborted) {
     throw init.signal.reason ?? new DOMException("aborted", "AbortError");
   }
+  const address = url instanceof Request ? url.url : String(url);
+  // A store opened for a bearer that has since gone sends nothing to that
+  // bearer's base: what it would carry is the session's, or no one's.
+  if (storeBase !== "" && storeGeneration !== bearerGeneration() && address.startsWith(`${storeBase}/`)) {
+    throw new DOMException("the bearer this store was opened for is gone", "AbortError");
+  }
   if (pendingSession && !token()) await pendingSession();
   const sender = currentSession();
-  const address = url instanceof Request ? url.url : String(url);
   const electric = address.includes("/electric/");
   const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));
   const bearer = sender?.token ? `Bearer ${sender.token}` : null;
@@ -354,15 +372,14 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
     // end that account's session for it. The other tab's change reloads this one.
     const current = currentSession();
     if (sender?.bearer || current?.bearer) {
-      // A bearer sent and a bearer held are compared by token: another one, or
-      // none, is no reason to end this one.
-      if (current?.token !== sender?.token) {
+      // A bearer sent and a bearer held are compared by generation: another
+      // one, none, or the same token held again is no reason to end this one.
+      if (current?.generation !== sender?.generation) {
         throw new DOMException("the session changed while the request was out", "AbortError");
       }
       // The app's bearer was refused: it is dropped, the stored session and
       // the page are left as they were, and the app hears of it.
-      dropBearer();
-      emitBearer("refused");
+      refuseBearer();
       return { res, conflicted };
     }
     if ((current?.user?.id ?? null) !== (sender?.user?.id ?? null)) {
@@ -587,6 +604,8 @@ export function createStore(base = "", cfg = {}, {
   schedule: enqueue = later,
 } = {}) {
   servedToReader = cfg.mintedGuest === true;
+  storeBase = base;
+  storeGeneration = bearerGeneration();
   pendingSession = cfg.ensureSession ?? null;
   prefetchedPages.clear();
   // cfg.local names the browser-owned tables (shell.yaml `local:`), which are
@@ -640,14 +659,17 @@ export function createStore(base = "", cfg = {}, {
     authUrl: `${base}/auth`,
     fetcher: (url, init) => send(url, init, refreshUrl).then(({ res }) => res),
     token,
-    subject: userId,
+    subject: cacheSubject,
     ...(sql ? { sql } : {}),
     ...(deviceStorage ? { deviceStorage } : {}),
     ...(provisional ? { provisional } : {}),
   });
 
-  // Debug seam: the running client is inspectable from the console.
-  globalThis.__mechaClient = client;
+  // Debug seam: the running client is inspectable from the console, except
+  // while the app's bearer is held, which a script on the page must not reach
+  // through the client's session.
+  if (bearer()) delete globalThis.__mechaClient;
+  else globalThis.__mechaClient = client;
 
   // cfg.access is the emitted RLS mirror (shell.yaml `access`): collection
   // reads re-apply row visibility, and a region re-renders when a table that
@@ -2959,6 +2981,24 @@ export function createStore(base = "", cfg = {}, {
     }
     return fn(table, ...rest);
   };
+  // The tables the SQL host has made, so a delete names only those.
+  const tableNames = async () => new Set(
+    (await Promise.resolve(sql.query("SELECT name FROM sqlite_master WHERE type = 'table'")))
+      .map((r) => String(r?.name ?? "")),
+  );
+  // The cached rows of one subject, or of every account's when none is named
+  // (the anonymous and the empty subject stay).
+  const dropSubjectRows = async (deletedSubject, existing) => {
+    existing ??= await tableNames();
+    for (const table of ["mecha_shape_row", "mecha_shape_meta"]) {
+      if (!existing.has(table)) continue;
+      if (deletedSubject && deletedSubject !== "anon") {
+        await Promise.resolve(sql.exec(`DELETE FROM ${table} WHERE subject = ?`, [deletedSubject]));
+      } else {
+        await Promise.resolve(sql.exec(`DELETE FROM ${table} WHERE subject != '' AND subject != 'anon'`));
+      }
+    }
+  };
   return {
     query,
     answer,
@@ -2982,28 +3022,16 @@ export function createStore(base = "", cfg = {}, {
     // guest's session as every other write does.
     http,
     adoptProvisionalSubject: (fromSubject, toSubject) => client.adoptProvisionalSubject(fromSubject, toSubject),
+    async forgetSubject(subject) {
+      if (!sql || !subject || subject === "anon") return;
+      await dropSubjectRows(subject);
+    },
     async wipeAccountData(deletedSubject) {
       clearAllServed();
       if (sql) {
-        const existing = new Set(
-          (await Promise.resolve(sql.query("SELECT name FROM sqlite_master WHERE type = 'table'")))
-            .map((r) => String(r?.name ?? "")),
-        );
+        const existing = await tableNames();
         if (existing.has("mecha_outbox")) await Promise.resolve(sql.exec("DELETE FROM mecha_outbox"));
-        if (existing.has("mecha_shape_row")) {
-          if (deletedSubject && deletedSubject !== "anon") {
-            await Promise.resolve(sql.exec("DELETE FROM mecha_shape_row WHERE subject = ?", [deletedSubject]));
-          } else {
-            await Promise.resolve(sql.exec("DELETE FROM mecha_shape_row WHERE subject != '' AND subject != 'anon'"));
-          }
-        }
-        if (existing.has("mecha_shape_meta")) {
-          if (deletedSubject && deletedSubject !== "anon") {
-            await Promise.resolve(sql.exec("DELETE FROM mecha_shape_meta WHERE subject = ?", [deletedSubject]));
-          } else {
-            await Promise.resolve(sql.exec("DELETE FROM mecha_shape_meta WHERE subject != '' AND subject != 'anon'"));
-          }
-        }
+        await dropSubjectRows(deletedSubject, existing);
         if (existing.has("__omnishell_kv")) await Promise.resolve(sql.exec("DELETE FROM __omnishell_kv"));
       }
       if (hostStorage?.kv && typeof hostStorage.kv.clear === "function") {

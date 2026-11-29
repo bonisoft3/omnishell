@@ -276,7 +276,10 @@ store is reopened at its `base` the way a change of session reopens it. It
 changes what a 401 means: with a bearer there is no `/auth/refresh` and no
 reload. A 401 that is not row security's `42501` drops the bearer, raises
 `omnishell:bearer` with `refused`, and goes back to the caller; the stored
-session stays. A request sent with one bearer and answered after another was
+session stays, the shell reopens the store at the page's own base (shell.js
+listens for `refused`), and the store opened for the bearer sends nothing to
+its base meanwhile. setBearer, clearBearer and that reopen run in one chain;
+what a bearer cached is kept under its own key and deleted with it. A request sent with one bearer and answered after another was
 set or cleared is abandoned, not charged to the new one.
 
 ## The server terminal

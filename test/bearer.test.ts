@@ -2,6 +2,7 @@ import { describe, expect, it } from "@test/harness"
 import { parseHTML } from "linkedom"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { http } from "../interpreter/data-sync.js"
+import { bearerKey, dropBearer } from "../interpreter/bearer.js"
 import { createShell } from "../interpreter/shell.js"
 
 // An app that signs its reader in itself hands the shell the bearer it got:
@@ -39,7 +40,7 @@ const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms))
 
 async function inShell(fn: (t: {
   seen: Seen[]
-  answer: { status: number; body: string }
+  answer: { status: number; body: string; queue: number[] }
   reloaded: () => boolean
   events: string[]
   omnishell: Bearers
@@ -48,7 +49,7 @@ async function inShell(fn: (t: {
   const ambient = ["document", "location", "fetch", "navigation", "addEventListener", "scrollTo"]
     .map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const)
   const seen: Seen[] = []
-  const answer = { status: 200, body: "[]" }
+  const answer = { status: 200, body: "[]", queue: [] as number[] }
   const events: string[] = []
   let reloaded = false
   const listener = (e: Event) => events.push((e as CustomEvent).detail.state)
@@ -78,7 +79,7 @@ async function inShell(fn: (t: {
       if (url.endsWith("/auth/shape")) return Response.json({ token: "shape-token", where: "true", expires_in: 900 })
       if (url.endsWith("/auth/refresh")) return Response.json({ token: "renewed" })
       if (url.includes("/electric/")) return new Promise(() => {})
-      return new Response(answer.body, { status: answer.status })
+      return new Response(answer.body, { status: answer.queue.shift() ?? answer.status })
     }
     globalThis.addEventListener("omnishell:bearer", listener)
     await createShell({ config: "./shell.yaml", mount: document.getElementById("shell")!, hostDomModules: undefined })
@@ -89,6 +90,7 @@ async function inShell(fn: (t: {
     globalThis.removeEventListener("omnishell:bearer", listener)
     await (globalThis as unknown as { __prontoStore?: { close(): Promise<void> } }).__prontoStore?.close()
     delete global.omnishell
+    dropBearer()
     for (const [n, d] of ambient) {
       if (d === undefined) delete global[n]
       else Object.defineProperty(globalThis, n, d)
@@ -98,6 +100,10 @@ async function inShell(fn: (t: {
 }
 
 const writes = (seen: Seen[]) => seen.filter((s) => s.method === "POST")
+const OTHER = "https://other.example"
+type Store = { subscribe(t: string, f: () => void): () => void }
+const store = () => (globalThis as unknown as { __prontoStore: Store }).__prontoStore
+const until = async (ok: () => boolean) => { for (let i = 0; i < 40 && !ok(); i++) await settle(10) }
 
 describe("a bearer the app hands over", () => {
   it("is carried by a write, not the guest's token", { sanitizeOps: false, sanitizeResources: false }, async () => {
@@ -134,6 +140,7 @@ describe("a bearer the app hands over", () => {
       expect(reloaded()).toBe(false)
       expect(JSON.parse(localStorage.getItem("pronto-token")!).token).toBe(GUEST)
       expect(events).toEqual(["set", "refused"])
+      await settle()
       // The bearer is gone: the next call is the guest's.
       answer.status = 200
       await http("/crud/note", { method: "POST", body: "{}" })
@@ -220,5 +227,126 @@ describe("a bearer the app hands over", () => {
         delete (globalThis as unknown as Record<string, unknown>).AuthBridge
       }
     })
+  })
+})
+
+describe("a bearer the app hands over, held against another base", () => {
+  it("goes back to the page's own base on a refusal, and nothing of the guest's reaches the bearer's", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    await inShell(async ({ seen, answer, reloaded, events, omnishell }) => {
+      await omnishell.setBearer(APP, { base: OTHER })
+      seen.length = 0
+      answer.status = 401
+      answer.body = JSON.stringify({ error: "invalid token" })
+      await expect(http(`${OTHER}/crud/note`, { method: "POST", body: "{}" })).rejects.toThrow("401 POST")
+      answer.status = 200
+      answer.body = "[]"
+      await settle()
+      const refusedAt = seen.findIndex((s) => s.url === `${OTHER}/crud/note`)
+      expect(refusedAt).toBe(0)
+      // The store is the page's own again: a live read mints at the page, with the guest's token.
+      const stop = store().subscribe("app_user", () => {})
+      try {
+        await until(() => seen.some((s) => s.url.endsWith("/auth/shape")))
+      } finally {
+        stop()
+      }
+      const after = seen.slice(1)
+      expect(after.some((s) => s.url.endsWith("/auth/shape"))).toBe(true)
+      expect(after.filter((s) => s.url.startsWith(OTHER))).toEqual([])
+      expect(seen.some((s) => s.url.endsWith("/auth/refresh"))).toBe(false)
+      expect(reloaded()).toBe(false)
+      expect(JSON.parse(localStorage.getItem("pronto-token")!).token).toBe(GUEST)
+      expect(events).toEqual(["set", "refused"])
+    })
+  })
+
+  it("renews the session at the page's own auth service, never at the request's host", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    await inShell(async ({ seen, answer, omnishell: _ }) => {
+      answer.queue.push(401)
+      await http(`${OTHER}/crud/note`, { method: "POST", body: "{}" })
+      const refresh = seen.find((s) => s.url.endsWith("/auth/refresh"))
+      expect(refresh?.url).toBe("http://localhost:8099/auth/refresh")
+    })
+  })
+
+  it("leaves one store and no credential at the wrong base when calls overlap", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    await inShell(async ({ seen, events, omnishell }) => {
+      const first = omnishell.setBearer(APP, { base: "/x" })
+      const second = omnishell.setBearer("app-token-2")
+      const third = omnishell.clearBearer()
+      const fourth = omnishell.setBearer("app-token-3")
+      await Promise.all([first, second, third, fourth])
+      expect(events).toEqual(["set", "set", "cleared", "set"])
+      seen.length = 0
+      const stop = store().subscribe("app_user", () => {})
+      try {
+        await until(() => seen.some((s) => s.url.endsWith("/auth/shape")))
+      } finally {
+        stop()
+      }
+      expect(seen.find((s) => s.url.endsWith("/auth/shape"))?.authorization).toBe("Bearer app-token-3")
+      expect(seen.some((s) => s.url.includes("/x/"))).toBe(false)
+      expect(seen.some((s) => s.authorization === `Bearer ${APP}` || s.authorization === `Bearer ${GUEST}`)).toBe(false)
+    })
+  })
+
+  it("refuses a base that is neither the page's nor https, before anything changes", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    await inShell(async ({ events, omnishell }) => {
+      for (const base of ["http://evil.example", "//evil.example", "x", "javascript:alert(1)"]) {
+        await expect(omnishell.setBearer(APP, { base })).rejects.toThrow(TypeError)
+      }
+      await expect(omnishell.setBearer("")).rejects.toThrow(TypeError)
+      expect(events).toEqual([])
+      await omnishell.setBearer(APP, { base: OTHER })
+      await omnishell.setBearer(APP, { base: "http://localhost:8099/x" })
+      expect(events).toEqual(["set", "set"])
+    })
+  })
+
+  it("keeps the client out of reach of the page while the bearer is held", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    await inShell(async ({ omnishell }) => {
+      expect((globalThis as unknown as Record<string, unknown>).__mechaClient).toBeDefined()
+      await omnishell.setBearer(APP)
+      expect((globalThis as unknown as Record<string, unknown>).__mechaClient).toBeUndefined()
+      await omnishell.clearBearer()
+      expect((globalThis as unknown as Record<string, unknown>).__mechaClient).toBeDefined()
+    })
+  })
+})
+
+describe("what the store keeps per bearer", () => {
+  it("is keyed by base, issuer and subject, and by the token's hash when it is opaque, never the token", async () => {
+    const jwt = (claims: object) => `h.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.s`
+    const a = await bearerKey(jwt({ iss: "https://idp.example", sub: "u1" }), "")
+    expect(a).toEqual({ key: "bearer:self:https://idp.example:u1", sub: "u1" })
+    const b = await bearerKey(jwt({ iss: "https://idp.example", sub: "u1" }), "/x")
+    expect(b.key).toBe("bearer:/x:https://idp.example:u1")
+    const opaque = await bearerKey("opaque-secret", OTHER)
+    expect(opaque.key).toMatch(/^bearer:https:\/\/other\.example:opaque:[0-9a-f]{64}$/)
+    expect(opaque.key).not.toContain("opaque-secret")
+    expect(opaque.sub).toBe("bearer")
+    expect((await bearerKey("opaque-secret-2", OTHER)).key).not.toBe(opaque.key)
+  })
+
+  it("is deleted by subject when the bearer is cleared, and the guest's rows stay", { sanitizeOps: false, sanitizeResources: false }, async () => {
+    const calls: [string, unknown[] | undefined][] = []
+    const g = globalThis as unknown as Record<string, unknown>
+    g.__omnishellSql = {
+      query: async (q: string) => q.includes("sqlite_master") ? [{ name: "mecha_shape_row" }, { name: "mecha_shape_meta" }] : [],
+      exec: async (q: string, args?: unknown[]) => { calls.push([q, args]) },
+    }
+    try {
+      await inShell(async ({ omnishell }) => {
+        const jwt = `h.${btoa(JSON.stringify({ iss: "i", sub: "u1" })).replace(/=+$/, "")}.s`
+        await omnishell.setBearer(jwt)
+        calls.length = 0
+        await omnishell.clearBearer()
+        const deletes = calls.filter(([q]) => q.startsWith("DELETE"))
+        expect(deletes.map(([, a]) => a)).toEqual([["bearer:self:i:u1"], ["bearer:self:i:u1"]])
+        expect(deletes.every(([q]) => q.includes("WHERE subject = ?"))).toBe(true)
+      })
+    } finally {
+      delete g.__omnishellSql
+    }
   })
 })

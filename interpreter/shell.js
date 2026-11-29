@@ -31,7 +31,7 @@ import { createRowAttachments } from "./row-attachments.js";
 import { authPosture, createCortexNavigation, createSessionLifecycle } from "./cortex-navigation.js";
 export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
-import { bearerBase, bearer, dropBearer, emitBearer, holdBearer } from "./bearer.js";
+import { bearerBase, bearer, bearerKey, checkBearer, dropBearer, emitBearer, holdBearer, takeRefused } from "./bearer.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
 import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
@@ -713,9 +713,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       mintedGuest = next !== null && !person;
       guestSession = null;
       sessionLifecycle.setSession(next);
+      // Another session is not the app's bearer's: it is dropped before the
+      // store is made again, or the new store would carry it.
+      const lost = dropBearer();
       await store.close();
       store = makeStore();
       globalThis.__prontoStore = store;
+      if (lost) {
+        await store.forgetSubject?.(lost.key);
+        emitBearer("cleared");
+      }
       linkPrefetch.forget();
       const box = nav?.querySelector(":scope > .shell-me");
       if (box) {
@@ -732,31 +739,67 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // The app hands the shell a bearer (bearer.js): the screens on hand and the
     // store's rows were the last caller's, so the store is reopened at the
     // bearer's base the way become() reopens it, and the session in
-    // localStorage is left as it was.
-    const reopenStore = async () => {
+    // localStorage is left as it was. Every change (set, clear, a refusal's
+    // reopen) goes through one chain, so two overlapping calls cannot leave two
+    // stores nor a store at one base carrying a token meant for another. The
+    // old store is closed before the token changes, and a bearer that goes
+    // takes its cached rows with it.
+    let turn = Promise.resolve();
+    const inTurn = (fn) => {
+      const run = turn.then(fn);
+      turn = run.catch(() => {});
+      return run;
+    };
+    const swapStore = async (change) => {
       for (const entry of [...held.values()]) discard(entry);
       current = null;
       presented = null;
       preview = null;
       await store.close();
+      const lost = change();
       store = makeStore();
       globalThis.__prontoStore = store;
+      if (lost) await store.forgetSubject?.(lost.key);
       linkPrefetch.forget();
       await show("replace");
     };
-    globalThis.omnishell = {
+    const api = {
       ...globalThis.omnishell,
-      async setBearer(token, { base = "" } = {}) {
-        holdBearer(token, base);
-        await reopenStore();
-        emitBearer("set");
+      setBearer(token, { base = "" } = {}) {
+        // Checked here, before anything is queued or changed.
+        let where;
+        try {
+          where = checkBearer(token, base);
+        } catch (e) {
+          return Promise.reject(e);
+        }
+        return inTurn(async () => {
+          const { key, sub } = await bearerKey(token, where);
+          await swapStore(() => {
+            const lost = bearer();
+            holdBearer(token, where, key, sub);
+            // Another bearer's rows go with it; the same subject's stay.
+            return lost && lost.key !== key ? lost : null;
+          });
+          emitBearer("set");
+        });
       },
-      async clearBearer() {
-        dropBearer();
-        await reopenStore();
-        emitBearer("cleared");
+      clearBearer() {
+        return inTurn(async () => {
+          await swapStore(dropBearer);
+          emitBearer("cleared");
+        });
       },
     };
+    globalThis.omnishell = api;
+    // A refusal drops the bearer (data-sync.js send): the store goes back to
+    // the page's own base, so the session's token never goes to the bearer's.
+    // A shell that is no longer the page's current one leaves the listener.
+    const onBearer = (e) => {
+      if (globalThis.omnishell !== api) return globalThis.removeEventListener?.("omnishell:bearer", onBearer);
+      if (e.detail?.state === "refused") void inTurn(() => swapStore(takeRefused));
+    };
+    globalThis.addEventListener?.("omnishell:bearer", onBearer);
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
@@ -767,7 +810,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (outcome.mode === "in-place") return await becomeVisitor();
       // An app that admits only a signed-in reader lands on its gate, which
       // the boot draws: the chrome comes down here because the stack appends
-      // rather than replaces, so nothing else would take it down.
+      // rather than replaces, so nothing else would take it down. A bearer the
+      // app handed over goes with the account it was signed in beside.
+      const lost = dropBearer();
+      if (lost) {
+        await store.forgetSubject?.(lost.key);
+        emitBearer("cleared");
+      }
       for (const entry of [...held.values()]) discard(entry);
       current = null;
       nav?.remove();

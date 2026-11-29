@@ -91,7 +91,13 @@ await globalThis.omnishell.clearBearer();
 While it is held the shell calls with it instead of the device's session:
 reads, writes, uploads and the mint of each live read's shape token. `base`
 says where the store's `/crud`, `/auth` and `/electric` are (default: the
-page's own), and the store is reopened there, its screens drawn again.
+page's own), and the store is reopened there, its screens drawn again. A
+`base` is the page's own, a path on its origin, or an `https` URL; any other
+makes `setBearer` reject with a `TypeError`, before anything changes. Calls
+overlap safely: `setBearer`, `clearBearer` and the reopen a refusal brings run
+one after another, the old store closed before the token changes. Only the
+store's calls go to `base`: a call you make yourself with `http` goes where its
+address says, carrying the bearer while one is held.
 The bearer lives in memory only: it is not in `localStorage`, it never
 reaches a native host's bridge, and a reload starts without it. The guest's
 session in `localStorage` is untouched, so `clearBearer()` puts the shell
@@ -108,9 +114,20 @@ addEventListener("omnishell:bearer", (e) => {
 });
 ```
 
-After `refused` the shell is on the guest's token against the same `base`: the
-app signs in again and calls `setBearer`, or calls `clearBearer()` to reopen
-the store at the page's own base.
+After `refused` the shell has reopened the store at the page's own base, on the
+guest's session: the guest's token never goes to the bearer's `base`, and the
+page's own `/auth/refresh` is the only place a refresh token goes. The app
+signs in again and calls `setBearer`. Another session taking over the page
+(`become`, signing out) drops a held bearer too, with `cleared`.
+
+What the store caches (rows, shape metadata, queued writes) is kept under a key
+of the bearer's own, `bearer:<base, or "self">:<iss>:<sub>` for a JWT and
+`bearer:<base, or "self">:opaque:<sha-256 of the token, hex>` for any other
+token (never the token), so it never mixes with the guest's nor with another
+bearer's. `clearBearer()`, a refusal, and another session taking over delete
+that key's cached rows. A write queued offline under a bearer stays in the
+outbox under that key and is sent again only by the same key: the guest never
+replays it. While a bearer is held `globalThis.__mechaClient` is not set.
 
 ## What you are writing
 
