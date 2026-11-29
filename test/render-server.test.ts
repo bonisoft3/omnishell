@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@test/harness"
-import { admittedOrigin, boundedFetch, createRenderer, inhabit, serve, warmEagerTables } from "../server/render.ts"
+import { admittedOrigin, boundedFetch, createRenderer, inhabit, serve, untilAnswered, warmEagerTables } from "../server/render.ts"
 import { createStore } from "../interpreter/data-sync.js"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { until, withBrowser } from "../interpreter/smoke-browser.js"
@@ -431,6 +431,44 @@ describe("the renderer's reads through its door", () => {
   it("end the renderer at start where no bound is set", async () => {
     const env: Record<string, string> = { DOOR: "http://127.0.0.1:9", ENTRY: "/nowhere", ORIGIN: "https://gol.example" }
     await expect(serve((name) => env[name])).rejects.toThrow("DOOR_TIMEOUT_MS")
+  })
+
+  it("end the renderer at start where no start bound is set", async () => {
+    const env: Record<string, string> = { DOOR: "http://127.0.0.1:9", ENTRY: "/nowhere", ORIGIN: "https://gol.example", DOOR_TIMEOUT_MS: "1000" }
+    await expect(serve((name) => env[name])).rejects.toThrow("DOOR_START_MS")
+  })
+
+  // On Kubernetes the door is the pod's daprd, which is not listening when
+  // the renderer starts and waits on the renderer's port before it is ready:
+  // a renderer that died on its first refused read crash-looped, and each of
+  // its restarts outlived the sidecar's own liveness, which restarted it too.
+  it("are made again as they start, until the door answers", async () => {
+    let calls = 0
+    const res = await untilAnswered(async () => {
+      calls++
+      if (calls === 1) throw new TypeError("fetch failed: connection refused")
+      if (calls === 2) return new Response("ERR_DIRECT_INVOKE", { status: 500 })
+      return Response.json({ routes: [] })
+    }, Date.now() + 5_000, 1)
+    expect(calls).toBe(3)
+    expect(await res.json()).toEqual({ routes: [] })
+  })
+
+  it("take a refusal from a door that answers as its answer", async () => {
+    let calls = 0
+    const res = await untilAnswered(async () => (calls++, new Response("", { status: 404 })), Date.now() + 5_000, 1)
+    expect([calls, res.status]).toEqual([1, 404])
+  })
+
+  it("end the renderer when its door never answers by the start bound", async () => {
+    const refused = new TypeError("fetch failed: connection refused")
+    const read = untilAnswered(() => Promise.reject(refused), Date.now() + 20, 1)
+    await expect(read).rejects.toThrow("start bound")
+    await expect(read.catch((err) => err.cause)).resolves.toBe(refused)
+  })
+
+  it("end the renderer on anything but the door's silence", async () => {
+    await expect(untilAnswered(() => Promise.reject(new RangeError("bad url")), Date.now() + 5_000, 1)).rejects.toThrow("bad url")
   })
 })
 

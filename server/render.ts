@@ -270,6 +270,31 @@ export function boundedFetch(fetch: typeof globalThis.fetch, ms: number): typeof
 }
 
 /**
+ * A read the renderer makes as it starts, made again until its door answers
+ * or `by` (epoch ms) passes. On Kubernetes the door is the pod's Dapr
+ * sidecar, which waits on the renderer's port before it is ready and is
+ * restarted by its own probe if it waits too long: the renderer listens first
+ * and reads after, so neither waits on the other. A refusal (the sidecar not
+ * listening yet), a read past the per-read bound, or a 5xx (caddy not yet
+ * reachable through the mesh) is made again; anything else is the answer.
+ */
+export async function untilAnswered(read: () => Promise<Response>, by: number, pause = 500): Promise<Response> {
+  for (;;) {
+    let last: unknown;
+    try {
+      const res = await read();
+      if (res.status < 500) return res;
+      last = new Error(`${res.status}: ${await res.text()}`);
+    } catch (err) {
+      if (!(err instanceof TypeError || (err instanceof DOMException && err.name === "TimeoutError"))) throw err;
+      last = err;
+    }
+    if (Date.now() + pause > by) throw new Error("the door did not answer before the renderer's start bound", { cause: last });
+    await new Promise((resolve) => setTimeout(resolve, pause));
+  }
+}
+
+/**
  * The request-only reads a render makes, recorded as the store makes them: the
  * body of each GET the door's /crud answers with success, under its path and
  * query, and nothing of how it was asked. The renderer reads as a guest, so a
@@ -339,6 +364,8 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   const port = Number(env("PORT") ?? "8090");
   const doorTimeout = Number(env("DOOR_TIMEOUT_MS"));
   if (!(doorTimeout > 0)) throw new Error(`DOOR_TIMEOUT_MS is ${env("DOOR_TIMEOUT_MS")}: the renderer bounds every read through its door`);
+  const doorStart = Number(env("DOOR_START_MS"));
+  if (!(doorStart > 0)) throw new Error(`DOOR_START_MS is ${env("DOOR_START_MS")}: the renderer bounds how long it waits for its door as it starts`);
 
   // Whatever ends the renderer says why, and exits so whatever runs it can
   // start it again.
@@ -356,8 +383,9 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   }
   globalThis.fetch = boundedFetch(globalThis.fetch, doorTimeout);
 
+  const startBy = Date.now() + doorStart;
   const read = async (path: string) => {
-    const res = await fetch(`${door}${path}`);
+    const res = await untilAnswered(() => fetch(`${door}${path}`), startBy);
     if (!res.ok) throw new Error(`${res.status} reading ${path} through ${door}`);
     return res;
   };
@@ -370,6 +398,16 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   const { routeAt } = await import("../interpreter/shell.js");
   const { carryReads, createStore, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
+
+  let ready = false;
+  let handle: ((req: Request) => Promise<Response>) | undefined;
+  Deno.serve({ port, hostname: Deno.env.get("SAYT_PLATFORM") === "host" ? "127.0.0.1" : "0.0.0.0", onListen: () => {} }, (req) => {
+    if (new URL(req.url).pathname === "/health") {
+      return new Response(ready ? "ok\n" : "syncing\n", { status: ready ? 200 : 503 });
+    }
+    if (handle === undefined) return new Response("starting\n", { status: 503, headers: { "Retry-After": "1" } });
+    return handle(req);
+  });
 
   const cfg = await (await read("/shell/shell.json")).json();
   // The entry is the one file read off the image rather than through the
@@ -387,11 +425,11 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   // mints one. Its token is the store's, through localStorage as in a tab —
   // Deno's own would write it to disk, so the process's lives in memory.
   Object.defineProperty(globalThis, "localStorage", { value: sessionStorage, configurable: true });
-  const minted = await fetch(`${door}/auth/guest`, {
+  const minted = await untilAnswered(() => fetch(`${door}/auth/guest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh: true, cookie: false }),
-  });
+  }), startBy);
   if (!minted.ok) throw new Error(`${minted.status} minting a guest through ${door}: ${await minted.text()}`);
   localStorage.setItem("pronto-token", JSON.stringify(await minted.json()));
   // What a render reads through the door's /crud, carried in its document.
@@ -444,13 +482,7 @@ export async function serve(env: (name: string) => string | undefined = (name) =
     },
   });
 
-  let ready = false;
-  Deno.serve({ port, hostname: Deno.env.get("SAYT_PLATFORM") === "host" ? "127.0.0.1" : "0.0.0.0", onListen: () => {} }, (req) => {
-    if (new URL(req.url).pathname === "/health") {
-      return new Response(ready ? "ok\n" : "syncing\n", { status: ready ? 200 : 503 });
-    }
-    return renderer.handle(req);
-  });
+  handle = (req) => renderer.handle(req);
   // Each retained document's subscriptions hold its lazy views.
   await warmEagerTables(store, cfg);
   const cols = (globalThis as unknown as { __mechaClient?: { collections?: Record<string, { subscribeChanges?: (fn: () => void) => unknown }> } }).__mechaClient?.collections;
