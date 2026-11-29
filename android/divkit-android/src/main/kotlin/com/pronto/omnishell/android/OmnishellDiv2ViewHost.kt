@@ -304,6 +304,7 @@ private class OmnishellCustomViewAdapter(
         val cardId = div.id ?: "flip-card"
         val items = div.items ?: emptyList()
 
+        @OptIn(com.yandex.div.data.DivModelInternalApi::class)
         fun makeFaceView(index: Int, suffix: String): Div2View? {
             val childDiv = items.getOrNull(index) ?: return null
             return Div2View(divContext).apply {
@@ -427,7 +428,7 @@ private class OmnishellDivImageLoader(
         if (svgBytes != null) {
             val svgBitmap = decodeSvgToBitmap(svgBytes)
             if (svgBitmap != null) {
-                callback.onSuccess(CachedBitmap(svgBitmap, imageUrl, com.yandex.div.core.images.BitmapSource.MEMORY))
+                callback.onSuccess(CachedBitmap(svgBitmap, Uri.parse(imageUrl), com.yandex.div.core.images.BitmapSource.MEMORY))
             } else {
                 callback.onError()
             }
@@ -446,7 +447,7 @@ private class OmnishellDivImageLoader(
                     val isSvg = contentType.contains("image/svg") || imageUrl.substringBefore('?').endsWith(".svg", ignoreCase = true)
                     val bmp = if (isSvg) decodeSvgToBitmap(bytes) else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     if (bmp != null) {
-                        callback.onSuccess(CachedBitmap(bmp, imageUrl, com.yandex.div.core.images.BitmapSource.NETWORK))
+                        callback.onSuccess(CachedBitmap(bmp, Uri.parse(imageUrl), com.yandex.div.core.images.BitmapSource.NETWORK))
                     } else {
                         callback.onError()
                     }
@@ -462,7 +463,7 @@ private class OmnishellDivImageLoader(
         loadImage(imageUrl, callback)
 
     override fun loadImage(imageUrl: String, imageView: ImageView): LoadReference =
-        loadImage(imageUrl, object : DivImageDownloadCallback {
+        loadImage(imageUrl, object : DivImageDownloadCallback() {
             override fun onSuccess(cachedBitmap: CachedBitmap) {
                 imageView.post {
                     imageView.setImageDrawable(BitmapDrawable(context.resources, cachedBitmap.bitmap))

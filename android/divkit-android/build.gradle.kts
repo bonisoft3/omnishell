@@ -8,7 +8,7 @@ version = "0.1.0"
 
 android {
     namespace = "com.pronto.omnishell.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 30
