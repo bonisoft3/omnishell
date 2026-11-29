@@ -265,6 +265,20 @@ is strength thrown away per move and an uncalibrated node ladder. When
 evaluating a library for a unit, look for its one DOM seam first — Zag keeps
 DOM access in `@zag-js/dom-query`, so its pure half is the half worth having.
 
+## A bearer the app hands over
+
+`globalThis.omnishell.setBearer(token, {base})` and `clearBearer()` are the
+terminal's only app-facing calls (GUIDE.md, [a bearer the app hands
+over](../GUIDE.md#a-bearer-the-app-hands-over)). [`bearer.js`](../interpreter/bearer.js)
+holds the token in memory; `data-sync.js` answers it where it answers the
+session, so `http`, `send`, `upload` and the mecha client carry it, and the
+store is reopened at its `base` the way a change of session reopens it. It
+changes what a 401 means: with a bearer there is no `/auth/refresh` and no
+reload. A 401 that is not row security's `42501` drops the bearer, raises
+`omnishell:bearer` with `refused`, and goes back to the caller; the stored
+session stays. A request sent with one bearer and answered after another was
+set or cleared is abandoned, not charged to the new one.
+
 ## The server terminal
 
 [`server/render.ts`](../server/render.ts) is the terminal run as a process: a

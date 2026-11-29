@@ -16,6 +16,7 @@ interpreter/       the runtime: vanilla ES modules, no build step
   screen.js        the binder: regions, rows, attributes, events, the chart executor
   fragment.js      the filter/select/read grammar, locales and route addresses
   data-sync.js     the store adapter; validate.js judges a write before it lands
+  bearer.js        the bearer an app hands over (memory only); data-sync.js answers it
   render.js        the renderer's node schema and allowlists
   hatch.js         the vendored-unit boundary; hatch-worker.js is its worker half
   jessie.js        module resolution, per-role endowments, the denied globals

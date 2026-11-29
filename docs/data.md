@@ -78,6 +78,11 @@ asked for:
   service that mints nothing, a gate that refuses what it minted. It fails the
   reads waiting on the view, so the screen says network-error and the region's
   backoff takes over, and the next read starts the rebuilds over.
+- **A held bearer is what mints the shape token.** A live read's `/auth/shape`
+  mint carries the bearer the app handed over
+  ([GUIDE.md](../GUIDE.md#a-bearer-the-app-hands-over)) in place of the guest's
+  token, at the `base` it was given, and a refused mint drops the bearer
+  rather than renewing it.
 - **The subsets asked for together are one snapshot.** A region per row asks
   the same shape for one subset per row, all at once, and each snapshot pauses
   the shape's stream until its rows arrive: golaberto's chances page asked for

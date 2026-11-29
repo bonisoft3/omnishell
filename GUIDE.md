@@ -78,6 +78,40 @@ is `chrome_passkey`, `chrome_signin_with`, `chrome_device`, `chrome_close`,
 `chrome_way_taken`, `chrome_ways_stale`, `chrome_recovery`,
 `chrome_recovery_hint` and `chrome_later`.
 
+### A bearer the app hands over
+
+An app that signs its reader in itself, against an identity provider of its
+own, gives the shell the token it got:
+
+```js
+await globalThis.omnishell.setBearer(token, { base: "/api" }); // base is optional
+await globalThis.omnishell.clearBearer();
+```
+
+While it is held the shell calls with it instead of the device's session:
+reads, writes, uploads and the mint of each live read's shape token. `base`
+says where the store's `/crud`, `/auth` and `/electric` are (default: the
+page's own), and the store is reopened there, its screens drawn again.
+The bearer lives in memory only: it is not in `localStorage`, it never
+reaches a native host's bridge, and a reload starts without it. The guest's
+session in `localStorage` is untouched, so `clearBearer()` puts the shell
+back on the guest.
+
+The shell never renews a bearer. A 401 that is not a row security refusal
+(`42501`, still the write's own) drops it without reloading the page or
+forgetting the stored session, and the 401 goes back to the caller. The app
+hears of every change on `globalThis`:
+
+```js
+addEventListener("omnishell:bearer", (e) => {
+  // e.detail.state: "set", "cleared", or "refused" (the shell dropped it)
+});
+```
+
+After `refused` the shell is on the guest's token against the same `base`: the
+app signs in again and calls `setBearer`, or calls `clearBearer()` to reopen
+the store at the page's own base.
+
 ## What you are writing
 
 A screen is **HTML**. You author it as a CUE string in `<app>/screens.cue`, and

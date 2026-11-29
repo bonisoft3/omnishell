@@ -116,6 +116,9 @@ export interface NativeCredentialHandler {
   appleSignIn?(options: AppleSignInOptions): Promise<AppleSignInResult>;
 }
 
+// A bearer the app hands the shell (`omnishell.setBearer`) is held in memory by
+// interpreter/bearer.js and does not cross this bridge: saveSession, loadSession
+// and clearSession never see it, so a native host restarts without it.
 export interface AuthBridge {
   passkeySignIn(options: PasskeySignInOptions): Promise<Record<string, unknown>>;
   /** A passkey sign-in, start to session: this bridge's session, or the account held. */

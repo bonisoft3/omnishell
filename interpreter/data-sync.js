@@ -27,6 +27,7 @@ import { canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, 
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
+import { bearer, bearerSubject, dropBearer, emitBearer } from "./bearer.js";
 import { assetURL } from "./preloads.js";
 
 export { columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseLimit, parseSelect, routeOf };
@@ -110,6 +111,10 @@ const later = (fn) => {
 
 // A native host's bridge holds its session; a page's is in localStorage.
 function currentSession() {
+  // A bearer the app handed over stands in for the session while it is held,
+  // and is never read from or written to either store below.
+  const held = bearer();
+  if (held) return { token: held.token, user: { id: bearerSubject(held.token) }, bearer: true };
   const bridge = globalThis.AuthBridge ?? globalThis.__omnishellAuth;
   if (typeof bridge?.loadSession === "function") {
     const loaded = bridge.loadSession();
@@ -275,6 +280,8 @@ let inflightRefresh = null;
 let previousRendererBearer = null;
 
 async function tryRefreshSession(requestUrl, held, refreshUrl) {
+  // A bearer is the app's to renew: never the auth service's /auth/refresh.
+  if (bearer()) return null;
   const refreshToken = held?.refresh_token ?? held?.refreshToken;
   if (!refreshToken) return null;
   if (inflightRefresh) return inflightRefresh;
@@ -346,6 +353,18 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
     // account's meanwhile is no reason to retry it as that account, nor to
     // end that account's session for it. The other tab's change reloads this one.
     const current = currentSession();
+    if (sender?.bearer || current?.bearer) {
+      // A bearer sent and a bearer held are compared by token: another one, or
+      // none, is no reason to end this one.
+      if (current?.token !== sender?.token) {
+        throw new DOMException("the session changed while the request was out", "AbortError");
+      }
+      // The app's bearer was refused: it is dropped, the stored session and
+      // the page are left as they were, and the app hears of it.
+      dropBearer();
+      emitBearer("refused");
+      return { res, conflicted };
+    }
     if ((current?.user?.id ?? null) !== (sender?.user?.id ?? null)) {
       throw new DOMException("the session changed while the request was out", "AbortError");
     }

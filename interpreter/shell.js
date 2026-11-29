@@ -31,6 +31,7 @@ import { createRowAttachments } from "./row-attachments.js";
 import { authPosture, createCortexNavigation, createSessionLifecycle } from "./cortex-navigation.js";
 export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
+import { bearerBase, bearer, dropBearer, emitBearer, holdBearer } from "./bearer.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
 import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
@@ -565,11 +566,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const { createStore } = await dataPlane;
     // One store per session: its rows and shapes are what that session
     // reached, so another session gets a new one (becomeSession).
-    const makeStore = () => createStore("", {
+    const makeStore = () => createStore(bearerBase(), {
       ...cfg,
       appBase,
-      mintedGuest,
-      ensureSession: guestSession ? () => guestSession : null,
+      mintedGuest: mintedGuest && !bearer(),
+      ensureSession: guestSession && !bearer() ? () => guestSession : null,
       onRemoteWrite: () => { if (gesture > 0) commitGuest(); },
     });
     let store = makeStore();
@@ -727,6 +728,35 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       await show("replace");
     };
     const becomeVisitor = async () => await become((cfg.tables?.length ?? 0) > 0 ? await mintGuest(cfg, false) : null);
+
+    // The app hands the shell a bearer (bearer.js): the screens on hand and the
+    // store's rows were the last caller's, so the store is reopened at the
+    // bearer's base the way become() reopens it, and the session in
+    // localStorage is left as it was.
+    const reopenStore = async () => {
+      for (const entry of [...held.values()]) discard(entry);
+      current = null;
+      presented = null;
+      preview = null;
+      await store.close();
+      store = makeStore();
+      globalThis.__prontoStore = store;
+      linkPrefetch.forget();
+      await show("replace");
+    };
+    globalThis.omnishell = {
+      ...globalThis.omnishell,
+      async setBearer(token, { base = "" } = {}) {
+        holdBearer(token, base);
+        await reopenStore();
+        emitBearer("set");
+      },
+      async clearBearer() {
+        dropBearer();
+        await reopenStore();
+        emitBearer("cleared");
+      },
+    };
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
