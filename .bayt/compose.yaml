@@ -28,6 +28,13 @@ services:
       service: plugins_omnishell-bundle
     profiles:
     - bundle
+  raster-image:
+    extends:
+      file: ./compose.raster-image.yaml
+      service: plugins_omnishell-raster-image
+    profiles:
+    - raster-image
+    scale: 1
   runtime-image:
     extends:
       file: ./compose.runtime-image.yaml

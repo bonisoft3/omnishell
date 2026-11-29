@@ -74,6 +74,19 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 	health:  "http://127.0.0.1:8090/health"
 }
 
+// The raster terminal (server/raster.ts): one seat's projection drawn in
+// Chromium as a frame — an image, its text and the controls drawn on it.
+#Raster: {
+	playwright: "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48"
+	deno:       #Render.image
+	home:       #Render.home
+	workdir:    "/raster"
+	port:       8091
+	cache:      "deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts"
+	command:    ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-net", "--allow-env", "--allow-read", "--allow-write=/tmp", "--allow-run", "--allow-sys", "server/raster.ts"]
+	health:     "http://127.0.0.1:8091/health"
+}
+
 // The stage that writes a door's served tree as a release
 // (server/release-addresses.ts): omnishell's tree sits at `home`, every
 // static at its URL's path under `tree`; addressing rewrites `tree` in place

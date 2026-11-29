@@ -1,0 +1,210 @@
+{
+  "_generated_from": "bayt.cue (do not edit)",
+  "compose": {
+    "up": false,
+    "manual": true,
+    "environment": {},
+    "ports": [
+      "127.0.0.1::8091"
+    ],
+    "volumes": [],
+    "depends_on": {}
+  },
+  "dockerfile": {
+    "preamble": [
+      "ENV DENO_DIR=/raster/.deno PORT=8091"
+    ],
+    "preambleCopyContexts": [],
+    "from": {
+      "name": "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48"
+    },
+    "workdir": "/raster",
+    "copy": [
+      {
+        "from": {
+          "name": "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432"
+        },
+        "srcs": [
+          "/usr/bin/deno"
+        ],
+        "dst": "/usr/local/bin/deno",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      }
+    ],
+    "epilogue": [
+      "RUN deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts"
+    ],
+    "user": "pwuser",
+    "expose": [
+      8091
+    ],
+    "healthcheck": {
+      "test": [
+        "CMD",
+        "deno",
+        "eval",
+        "const r = await fetch('http://127.0.0.1:8091/health'); Deno.exit(r.ok ? 0 : 1)"
+      ],
+      "interval": "5s",
+      "timeout": "3s",
+      "retries": 6,
+      "start_period": "10s"
+    },
+    "entrypoint": [
+      "deno",
+      "run",
+      "--frozen",
+      "--cached-only",
+      "--config",
+      "server/deno.json",
+      "--lock",
+      "server/deno.lock",
+      "--allow-net",
+      "--allow-env",
+      "--allow-read",
+      "--allow-write=/tmp",
+      "--allow-run",
+      "--allow-sys",
+      "server/raster.ts"
+    ],
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "incremental": false,
+    "cmd": null
+  },
+  "name": "raster-image",
+  "project": "plugins_omnishell",
+  "dir": "plugins/omnishell",
+  "activate": "",
+  "srcs": {
+    "globs": [
+      "server/raster.ts",
+      "server/deno.json",
+      "server/deno.lock"
+    ],
+    "exclude": []
+  },
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "state": {
+    "globs": []
+  },
+  "env": {},
+  "synthetics": {
+    "bayt": {
+      "name": "raster-image_bayt",
+      "project": "plugins_omnishell",
+      "dir": "plugins/omnishell",
+      "activate": "",
+      "srcs": {
+        "globs": [],
+        "exclude": []
+      },
+      "outs": {
+        "globs": [
+          ".bayt/compose.raster-image.yaml",
+          ".bayt/Dockerfile.raster-image",
+          ".bayt/bayt.raster-image.json",
+          ".bayt/Taskfile.yml",
+          ".bayt/Taskfile.bayt.yml"
+        ],
+        "exclude": []
+      },
+      "env": {},
+      "visibility": "public",
+      "deps": [],
+      "transitiveDeps": [],
+      "transitiveCrossDeps": [],
+      "chainedDeps": [],
+      "cmds": [],
+      "cache": {
+        "full": false,
+        "similar": false
+      },
+      "upClosure": [
+        "plugins/omnishell/.bayt/compose.raster-image.yaml"
+      ]
+    },
+    "outs": {
+      "name": "raster-image_outs",
+      "project": "plugins_omnishell",
+      "dir": "plugins/omnishell",
+      "activate": "",
+      "srcs": {
+        "globs": [],
+        "exclude": []
+      },
+      "outs": {
+        "globs": [],
+        "exclude": []
+      },
+      "env": {},
+      "visibility": "public",
+      "deps": [],
+      "transitiveDeps": [],
+      "transitiveCrossDeps": [],
+      "chainedDeps": [],
+      "cmds": [],
+      "cache": {
+        "full": false,
+        "similar": false
+      },
+      "upClosure": [
+        "plugins/omnishell/.bayt/compose.raster-image.yaml"
+      ]
+    },
+    "srcs": {
+      "name": "raster-image_srcs",
+      "project": "plugins_omnishell",
+      "dir": "plugins/omnishell",
+      "activate": "",
+      "srcs": {
+        "globs": [],
+        "exclude": []
+      },
+      "outs": {
+        "globs": [
+          "server/raster.ts",
+          "server/deno.json",
+          "server/deno.lock"
+        ],
+        "exclude": []
+      },
+      "env": {},
+      "visibility": "public",
+      "deps": [],
+      "transitiveDeps": [],
+      "transitiveCrossDeps": [],
+      "chainedDeps": [],
+      "cmds": [],
+      "cache": {
+        "full": false,
+        "similar": false
+      },
+      "upClosure": [
+        "plugins/omnishell/.bayt/compose.raster-image.yaml"
+      ]
+    }
+  },
+  "visibility": "public",
+  "emitsSrcs": true,
+  "deps": [],
+  "sameProjectDeps": [],
+  "transitiveDeps": [],
+  "transitiveCrossDeps": [],
+  "upClosure": [
+    "plugins/omnishell/.bayt/compose.raster-image.yaml"
+  ],
+  "chainedDeps": [],
+  "cmds": [],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

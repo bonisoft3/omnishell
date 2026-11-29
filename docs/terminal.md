@@ -353,6 +353,44 @@ from the lock alone, the command and its health address. A compiler runs it
 where a route asks to be rendered on request; pronto does
 ([screens](../../pronto/docs/screens.md#how-a-routes-first-document-is-rendered)).
 
+### Raster
+
+[`server/raster.ts`](../server/raster.ts) is the terminal run for one seat,
+beside `render`, which runs it for anyone:
+
+| | `render` | `raster` |
+| --- | --- | --- |
+| Reads | public rows, as a minted guest | one seat's projection, as that seat |
+| Produces | a document | a frame: an image, its text and the bound targets |
+| Engine | linkedom | Chromium |
+| Held | until a read that drew it changes | never; each frame is the seat's |
+
+`POST /raster` takes `{html, viewport: {width, height, scale}, selector}` and
+answers `{png, description, controls}`: the PNG (base64) and `innerText` of
+the one element `selector` names, and each enabled, visible
+`button[data-event]` in the document as `{id, label, event, payload,
+primary}` — the label is `aria-label`, else the text; the payload is
+`data-payload` parsed as a JSON object; `primary` is `data-primary="true"`.
+Which controls a seat may use is the caller's join with its projection:
+raster knows no machine. A malformed request or payload answers 400, a body
+over 4 MiB 413, a control without an id or two with one id, or a selector not
+naming exactly one element, 422, and a frame not drawn in 15 s 504. `GET
+/health` answers once Chromium is up.
+
+The document reaches nothing: scripts do not run, every request it makes but
+a `data:` URL is aborted, and Chromium's own connections (preconnect,
+prefetch) go to a proxy that does not listen, loopback included. A caller
+inlines its fonts and images, and a frame cannot carry its seat's projection
+anywhere. One Chromium serves the process's life, each request in a context
+of its own, closed whatever the outcome; at most four draw at once, and the
+rest wait inside their own time bound. Chromium exiting ends the process.
+Raster writes no row and reads none: it is level 0
+([`raster.pw.ts`](../playwright-tests/raster.pw.ts)).
+
+Its image is bayt's `raster-image` target (and `terminal.cue` `#Raster`):
+Playwright 1.61.1's image, pinned by digest, with the toolchain's deno copied
+in, run as `pwuser` on port 8091 with a health check.
+
 ## Rejected
 
 - **A worker inside a sandboxed frame** — containment on top of the thread, at

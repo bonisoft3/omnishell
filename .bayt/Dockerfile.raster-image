@@ -1,0 +1,30 @@
+# generated from bayt.cue — do not edit
+FROM mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48 AS raster-image
+WORKDIR /raster
+ENV DENO_DIR=/raster/.deno PORT=8091
+COPY --from=denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432 /usr/bin/deno /usr/local/bin/deno
+COPY --parents server/raster.ts server/deno.json server/deno.lock ./
+COPY .bayt/Taskfile.yml .bayt/Taskfile.bayt.yml .bayt/bayt.raster-image.json ./.bayt/
+EXPOSE 8091
+ENTRYPOINT ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-net", "--allow-env", "--allow-read", "--allow-write=/tmp", "--allow-run", "--allow-sys", "server/raster.ts"]
+RUN deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts
+USER pwuser
+HEALTHCHECK --interval=5s --timeout=3s --retries=6 --start-period=10s CMD ["deno","eval","const r = await fetch('http://127.0.0.1:8091/health'); Deno.exit(r.ok ? 0 : 1)"]
+
+FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS raster-image_ctxs
+WORKDIR /monorepo/plugins/omnishell
+COPY --parents server/raster.ts server/deno.json server/deno.lock ./
+ARG SOURCE_DATE_EPOCH
+ARG BAYT_CLAMP=1
+RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then mkdir -p /.bayt-clamp && find /monorepo/plugins/omnishell -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a /monorepo/plugins/omnishell /.bayt-clamp/w && rm -rf /monorepo/plugins/omnishell && mv /.bayt-clamp/w /monorepo/plugins/omnishell; fi && rm -rf /.bayt-clamp && find /monorepo/plugins/omnishell -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && touch -hd @${SOURCE_DATE_EPOCH:-0} /monorepo /monorepo/plugins; fi
+FROM scratch AS raster-image_srcs
+COPY --from=raster-image_ctxs /monorepo /monorepo
+
+FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS raster-image_bayt_ctxs
+WORKDIR /monorepo/plugins/omnishell
+COPY --parents .bayt/compose.raster-image.yaml .bayt/Dockerfile.raster-image .bayt/bayt.raster-image.json .bayt/Taskfile.yml .bayt/Taskfile.bayt.yml ./
+ARG SOURCE_DATE_EPOCH
+ARG BAYT_CLAMP=1
+RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then mkdir -p /.bayt-clamp && find /monorepo/plugins/omnishell -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a /monorepo/plugins/omnishell /.bayt-clamp/w && rm -rf /monorepo/plugins/omnishell && mv /.bayt-clamp/w /monorepo/plugins/omnishell; fi && rm -rf /.bayt-clamp && find /monorepo/plugins/omnishell -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && touch -hd @${SOURCE_DATE_EPOCH:-0} /monorepo /monorepo/plugins; fi
+FROM scratch AS raster-image_bayt
+COPY --from=raster-image_bayt_ctxs /monorepo /monorepo
