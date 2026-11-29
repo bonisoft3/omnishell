@@ -381,6 +381,7 @@ export type MountSpec = {
   messages?: Catalogs;
   locale?: string;
   timeZone?: string;
+  preferredLocales?: string[];
   /** The whole route table, because a link names a route and the binder
    * composes its href from that table — the screen under test links to screens
    * it is not. mountApp reads it from the app's own shell.yaml; a hand-built
@@ -641,6 +642,7 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
       // A case asserts on rendered text, so the zone is the harness's and not
       // the machine's — see storybook.js for the same pin.
       timeZone: spec.timeZone ?? "UTC",
+      preferredLocales: spec.preferredLocales ?? [],
     }));
   } catch (err) {
     disarm();

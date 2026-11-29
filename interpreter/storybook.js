@@ -204,6 +204,7 @@ export async function renderStorybook(
           // — and it is rendered off a reader's machine. Left to the host, every
           // date-bearing frame would differ between a laptop and CI.
           timeZone: "UTC",
+          preferredLocales: [],
         }),
       );
       if (stopped) {
