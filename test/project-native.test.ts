@@ -67,13 +67,10 @@ Deno.test({
       ["display_name", "bio", "image_url"],
     );
 
-    // Verify all 5 checked-in realworld_bundle.js copies are byte-identical to emitNativeRuntimeBundle(projection)
+    // Verify both canonical realworld_bundle.js copies are byte-identical to emitNativeRuntimeBundle(projection)
     const expectedBundle = emitNativeRuntimeBundle(projection);
     const bundlePaths = [
       "../../../apps/realworld/android/bundle/realworld_bundle.js",
-      "../../../apps/realworld/android/src/main/resources/bundle/realworld_bundle.js",
-      "../../../apps/realworld/android/app/src/main/assets/realworld_bundle.js",
-      "../../../apps/realworld/ios/bundle/realworld_bundle.js",
       "../../../apps/realworld/ios/Sources/RealWorld/Resources/bundle/realworld_bundle.js",
     ];
     for (const relPath of bundlePaths) {
