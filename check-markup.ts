@@ -50,6 +50,7 @@ import {
   machineRegions,
   resolveMachineMarkup,
   machineWrites,
+  comparisonBindings,
   parallelLint,
   scanScreen,
   slotRegions,
@@ -236,6 +237,7 @@ export function screenFindings(
   for (const why of read(() => secretControls(html, schema)) ?? []) report(why);
   for (const why of read(() => behaviorControls(html, schema)) ?? []) report(why);
   for (const why of read(() => templateArity(html)) ?? []) report(why);
+  for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
   for (const why of read(() => unwitnessedControls(html, selectedHostDom)) ?? []) report(why);
   for (const why of read(() => linkLint(html, routes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];

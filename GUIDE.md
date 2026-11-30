@@ -264,6 +264,15 @@ empty treatment` instead.
 omitted. A column that is `required: false` is still **bound**; the creating
 form must state it, empty string included.
 
+### A pressed button is a projection, not a stored flag
+
+A binding interpolates and never compares, so `aria-pressed="{mines == 10}"`
+is refused, and a flag per button (`easy`, `medium`, `hard`) restates one
+field and needs an invariant to keep agreeing with it. Store the field; let the
+region derive each answer with
+`data-project='{"easy":{"eq":["mines","10"]},…}'` and bind
+`aria-pressed="{easy}"` ([derived columns](REFERENCE.md#derived-columns)).
+
 ### Recompute absolutely, write differentially
 
 A write is a mutation and a mutation wakes the reduce. A fold that restates all

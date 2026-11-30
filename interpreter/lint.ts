@@ -1176,6 +1176,34 @@ export function kindLint(whens: (string | undefined)[], e: Entity, enumOf: EnumO
   return null;
 }
 
+const ANY_ATTR = /\s([a-zA-Z_:][-a-zA-Z0-9_:.]*)=(?:"([^"]*)"|'([^']*)')/g;
+// Braces around a comparison: what an author writes for "this field equals
+// that value", which PLACEHOLDER does not match, so the binder would leave it
+// in the attribute as written.
+const COMPARISON = /\{\s*([\w.]+)\s*(?:===?|!==?|<=?|>=?)\s*['"]?([^{}'"]*?)['"]?\s*\}/;
+// JSON declarations, whose braces are objects rather than bindings.
+const DECLARATIONS = new Set(["data-machine", "data-project", "data-empty-row", "data-order"]);
+
+/** Every attribute that wraps a comparison in braces, as a refusal naming the
+ * spelling that answers it: a binding interpolates a column and never
+ * evaluates, so the comparison is a derived column (data-project). */
+export function comparisonBindings(html: string): string[] {
+  const out: string[] = [];
+  for (const [, closing, , attrText] of strip(html).matchAll(ANY_TAG)) {
+    if (closing === "/") continue;
+    for (const [, name, dq, sq] of ` ${attrText}`.matchAll(ANY_ATTR)) {
+      if (DECLARATIONS.has(name)) continue;
+      const value = decode(dq ?? sq);
+      const m = COMPARISON.exec(value);
+      if (m === null) continue;
+      out.push(`${name}="${value}" is an expression, and a binding names a column without evaluating: ` +
+        `derive the answer on the region, data-project='{"<name>":{"eq":["${m[1]}","${m[2]}"]}}', ` +
+        `and bind ${name}="{<name>}" (REFERENCE.md#derived-columns)`);
+    }
+  }
+  return out;
+}
+
 /** The slot cardinality witness: the reason a slot's read can never see two
  * rows, or the failure to say so. Ungrouped root aggregates witness a single
  * result even when their input is empty. Otherwise the witness is any pk,

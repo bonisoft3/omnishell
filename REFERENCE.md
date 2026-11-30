@@ -27,7 +27,9 @@ app's own columns reflected onto an element so a stylesheet can match them.
 Nothing declares them and nothing here lists them.
 
 A placeholder names one of four things, told apart by prefix in `lookup()`
-(`interpreter/screen.js`); nothing else is admitted inside the braces:
+(`interpreter/screen.js`); nothing else is admitted inside the braces. A
+comparison such as `aria-pressed="{mines == 10}"` is no placeholder, and
+`check markup` refuses it: the answer is a [derived column](#derived-columns).
 
 | Placeholder | Resolves to |
 |---|---|
@@ -146,6 +148,27 @@ The clause set is closed:
 | `{"next": column}`, any lane kind | the same among the rows sharing `column` — a grid's minor axis |
 | `{"date": [column, ...]}` | canonical `YYYY-MM-DD` from the first nonblank source in the reader's timezone; a date-only source stays unchanged, and all-blank sources answer blank |
 | `{"changed": [column, ...]}` | `"true"` on the first row or when any named column differs from the previous row in the region's order; `"false"` within a consecutive group |
+
+`eq` compares as text, so an integer column matches a literal: a choice among
+buttons the markup states is one stored field and one clause per button, never
+a stored flag per button kept in step by an invariant.
+
+```html
+<div data-live="game" data-filter="id=eq.game"
+     data-project='{"easy":{"eq":["mines","10"]},"hard":{"eq":["mines","20"]}}'>
+  <template data-item>
+    <div role="group">
+      <button type="button" id="easy" data-on-click="level" aria-pressed="{easy}">Easy</button>
+      <button type="button" id="hard" data-on-click="level" aria-pressed="{hard}">Hard</button>
+    </div>
+  </template>
+</div>
+```
+
+The region is a list over its one row (`data-item`), because a slot refuses a
+projection. Where the options are rows, the clause compares against the
+enclosing row instead, `{"eq": ["id", "{level}"]}` ([a tablist whose tabs are
+rows](docs/accessibility.md#a-tablist-whose-tabs-are-rows)).
 
 `data-display-order="reader_day.asc,competition.asc,kickoff.asc,id.asc"` orders
 only the fetched window: scalar `date` clauses run first, then this order, then
@@ -380,3 +403,7 @@ A unit declares its seat by its `isolation`, a `realm` (an iframe) or an
   route parameter is.
 - **`data-text-format="currency:<col>"`** — a colon is a second grammar inside
   an attribute value, carrying a fact the column already states.
+- **`aria-pressed="{mines == 10}"`** — an expression grammar inside every
+  attribute, where `data-project`'s `eq` already answers the comparison once
+  per region, as a closed clause set a reviewer can finish reading
+  ([focus and ARIA](docs/accessibility.md#what-the-projection-refuses)).

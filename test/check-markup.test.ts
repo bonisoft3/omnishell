@@ -79,3 +79,20 @@ Deno.test("a secret field's control is a password, which the browser keeps no dr
     assertStringIncludes(found[0], `"pin" is a secret field, so its control is <input type="password">`);
   }
 });
+
+// Asked for a pressed button per difficulty, an agent wrote the comparison: PLACEHOLDER does not match it, so
+// the binder left `{mines == 10}` in aria-pressed as written, and nothing said so.
+Deno.test("a comparison in braces is refused, naming the projection that answers it", () => {
+  const schema = { game: { durability: "tab", fields: [{ name: "id", type: "string", pk: true }, { name: "mines", type: "int32" }] } };
+  const found = (attr: string) => screenFindings("game.html",
+    `<div data-live="game" data-filter="id=eq.game"><template data-item><button type="button" data-on-click="pick" ${attr}>Easy</button></template></div>`,
+    schema, new Set(["pick"]), []).map((f) => `${f.severity}: ${f.message}`);
+  for (const attr of [`aria-pressed="{mines == 10}"`, `aria-pressed='{ mines === "10" }'`, `data-easy="{mines!=10}"`]) {
+    const [why, ...rest] = found(attr);
+    assertEquals(rest, [], attr);
+    assertStringIncludes(why, `error: `);
+    assertStringIncludes(why, `data-project='{"<name>":{"eq":["mines","10"]}}'`);
+  }
+  assertEquals(found(`aria-pressed="{mines}"`), []);
+  assertEquals(found(`data-machine='{"field":"mines","initial":"a","states":{"a":{}}}'`).filter((m) => m.includes("expression")), []);
+});
