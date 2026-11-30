@@ -3304,6 +3304,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (event === "keydown" && typeof e?.key === "string") {
               fired.key = e.key;
               fired.modified = Boolean(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey);
+              for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) fired[modifier] = Boolean(e[modifier]);
             }
             // Which animation ended, when one did. A screen runs more than one
             // clock — the terminal's own item arrivals among them — and they
@@ -3972,6 +3973,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (typeof e.key === "string") {
               fired.key = e.key;
               fired.modified = Boolean(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey);
+              for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) fired[modifier] = Boolean(e[modifier]);
             }
             // Only where the chart reads it (fragment.js POINTER_FIELDS).
             if (shape.pointer) Object.assign(fired, pointerIn(e, src ?? ctl));
@@ -5160,6 +5162,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // A nested region's ProgramError reaches its enclosing row through
     // `painted`, which rejects with it.
     if (!top) attempt.catch(() => {});
+    // Cached controls route against local rows before revalidation finishes.
+    const resumeRouting = () => {
+      if (stopped) return;
+      for (const machine of mounted) {
+        const chart = region[`_prontoMachine_${machine.field}_chart`];
+        if (chart) chart.gone = !mutationActive();
+      }
+      eachNested((h) => h.resumeRouting());
+    };
     return {
       actionsReady,
       // The read it was hydrated with (moved).
@@ -5229,7 +5240,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         detach();
         eachNested((h) => h.pause());
       },
+      resumeRouting,
       resume: () => {
+        resumeRouting();
         unsub ??= store.subscribe(table, guarded, subOpts);
         eachNested((h) => h.resume());
         return guarded();
@@ -5451,12 +5464,18 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       releaseNamedReads();
       return Promise.allSettled([...mutationWrites]);
     },
-    resume: async () => {
-      if (held !== "paused") return;
+    resume: async ({ onInteractionReady } = {}) => {
+      if (held !== "paused") {
+        if (held === "shown") onInteractionReady?.();
+        return;
+      }
       held = "shown";
-      visitEpoch += 1;
+      const epoch = ++visitEpoch;
+      for (const region of regions) region.resumeRouting();
+      onInteractionReady?.();
+      if (held !== "shown" || visitEpoch !== epoch) return;
       await Promise.all(regions.map((r) => r.resume()));
-      if (held === "shown" && isMountActive()) mountHostDom();
+      if (held === "shown" && visitEpoch === epoch && isMountActive()) mountHostDom();
     },
     stop: stopScreen,
     // Its words written again, in the catalogues as they now stand.

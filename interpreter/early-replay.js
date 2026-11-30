@@ -11,7 +11,8 @@ export function takeEarlyGestures() {
  * page by a link that is on its way out. */
 export async function replayEarlyGestures(doc, settle) {
   for (const gesture of takeEarlyGestures()) {
-    const { target, type, value, key, shiftKey, altKey, ctrlKey, metaKey } = gesture;
+    const { type, value, editor, inputType, data, isComposing, key, shiftKey, altKey, ctrlKey, metaKey } = gesture;
+    const target = editor?.element ?? gesture.target;
     if (!target.isConnected || target.closest("form[data-action]")) continue;
     if (type === "click" && target.closest("a[href]")) continue;
     // A sign-in asks the device with the reader's own click, whose activation
@@ -21,8 +22,16 @@ export async function replayEarlyGestures(doc, settle) {
     // The binding that adopted this control wrote the row's value over it. A file input's value
     // is not the browser's to take back, and its files stayed.
     if ((type === "input" || type === "change") && typeof value === "string" && target.type !== "file") target.value = value;
-    target.addEventListener(type, (e) => e.preventDefault(), { capture: true, once: true });
-    target.dispatchEvent(Object.assign(new (doc.defaultView.Event)(type, { bubbles: true, cancelable: true }), { key, shiftKey, altKey, ctrlKey, metaKey }));
+    if (editor) {
+      target.replaceChildren(...editor.nodes);
+      const point = ({ path, offset }) => [path.reduce((node, index) => node.childNodes[index], target), offset];
+      if (editor.anchor && editor.focus && doc.activeElement === target) doc.getSelection()?.setBaseAndExtent(...point(editor.anchor), ...point(editor.focus));
+    }
+    if (type !== "input" && type !== "change") target.addEventListener(type, (e) => e.preventDefault(), { capture: true, once: true });
+    const event = editor
+      ? new doc.defaultView.InputEvent(type, { bubbles: true, inputType, data, isComposing })
+      : Object.assign(new doc.defaultView.Event(type, { bubbles: true, cancelable: true }), { key, shiftKey, altKey, ctrlKey, metaKey });
+    target.dispatchEvent(event);
     await settle();
   }
 }

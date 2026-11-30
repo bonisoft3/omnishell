@@ -1534,6 +1534,56 @@ describe("Cortex navigation", () => {
     } finally { await server.close() }
   })
 
+  it("keeps a cached screen inert through its paint yield, then accepts input before revalidation", async () => {
+    const server = await serve(false, false, undefined, false, false, { cortex: true, cortexRows: true })
+    try {
+      await withPage(async page => {
+        await page.goto(server.base)
+        await ready(page, "A")
+        await page.locator("#cortex-control").click()
+        await page.waitForFunction(() => document.querySelector('#cortex-control')?.getAttribute('data-status') === 'selected')
+        await page.evaluate(() => (window as any).navigate('/other').finished)
+        await page.evaluate(() => {
+          const state = window as any
+          const home = document.querySelector<HTMLElement>('[data-screen="home"]')!.parentElement!
+          const raf = window.requestAnimationFrame.bind(window)
+          let hold = true
+          window.requestAnimationFrame = callback => raf(time => {
+            if (hold && !home.hidden) {
+              hold = false
+              state.releasePaint = () => { window.requestAnimationFrame = raf; callback(time) }
+              return
+            }
+            callback(time)
+          })
+          const store = state.__prontoStore
+          const query = store.query.bind(store)
+          const gate = new Promise<void>(resolve => { state.releaseRefresh = resolve })
+          store.query = async (...args: any[]) => {
+            if (args[0] === 'probe') { state.refreshing = true; await gate }
+            return query(...args)
+          }
+          state.returned = false
+          state.returning = state.navigate('/').finished.then(() => { state.returned = true })
+        })
+        await page.waitForFunction(() => typeof (window as any).releasePaint === 'function')
+        expect(await page.evaluate(() => {
+          const home = document.querySelector<HTMLElement>('[data-screen="home"]')!.parentElement!
+          document.querySelector<HTMLButtonElement>('#cortex-control')!.click()
+          return { hidden: home.hidden, inert: home.inert, busy: home.getAttribute('aria-busy'), status: (window as any).__prontoStore.answer('probe')[0]?.status }
+        })).toEqual({ hidden: false, inert: true, busy: 'true', status: 'selected' })
+        await page.evaluate(() => (window as any).releasePaint())
+        await page.waitForFunction(() => (window as any).refreshing && !document.querySelector<HTMLElement>('[data-screen="home"]')!.parentElement!.inert)
+        expect(await page.evaluate(() => (window as any).returned)).toBe(false)
+        await page.locator("#cortex-control").click()
+        await page.waitForFunction(() => (window as any).__prontoStore.answer('probe')[0]?.status === 'idle')
+        expect(await page.evaluate(() => (window as any).returned)).toBe(false)
+        await page.evaluate(() => { (window as any).releaseRefresh(); return (window as any).returning })
+        expect(await page.locator('#cortex-control').getAttribute('data-status')).toBe('idle')
+      })
+    } finally { await server.close() }
+  })
+
   it("runs a retained row family only for the active parameterized screen", async () => {
     const server = await serve(false, false, undefined, true, false, { cortex: true, cortexRetain: true })
     try {

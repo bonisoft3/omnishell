@@ -21,6 +21,18 @@ import type { VisualBug } from "../types"
 export async function checkClippedContent(page: Page): Promise<VisualBug[]> {
   return page.evaluate(() => {
     const bugs: Array<{ rule: string; description: string; severity: "critical" | "major" | "minor"; element?: string }> = []
+    const visibleEnabledControl = (control: HTMLButtonElement) =>
+      !control.disabled && control.getAttribute("aria-disabled") !== "true" &&
+      !control.closest("[inert]") && control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true })
+    const reachableInactiveSlide = (element: HTMLElement, clip: HTMLElement) => {
+      const slide = element.closest<HTMLElement>('[role="group"][aria-roledescription="slide"]')
+      if (!slide || !clip.contains(slide) || !slide.inert || slide.getAttribute("aria-hidden") !== "true") return false
+      const carousel = slide.closest<HTMLElement>('[aria-roledescription="carousel"]')
+      const content = slide.parentElement
+      if (!carousel || !content?.id) return false
+      return [...carousel.querySelectorAll<HTMLButtonElement>('button[aria-controls]')].some((control) =>
+        control.getAttribute("aria-controls") === content.id && visibleEnabledControl(control))
+    }
     for (const el of document.querySelectorAll<HTMLElement>("*")) {
       if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) continue
       const cs = getComputedStyle(el)
@@ -47,17 +59,39 @@ export async function checkClippedContent(page: Page): Promise<VisualBug[]> {
       const overX = cs.overflowX === "hidden" && el.scrollWidth > el.clientWidth + 1
       const overY = cs.overflowY === "hidden" && el.scrollHeight > el.clientHeight + 1
       if (!overX && !overY) continue
+      const box = el.getBoundingClientRect()
+      const outside = (rect: DOMRect) =>
+        overX && (rect.left < box.left - 1 || rect.right > box.right + 1) ||
+        overY && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1)
+      const clipped = [...el.querySelectorAll<HTMLElement>("*")].filter((child) => {
+        const rect = child.getBoundingClientRect()
+        if (!child.checkVisibility() || !outside(rect)) return false
+        // A translated track can itself lie beyond the viewport while its
+        // slides are the actual readable units. Text ranges below still catch
+        // any direct track text that a slide does not contain.
+        return ![...child.querySelectorAll<HTMLElement>('[role="group"][aria-roledescription="slide"]')]
+          .some((slide) => outside(slide.getBoundingClientRect()))
+      })
+      // A carousel keeps future slides in its clipped track, but makes every
+      // offscreen slide inert and hidden while an enabled associated control can reveal it.
+      if (clipped.length > 0 && clipped.every((child) => reachableInactiveSlide(child, el))) {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        const clippedText: HTMLElement[] = []
+        for (let node = text.nextNode(); node; node = text.nextNode()) {
+          if (!node.textContent?.trim()) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          if ([...range.getClientRects()].some(outside) && node.parentElement) clippedText.push(node.parentElement)
+        }
+        if (clippedText.every((node) => reachableInactiveSlide(node, el))) continue
+      }
       // Cropping a purely decorative image does not hide readable content.
       if (!el.textContent?.trim() && el.querySelector('img') &&
           !el.querySelector('button, a, input, select, textarea, [tabindex], [role="button"], img:not([alt=""])')) continue
       const lost = overX
         ? `${el.scrollWidth - el.clientWidth}px of width`
         : `${el.scrollHeight - el.clientHeight}px of height`
-      const box = el.getBoundingClientRect()
-      const culprit = [...el.querySelectorAll<HTMLElement>("*")].find((child) => {
-        const rect = child.getBoundingClientRect()
-        return child.checkVisibility() && (overX ? rect.right > box.right + 1 : rect.bottom > box.bottom + 1)
-      })
+      const culprit = clipped[0]
       const name = culprit?.id || culprit?.className?.toString().trim().split(/\s+/)[0] || culprit?.tagName.toLowerCase()
       bugs.push({
         rule: "clipped-content",

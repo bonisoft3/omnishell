@@ -298,3 +298,7 @@ the HTML is the contract the reader touches, run the same however it was made.
   writes or names is unreadable) and stops being a reduce (it takes an `Event`).
 - **The name `interestfor`** — it dresses our behaviour as a spec no engine
   ships.
+
+## Keyboard observations
+
+A keyboard event supplies `key`, the compatibility flag `modified`, and explicit boolean `shiftKey`, `altKey`, `ctrlKey` and `metaKey` fields to machine leaves and `data-on-keydown` handlers. `modified` is the OR of those four flags. These are copied scalar observations; the native event, DOM target and cancellation methods are not endowed. A component can distinguish Shift range selection from platform shortcuts while the terminal keeps synchronous cancellation ownership.

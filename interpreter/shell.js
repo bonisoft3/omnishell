@@ -703,18 +703,24 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     };
     const feedback = navFeedback(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true);
     const describeEntry = (entry) => describe(document, cfg, { route: entry.route, params: entry.params, locale: entry.locale, written: entry.written, el: entry.el, origin: location.origin });
-    const present = (entry) => {
+    const activateInteraction = (entry) => {
+      entry.el.inert = false;
+      entry.el.removeAttribute("aria-busy");
+      entry.handle?.present();
+    };
+    const present = (entry, { pending = false } = {}) => {
       feedback.settle();
       const previous = presented;
       if (preview && preview !== entry) preview.el.hidden = true;
       preview = null;
       entry.committed = true;
       entry.el.hidden = false;
-      entry.el.inert = false;
-      entry.el.removeAttribute("aria-busy");
+      entry.el.inert = pending;
+      if (pending) entry.el.setAttribute("aria-busy", "true");
+      else entry.el.removeAttribute("aria-busy");
       delete entry.el.dataset.entering;
       activateScreenStyle(`screen-css-${entry.route.screen}`);
-      entry.handle?.present();
+      if (!pending) activateInteraction(entry);
       entry.onPresented?.();
       if (previous && previous !== entry) {
         previous.handle?.pause();
@@ -1493,7 +1499,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           // What it drew is on hand, so it shows at once and refreshes behind:
           // resuming first kept a screen in memory hidden through every read
           // its regions ask again.
-          present(entry);
+          present(entry, { pending: true });
           // Following a link to a screen visited before is a fresh arrival
           // however warm its DOM is, and an arrival starts at the top; going
           // back resumes. Only "push" is treated as an arrival.
@@ -1505,7 +1511,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           }
           if (turn !== showing) return;
           entry.ready = (async () => {
-            await entry.handle?.resume();
+            await entry.handle?.resume({ onInteractionReady: () => {
+              if (current === entry && turn === showing) activateInteraction(entry);
+            } });
             await entry.handle?.settle();
           })();
           await entry.ready;

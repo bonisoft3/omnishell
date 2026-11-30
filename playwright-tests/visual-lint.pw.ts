@@ -221,6 +221,67 @@ describe("visualLint - the cheapest fix", () => {
     }))
 })
 
+describe("checkClippedContent carousel reachability", () => {
+  const carousel = (slide = 'inert aria-hidden="true"', control: string | null = "") => `<style>
+      #viewport { width: 160px; overflow: hidden } #content { display: flex } .slide { flex: 0 0 160px }
+    </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+      <article class="slide" role="group" aria-roledescription="slide">Visible copy</article>
+      <article class="slide" role="group" aria-roledescription="slide" ${slide}>Offscreen copy</article>
+    </div></div>${control === null ? "" : `<button aria-controls="content" ${control}>Next</button>`}</section>`
+
+  it("allows only inactive slides that an enabled associated control can reveal", () =>
+    withPage(async (page) => {
+      await page.setContent(carousel())
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
+    }))
+
+  it("still reports offscreen text when its slide is active, visible, or lacks a usable control", () =>
+    withPage(async (page) => {
+      for (const markup of [
+        carousel('aria-hidden="true"'),
+        carousel('inert'),
+        carousel('inert aria-hidden="true"', 'aria-disabled="true"'),
+        carousel('inert aria-hidden="true"', null),
+      ]) {
+        await page.setContent(markup)
+        expect((await checkClippedContent(asCheckPage(page))).map((bug) => bug.rule)).toContain("clipped-content")
+      }
+    }))
+
+  it("does not hide clipped direct text from the active slide", () =>
+    withPage(async (page) => {
+      await page.setContent(`<style>
+        #viewport { width: 160px; overflow: hidden } #content { display:flex } .slide { flex:0 0 160px; min-width:0; white-space:nowrap }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide">This active sentence is intentionally much too long for its slide.</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Inactive copy</article>
+      </div></div><button aria-controls="content">Next</button></section>`)
+      expect((await checkClippedContent(asCheckPage(page))).map((bug) => bug.rule)).toContain("clipped-content")
+    }))
+
+  it("accepts inactive slides clipped around the middle active slide on either axis", () =>
+    withPage(async (page) => {
+      await page.setContent(`<style>
+        #viewport { width:160px; overflow:hidden } #content { display:flex } .slide { flex:0 0 160px }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Previous</article>
+        <article class="slide" role="group" aria-roledescription="slide">Current</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Next</article>
+      </div></div><button aria-controls="content">Previous</button><button aria-controls="content">Next</button></section>`)
+      await page.locator("#viewport").evaluate((viewport) => { viewport.scrollLeft = 160 })
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
+      await page.setContent(`<style>
+        #viewport { height:40px; overflow:hidden } #content { display:flex; flex-direction:column } .slide { flex:0 0 40px }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Above</article>
+        <article class="slide" role="group" aria-roledescription="slide">Current</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Below</article>
+      </div></div><button aria-controls="content">Previous</button><button aria-controls="content">Next</button></section>`)
+      await page.locator("#viewport").evaluate((viewport) => { viewport.scrollTop = 40 })
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
+    }))
+})
+
 const CLIPPED = `${fixtures}contrast-clipping.html`
 
 describe("checkClippedControls", () => {
