@@ -46,6 +46,10 @@ export class AssetMissing extends Error {
 // The HTML invoker commands a browser runs itself (the `command` attribute).
 const BUILTIN_COMMANDS = new Set(["show-modal", "close", "request-close", "show-popover", "hide-popover", "toggle-popover"]);
 
+// The clicks whose command has been announced. Page-wide, as a click is: it
+// bubbles through every region it sits in, and each wires its own listeners.
+const announcedClicks = new WeakSet();
+
 /** Whether a click on `el` submits the form it sits in. */
 const submitsForm = (el) => el.closest?.("form") != null &&
   ((el.tagName === "BUTTON" && (el.getAttribute("type") ?? "submit").toLowerCase() === "submit") ||
@@ -3280,12 +3284,11 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // the terminal's measurement hears its name, without a custom command's
     // `--`, and no field rides along. A built-in invoker works the page's
     // furniture, and a submit button's action is its form's, announced by
-    // the submit. A click a handler and a machine both hear is announced once.
-    const announced = new WeakSet();
+    // the submit. A click is announced once, however many listeners hear it.
     function announceCommand(e, el) {
       const command = el.getAttribute?.("command") || el.getAttribute?.("data-command");
-      if (!command || BUILTIN_COMMANDS.has(command) || submitsForm(el) || announced.has(e)) return;
-      announced.add(e);
+      if (!command || BUILTIN_COMMANDS.has(command) || submitsForm(el) || announcedClicks.has(e)) return;
+      announcedClicks.add(e);
       el.dispatchEvent(new el.ownerDocument.defaultView.CustomEvent("pronto:action", {
         bubbles: true,
         detail: { screen: route.screen, action: command.replace(/^--/, ""), fields: [], params },

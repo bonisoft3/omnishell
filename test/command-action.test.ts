@@ -128,3 +128,50 @@ describe("a command button a screen machine answers", () => {
     await m.stop()
   })
 })
+
+// Snapcards' generate screen wraps its form's region (a machine answering
+// click@btn-create) in the device's (a machine answering the theme buttons'
+// clicks). Each region kept its own record of what it had announced, so one
+// click on Create bubbled through both and the lake held generate.create twice.
+const THEME = JSON.stringify({
+  field: "theme",
+  initial: "auto",
+  states: { auto: { on: { "click@dark": "dark" } }, dark: { on: { "click@auto": "auto" } } },
+})
+
+describe("a command button inside nested regions that each answer clicks", () => {
+  it("announces its command once", async () => {
+    const m = await mountScreen({
+      route: { screen: "make", files: { html: "make.html", css: "make.css", handlers: ["shell/handlers/make.js"] } },
+      files: {
+        "make.html": `<section class="screen" data-screen="make">
+          <div data-live="device" data-filter="id=eq.device" data-machine='${THEME}' data-empty-row='{"id":"device","theme":"auto"}'>
+            <button type="button" id="auto">auto</button>
+            <button type="button" id="dark">dark</button>
+            <div data-live="job" data-filter="id=eq.the" data-machine='${MACHINE}' data-empty-row='{"id":"the","phase":"idle"}'>
+              <button type="button" id="go" commandfor="make_set" command="create"><span class="label">go</span></button>
+            </div>
+            <div data-live="row" data-handler="make" data-reads="row">
+              <template data-item>
+                <button type="button" class="del" commandfor="make_set" command="delete" data-on-click="make">x</button>
+              </template>
+            </div>
+          </div>
+        </section>`,
+        "make.css": "",
+        "shell/handlers/make.js": `({ context, event }) => ({ updates: [] })`,
+      },
+      tables: { device: [], job: [], row: [{ id: "r1" }] },
+      seed: 1,
+    })
+    await m.settle()
+    const heard: { action: string }[] = []
+    const doc = (m.screen as unknown as { ownerDocument: { addEventListener(t: string, f: (e: { detail: { action: string } }) => void): void } }).ownerDocument
+    doc.addEventListener("pronto:action", (e) => heard.push(e.detail))
+    m.fire(".label")
+    m.fire(".del")
+    await m.settle()
+    expect(heard.map((d) => d.action)).toEqual(["create", "delete"])
+    await m.stop()
+  })
+})
