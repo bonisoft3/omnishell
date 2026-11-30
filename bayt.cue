@@ -60,11 +60,22 @@ _smokeCmd: {
 		priority: -1
 		do:       "deno cache --config interpreter/deno.json --lock interpreter/deno.lock --frozen --allow-import=cdn.jsdelivr.net:443 \(_smokes)"
 	}).out
+	"cache-server": (deno.#cmd & {
+		priority: -1
+		do:       "deno cache --config server/deno.json --lock server/deno.lock --frozen server/prepare.ts server/parallel.ts"
+	}).out
 	"builtin": {
 		shell: "sh"
-		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts test/ && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read \(_smokes)'"
+		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read \(_smokes)'"
 	}
 }
+
+_monorepoOnlyTests: [
+	// Statically import libraries/mecha or plugins/pronto; only present in a full monorepo checkout.
+	"test/acquisition-model.test.ts",
+	"test/canonical-order.test.ts",
+	"test/engine-confidence/release-rollback.ts",
+]
 
 _omnishell: bayt.#project & {
 	dir:      "plugins/omnishell"
@@ -92,6 +103,7 @@ _omnishell: bayt.#project & {
 			// playwright lint helpers under src/lint/playwright/.
 			visibility: "public"
 			deps: [":bundle:outs"]
+			srcs: exclude: _monorepoOnlyTests
 			srcs: globs: [
 				"src/**/*",
 				// The check script typechecks test/ too, and reads its
@@ -143,6 +155,7 @@ _omnishell: bayt.#project & {
 		// Stays parallel to integrate, which re-uses the same command —
 		// omnishell has no separate integration suite.
 		"test": sayt.test & mise.exec & {
+			srcs: exclude: _monorepoOnlyTests
 			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
 			cmd: _smokeCmd
 		}
@@ -152,6 +165,7 @@ _omnishell: bayt.#project & {
 		// (from the build chain) + the same unit tests. No docker-bridge.sh wrap
 		// (no docker socket needed).
 		"integrate": sayt.integrate & mise.exec & {
+			srcs: exclude: _monorepoOnlyTests
 			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
 			dockerfile: {
 				from: ref: ":build"
@@ -176,6 +190,7 @@ _omnishell: bayt.#project & {
 				"[m]ise.local.toml",
 				"interpreter/vendor/entry-morphlex.ts",
 				"interpreter/vendor/bundle-morphlex.ts",
+				"interpreter/vendor/bundle-mecha-client.ts",
 				"interpreter/vendor/entry-js-yaml.ts",
 				"interpreter/vendor/entry-xstate.ts",
 				"interpreter/deno.json",

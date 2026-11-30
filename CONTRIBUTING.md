@@ -56,12 +56,35 @@ just integrate # container build, then the browser and visual suites
 `just test` runs with `--no-check`, so a type error surfaces at `just lint` (its
 `types` rule) or `just build`, which run the same `deno check`.
 
+`pnpm bundle:ses` bundles the pinned SES module graph with the interpreter's
+frozen lockfile. Its strict IIFE retains the historical `ses.umd.min.js` address
+for compiled installers and module loads. Flattening the upstream distribution's
+module-linking wrappers reduces installation work; it does not change lockdown
+options or compartment authority. Changes to this bundle require the SES tests,
+handler/renderer/membrane/hatch smokes and browser content-security tests against
+the delivered artifact.
+
 | Suite | Runs from | Sees |
 |---|---|---|
 | smokes | `just test` (`interpreter/*-smoke.js`) | the binder, machines, rendering, data flow |
 | unit | `just test` (`test/`) | checkers, lint rules, harnesses |
 | browser | `just integrate` (`pnpm run test:browser`) | focus, `moveBefore`, real layout and timing |
 | visual | `just integrate` (`pnpm run test:pw`, `check-visual.ts`) | a rendered app's geometry, settle, CLS |
+
+Renderer changes have distinct gates; one passing layer does not prove the others:
+
+| Contract | Coverage |
+| --- | --- |
+| Local query completeness, waves and recovery | `interpreter/ondemand-smoke.js`; [[../../libraries/mecha/docs/acquisition|Mecha acquisition suites]] |
+| Acquisition machine histories and principal handoff | `test/acquisition-model.test.ts`; `playwright-tests/recovery.pw.ts` |
+| Render admission, queue/cancellation and retained leases | `test/render-server.test.ts`, `test/render-demand.test.ts` |
+| Cache policy and purge races | `test/offline-sw.test.ts` |
+| Native browser streaming/SWR and worker replacement | `playwright-tests/revalidation.pw.ts`, `playwright-tests/cache-lifecycle.pw.ts`; `test:pw:engines` extends these to Firefox and WebKit |
+| Removal of the pinned engine patch | Joined-demand conformance plus the real-store tests |
+
+[[docs/renderer-lifecycle]] defines the guarantees. Fixture request counts do not
+establish app-wide speedups or Lighthouse scores; those need matched application
+builds and comparable measurements.
 
 linkedom answers `focus()` without setting `activeElement` and has no
 `moveBefore`, so a roving tabstop or a focus move passes a smoke whether or not

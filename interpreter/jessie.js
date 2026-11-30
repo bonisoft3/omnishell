@@ -4,7 +4,7 @@
 // unread.
 import { Statechart } from "./statechart.js";
 
-// ses pin: the vendored umd dist (bundle:ses), loaded beside this module —
+// SES's pinned source bundle (bundle:ses), loaded beside this module —
 // same-origin, so the platform's own image is the integrity boundary. One
 // load + one lockdown per page; hosts that pre-install Compartment (the deno
 // smoke) skip injection.
@@ -24,6 +24,13 @@ function prepareEval() {
       },
     });
   }
+}
+
+function browserTurn() {
+  if (globalThis.window !== globalThis) return;
+  return globalThis.scheduler?.yield
+    ? globalThis.scheduler.yield()
+    : new Promise(resolve => setTimeout(resolve, 0));
 }
 
 let sesReady;
@@ -83,10 +90,16 @@ export function ensureSes(install = (specifier) => import(specifier)) {
     if (missing.length > 0) {
       throw new Error(`${SES_URL} installed no ${missing.join(" and no ")}`);
     }
+    // Installation and atomic lockdown are separate browser tasks. Every
+    // application evaluation still waits for the shared sealed-realm promise.
+    if (!globalThis.__prontoLockdown) {
+      const pause = browserTurn();
+      if (pause) await pause;
+    }
     // lockdown throws when repeated; the flag and the failure survive
     // multiple module instances of this file on one page. The flag is set
     // only once lockdown has returned. Both are read again here, after the
-    // install's await, because another instance may have attempted lockdown
+    // installation's task boundary, because another instance may have attempted lockdown
     // meanwhile; lockdown itself is synchronous, so from this check to its
     // return no other instance runs, and a page attempts it once.
     if (globalThis.__prontoLockdownFailure !== undefined) throw globalThis.__prontoLockdownFailure.thrown;
@@ -315,6 +328,10 @@ const ROLES = {
  */
 export async function evaluateCaged(source, endowments = {}, undeclared = {}) {
   await ensureSes();
+  // Concurrent module loads otherwise evaluate every cage in one microtask
+  // turn. Yield only after sealing, and before opening the trusted eval window.
+  const pause = browserTurn();
+  if (pause) await pause;
   const cage = new Compartment(endowments);
   // An endowment is authority the platform hands INTO the cage, and source
   // that could overwrite one holds it rather than uses it — the battery's

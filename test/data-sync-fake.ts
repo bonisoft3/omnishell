@@ -44,10 +44,10 @@ export type FakeDataSync = {
   add(table: string, rows: Row[]): Promise<void>;
   write(table: string, edits: { key: string; row: Row; absent?: Row }[]): Promise<void>;
   patch(table: string, edits: { key: string; changes: Row }[]): Promise<void>;
-  drop(table: string, keys: string[]): Promise<void>;
+  drop(table: string, keys: string[], onRefused?: (error: unknown) => void, options?: { reconcile?: boolean }): Promise<void>;
   dropWhere(table: string, filter: string): Promise<void>;
   upsertBy(table: string, values: Row): Promise<void>;
-  remove(table: string, id: unknown): Promise<void>;
+  remove(table: string, id: unknown, onRefused?: (error: unknown) => void, options?: { reconcile?: boolean }): Promise<void>;
   removeWhere(table: string, filter: string): Promise<void>;
   /** The rows a table holds, as the store holds them. */
   rows(table: string): Row[];
@@ -76,7 +76,7 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
   const queryCluster: Cluster = { ...cluster, schema: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [
     table, cluster.schema?.[table] ?? { fields: [...new Set([...rows.flatMap((r) => Object.keys(r)), cluster.keys?.[table] ?? "id"])].map((name) => ({ name, type: "unknown" })) },
   ])) };
-  type Sub = { fn: (changes?: Change[]) => void; batch: Change[]; scheduled: boolean; stopped: boolean };
+  type Sub = { table: string; wide: boolean; fn: (changes?: Change[]) => void; batch: Change[]; scheduled: boolean; stopped: boolean };
   const subs = new Map<string, Set<Sub>>();
   const minted = new Map<string, number>();
   const mintId = (table: string) => {
@@ -147,6 +147,7 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
     store.version++;
     const settled = { value: { id: (change.value ?? change.previousValue)![keyOf(table)] } };
     for (const sub of subs.get(table) ?? []) {
+      if (table !== sub.table) sub.wide = true;
       if (moved(change)) sub.batch.push(change);
       sub.batch.push(settled);
       if (sub.scheduled) continue;
@@ -155,8 +156,9 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
       setTimeout(() => {
         sub.scheduled = false;
         store.pendingWakes--;
-        const changes = sub.batch;
+        const changes = sub.wide ? undefined : sub.batch;
         sub.batch = [];
+        sub.wide = false;
         // A region torn down before its wake is not woken.
         if (!sub.stopped) sub.fn(changes);
       }, 0);
@@ -183,11 +185,11 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
   // wake it would get in the browser.
   store.subscribe = (table, fn, opts = {}) => {
     of(table);
-    const sub: Sub = { fn, batch: [], scheduled: false, stopped: false };
-    // The shipped store watches the region's embedded tables beside its own,
-    // so an edit to a joined row reaches the region that renders it. Row
-    // visibility is the part not modelled: every seeded row is readable here.
-    const watched = [table, ...embedDeps(opts.select as string | undefined, table, cluster.schema)]
+    const sub: Sub = { table, wide: false, fn, batch: [], scheduled: false, stopped: false };
+    // Auxiliary reads wake the entire region: their keys belong to another
+    // collection and cannot be used as a delta over this region's rows.
+    const watched = [...new Set([table, ...embedDeps(opts.select as string | undefined, table, cluster.schema),
+      ...(opts.reads as string[] ?? [])])]
       .filter((t) => data.has(t));
     for (const t of watched) {
       const set = subs.get(t) ?? new Set<Sub>();
@@ -274,10 +276,11 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
     note(table, { value, previousValue });
   };
 
-  store.remove = async (table, id) => {
+  store.remove = async (table, id, _onRefused, { reconcile = false } = {}) => {
     store.calls.push({ op: "remove", table, id: String(id) });
     const rows = of(table);
     const i = indexOf(table, rows, id);
+    if (i < 0 && reconcile) return;
     if (i < 0) throw new Error(`remove ${table}: no row ${id}`);
     const [previousValue] = rows.splice(i, 1);
     note(table, { previousValue });
@@ -327,7 +330,9 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
     }
     if (edits.length > 0) onApplied?.();
   });
-  wrapped.drop = whole((table, keys: string[]) => {
+  wrapped.drop = whole((table, keys: string[], _onRefused?: (error: unknown) => void, { reconcile = false } = {}) => {
+    if (keys.some(key => key === undefined)) throw new Error(`drop ${table}: a key is undefined`);
+    if (reconcile) return;
     const missing = keys.find((k) => !has(table, k));
     if (missing !== undefined) throw new Error(`drop ${table}: no row ${missing}`);
   }, wrapped.drop);

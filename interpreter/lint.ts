@@ -7,6 +7,7 @@ import { referencedChart } from "./row-attachments.js";
 
 import {
   embedDeps,
+  parseMutationWrites,
   machineCandidates,
   machineShape,
   parseEmbeds,
@@ -226,6 +227,9 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
         stampersOf(template).push(read);
       }
     }
+    const outputs = parseMutationWrites(attrs.get("data-mutation-writes"));
+    if (outputs !== null && (!attrs.has("data-on-mutation") || live === undefined)) throw new Error("data-mutation-writes requires a data-live region with data-on-mutation");
+    for (const table of outputs ?? []) reduce(table);
     if ([...attrs.keys()].some(binds)) {
       if (live !== undefined || near?.live !== undefined) reduce(live ?? near?.live as string);
       else if (near?.named !== undefined) stamped.push(near.named);

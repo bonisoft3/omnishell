@@ -276,13 +276,14 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
         match: { fields: [{ name: 'id', type: 'string' }, { name: 'team_id', type: 'string' }, { name: 'score', type: 'string' }] },
       },
     }
-    const foldRender = appRenderer({
+    const foldAssets = {
       '/shell/shell.json': JSON.stringify(foldCfg),
       '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/fold.html': '<section class="screen" data-screen="fold"><ul data-live="match"><template data-item><li data-text="{score}"></li></template></ul><div data-live="team" data-on-mutation="copy-fold" data-reads="team,match"><template data-item><span data-text="{name}"></span></template></div></section>',
       '/team.css': 'h1 { color: black }',
       '/copy-fold.js': 'const reduce = ({ context }) => context.rows.match.some((r) => r.id === "m-fla") ? { updates: [] } : { updates: context.rows.team.map((r) => ({ op: "put", entity: "match", id: "m-" + r.id, row: { team_id: r.id, score: "folded-" + r.name } })) }; reduce;',
-    }, 'https://app.example')
+    }
+    const foldRender = appRenderer(foldAssets, 'https://app.example')
     const foldChunks: string[] = []
     const foldResult = await foldRender(
       new Request('https://app.example/fold'),
@@ -297,6 +298,73 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
     assert.equal(foldResult.status, 200)
     assert.equal(foldResult.html.includes('folded-Flamengo'), true)
     assert.equal(foldChunks.join(''), foldResult.html)
+
+    const declaredAssets = { ...foldAssets,
+      '/fold.html': foldAssets['/fold.html'].replace('data-on-mutation="copy-fold"', 'data-on-mutation="copy-fold" data-mutation-writes="match"'),
+    }
+    const declaredRender = appRenderer(declaredAssets, 'https://app.example')
+    const declaredChunks: string[] = []
+    const declaredResult = await declaredRender(new Request('https://app.example/fold'), {
+      async read(path) { return path.startsWith('/team?') ? [{ id: 'fla', name: 'Flamengo' }] : [] },
+    }, { onHead: () => {}, onChunk: (chunk) => declaredChunks.push(chunk) })
+    assert.equal(declaredResult.html.includes('folded-Flamengo'), true)
+    assert.equal(declaredChunks.join(''), declaredResult.html)
+    const refusedRender = appRenderer({ ...declaredAssets,
+      '/fold.html': declaredAssets['/fold.html'].replace('data-mutation-writes="match"', 'data-mutation-writes=""'),
+    }, 'https://app.example')
+    await assert.rejects(() => refusedRender(new Request('https://app.example/fold'), {
+      async read(path) { return path.startsWith('/team?') ? [{ id: 'fla', name: 'Flamengo' }] : [] },
+    }), /undeclared table: match/)
+
+
+
+    const prefixCfg = { ...cfg, local: { summary: 'tab' },
+      schema: { ...cfg.schema, summary: { fields: [{ name: 'id', type: 'text' }, { name: 'score', type: 'text' }] } },
+      routes: [{ path: '/prefix', screen: 'prefix', ssr: 'ssr', streamMutationPrefix: true,
+        nav: { strip: false }, files: { html: './prefix.html', css: './team.css', handlers: ['./summary.js'] } }],
+    }
+    const prefixMarkup = '<section class="screen" data-screen="prefix"><div data-live="team"><h1 data-text="{name}"></h1><div data-live="summary"><template data-item><p data-text="{score}"></p></template></div><div data-live="match" data-on-mutation="summary" data-mutation-writes="summary" data-read-summary="summary"><template data-item><span data-text="{score}"></span></template></div></div></section>'
+    for (const known of [true, false]) {
+      let release!: (rows: unknown[]) => void
+      const gate = new Promise<unknown[]>(resolve => { release = resolve })
+      let acquired!: () => void
+      const asked = new Promise<void>(resolve => { acquired = resolve })
+      const prefixChunks: string[] = []
+      const prefixRender = appRenderer({
+        '/shell/shell.json': JSON.stringify(prefixCfg),
+        '/index.html': foldAssets['/index.html'], '/team.css': foldAssets['/team.css'],
+        '/prefix.html': known ? prefixMarkup : prefixMarkup.replace(' data-mutation-writes="summary"', ''),
+        '/summary.js': '({context}) => context.rows.summary.length ? {updates: []} : {updates: context.items.map(row => ({op: "put", entity: "summary", id: row.id, row: {score: "folded-" + row.score}}))}',
+      }, 'https://app.example')
+      const pending = prefixRender(new Request('https://app.example/prefix'), {
+        async read(path) {
+          if (path.startsWith('/team?')) return [{id: 'fla', name: 'Flamengo'}]
+          if (path.startsWith('/match?')) { acquired(); return await gate }
+          return []
+        },
+      }, { onHead: () => {}, onChunk: chunk => prefixChunks.push(chunk) })
+      try {
+        await asked
+        const deadline = performance.now() + (known ? 3000 : 30)
+        while (performance.now() < deadline && !prefixChunks.join('').includes('>Flamengo</h1>')) await new Promise(r => setTimeout(r, 5))
+        assert.equal(prefixChunks.join('').includes('>Flamengo</h1>'), known)
+        assert.equal(prefixChunks.join('').includes('folded-'), false)
+      } finally {
+        release([{id: 'm1', score: '2x0'}])
+      }
+      const completed = await pending
+      assert.equal(completed.html.includes('folded-2x0'), true)
+      assert.equal(prefixChunks.join(''), completed.html)
+      const buffered = await prefixRender(new Request('https://app.example/prefix'), {
+        async read(path) {
+          if (path.startsWith('/team?')) return [{id: 'fla', name: 'Flamengo'}]
+          if (path.startsWith('/match?')) return [{id: 'm1', score: '2x0'}]
+          return []
+        },
+      })
+      assert.equal(completed.html, buffered.html)
+
+    }
 
     // Role source strings evaluated without pre-compiled factories must not leak module-level `let` state across renders.
     const statefulFoldRender = appRenderer({

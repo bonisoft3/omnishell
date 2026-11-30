@@ -1,3 +1,4 @@
+import { fakeElectric } from "../../../libraries/mecha/packages/client/src/fake-electric.ts"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { describe, expect, it, type Page, withPage } from "./harness.ts"
 import { addressRelease } from "../server/release-addresses.ts"
@@ -29,7 +30,7 @@ async function importClosure(roots: string[]): Promise<string[]> {
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: boolean } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -50,6 +51,20 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     ["shell/screens/home.css", ""],
     ["offline-first-sw.js", await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))],
   ])
+  const schema = { item: { id: { type: "text" }, owner: { type: "text" }, value: { type: "text" } } }
+  const sources = Object.fromEntries(["A", "B"].map(owner => [owner, fakeElectric({ schema, rows: { item: [{ id: "shared", owner, value: `private ${owner}` }] } })]))
+  let releaseAcquisition!: () => void
+  const acquisitionGate = new Promise<void>(resolve => { releaseAcquisition = resolve })
+  const acquisitions = { held: 0, released: 0, answeredB: 0 }
+  if (transition.acquisition) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.tables = ["item"]
+    config.read = { item: "lazy" }
+    config.access = { item: { scope: "private", owner: "owner" } }
+    config.schema = { item: { fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
+    files.set("shell/shell.json", JSON.stringify(config))
+    files.set("shell/screens/other.html", screen("other").replace("</section>", '<div data-live="item" data-filter="id=eq.shared"><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>'))
+  }
   if (retarget) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.routes.push({ path: "/deck/:deck/:card", screen: "card", files: { html: "shell/screens/card.html", css: "shell/screens/card.css", handlers: [] } })
@@ -61,8 +76,8 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.i18n = { default: "en", locales: { en: { path: "en" }, es: { path: "es" } } }
     files.set("shell/shell.json", JSON.stringify(config))
-    files.set("shell/messages/en.json", "{}")
-    files.set("shell/messages/es.json", "{")
+    files.set("messages/en.json", JSON.stringify({ probe: "English" }))
+    files.set("messages/es.json", JSON.stringify({ probe: "Español" }))
   }
   if (transition.progressive) {
     const config = JSON.parse(files.get("shell/shell.json")!)
@@ -224,12 +239,35 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const stop = new AbortController()
   const server = Deno.serve({ port: 0, signal: stop.signal, onListen() {} }, async req => {
     const path = new URL(req.url).pathname.slice(1)
+    if (transition.acquisition && path === "test/acquisitions") return Response.json(acquisitions)
+    if (transition.acquisition && path === "auth/shape") {
+      const authorization = req.headers.get("authorization")
+      const owner = authorization === "Bearer userA" ? "A" : authorization === "Bearer promoted" ? "B" : null
+      if (owner === null) throw Error(`unexpected session ${authorization}`)
+      return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
+    }
+    if (transition.acquisition && path.startsWith("electric/")) {
+      const owner = req.headers.get("authorization")?.replace("Bearer ", "")
+      if (owner !== "A" && owner !== "B") throw Error(`unexpected shape principal ${owner}`)
+      let response: Response
+      try { response = await sources[owner].fetcher(req.url, { signal: AbortSignal.any([req.signal, stop.signal]) }) }
+      catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return new Response(null, { status: 204 })
+        throw error
+      }
+      if (new URL(req.url).searchParams.has("subset__where")) {
+        if (owner === "A") { acquisitions.held++; await acquisitionGate; acquisitions.released++ }
+        else acquisitions.answeredB++
+      }
+      return response
+    }
+    if (path === "auth/ways") return Response.json({ ways: [], recent: false, recovery: false })
     if (path === "auth/login/start") return Response.json({ state: "challenge", challenge: "AA" })
     if (path === "auth/login/verify") return Response.json({ token: "promoted", user: { id: promoteTo, handle: "Promoted", guest: false } })
     if (path === "auth/guest") return Response.json({ token: "userB", user: { id: "B", handle: "User B", guest: true } })
     // The device's session: a guest adopted, and every sign-out clearing it.
     if (path === "auth/session/adopt" || path === "auth/signout") return new Response(null, { status: 204 })
-    if (!path || path === "other" || (mutationDrain && (path === "english" || path === "hebrew")) || (retarget && path.startsWith("deck/"))) return new Response(entry, { headers: { "Content-Type": "text/html", "Cache-Control": "no-cache" } })
+    if (!path || path === "other" || (mutationDrain && (path === "english" || path === "hebrew")) || (retarget && path.startsWith("deck/"))) return new Response(transition.acquisition && path === "other" ? entry.replace(screen("home"), files.get("shell/screens/other.html")!) : entry, { headers: { "Content-Type": "text/html", "Cache-Control": "no-cache" } })
     if (path.endsWith("-other.html")) {
       await transition.gate
       if (transition.fail) return new Response("unavailable", { status: transition.fail })
@@ -241,6 +279,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   })
   return {
     base: `http://localhost:${(server.addr as Deno.NetAddr).port}`,
+    releaseAcquisition,
     async deploy(version: string, templateOnly = false) {
       if (templateOnly) {
         for (const screen of ["home", "other"]) {
@@ -260,7 +299,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       ))
       await deployTree()
     },
-    async close() { stop.abort(); await server.finished },
+    async close() { releaseAcquisition(); stop.abort(); await server.finished },
   }
 }
 
@@ -278,6 +317,7 @@ describe("release draft recovery", () => {
     try {
       await withPage(async page => {
         await page.goto(`${server.base}/deck/a/Pikachu`)
+        await ready(page, "A")
         await page.locator('#card').waitFor()
         await page.waitForFunction(() => document.querySelector('#card')?.textContent === 'Pikachu')
         await page.evaluate(() => { (window as any).originalCard = document.querySelector('#card'); window.scrollTo(0, 500) })
@@ -983,7 +1023,7 @@ it("restores the outgoing screen when a newer catalogue fails during staging", a
       })
       await page.waitForFunction(() => document.querySelector('[data-screen="home"]')?.closest('.shell-screen')?.hasAttribute('inert'))
       let catalogueFailed = false
-      await page.route(/es\.json$/, async route => { catalogueFailed = true; await route.abort("failed") })
+      await page.context().route(/es\.json$/, async route => { catalogueFailed = true; await route.abort("failed") })
       const error = await page.evaluate(async () => {
         try { await (window as any).navigate("/other?lang=es").finished; return "unexpected success" }
         catch (error) { return (error as Error).message }
@@ -1042,7 +1082,7 @@ it("a navigation stalled before it stages anything is bounded, and the next one 
         const timer = window.setTimeout.bind(window)
         window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: any[]) => timer(callback, delay === 15000 ? 100 : delay, ...args)) as typeof setTimeout
       })
-      await page.route(/es\.json$/, () => {})
+      await page.context().route(/es\.json$/, () => {})
       const stalled = await page.evaluate(async () => {
         try { await (window as any).navigate("/other?lang=es").finished; return "unexpected success" }
         catch (error) { return (error as Error).message }
@@ -1050,7 +1090,7 @@ it("a navigation stalled before it stages anything is bounded, and the next one 
       expect(stalled).toContain("navigation timed out")
       expect(stalled).toContain("before leaving the screen on show")
       expect(await page.locator('[data-screen="home"]').isVisible()).toBe(true)
-      await page.unroute(/es\.json$/)
+      await page.context().unroute(/es\.json$/)
       await page.evaluate(() => (window as any).navigate("/other").finished)
       expect(await page.locator('[data-screen="other"]').isVisible()).toBe(true)
     })
@@ -1475,7 +1515,7 @@ describe("Cortex navigation", () => {
       await withPage(async page => {
         await page.goto(server.base)
         await ready(page, "A")
-        await page.route(/es\.json$/, route => route.abort("failed"))
+        await page.context().route(/es\.json$/, route => route.abort("failed"))
         expect(await page.evaluate(async () => {
           try { await (window as any).navigate('/other?lang=es').finished; return 'unexpected success' }
           catch (error) { return (error as Error).message }
@@ -1656,4 +1696,53 @@ describe("Cortex navigation", () => {
     } finally { await server.close() }
   })
 
+})
+
+
+describe("principal acquisition handoff", () => {
+  it("does not reuse a retired principal's delayed snapshot or receipts", async () => {
+    const server = await serve(true, false, "B", false, false, { acquisition: true })
+    try {
+      await withPage(async page => {
+        const errors: string[] = []
+        page.on("pageerror", error => errors.push(error.message))
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator.credentials, "get", { value: async () => ({
+            id: "credential", rawId: new ArrayBuffer(1), type: "public-key",
+            getClientExtensionResults: () => ({}),
+            response: { clientDataJSON: new ArrayBuffer(1), authenticatorData: new ArrayBuffer(1), signature: new ArrayBuffer(1) },
+          }) })
+          if (sessionStorage.getItem("seeded")) return
+          sessionStorage.setItem("seeded", "yes")
+          localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A", handle: "User A", guest: true } }))
+        })
+        await page.goto(server.base)
+        await ready(page, "A")
+        await page.evaluate(() => navigator.serviceWorker.ready)
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+        await page.evaluate(() => { (window as any).navigate("/other") })
+        await page.waitForFunction(async () => (await (await fetch("/test/acquisitions")).json()).held > 0)
+        await page.locator(".shell-signin").click()
+        await page.locator(".shell-signin-panel .shell-passkey").click()
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("pronto-token")!).user.id === "B" && (window as any).appReady)
+        await ready(page, "A")
+        expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pronto-token")!).user.id)).toBe("B")
+        await page.evaluate(() => (window as any).navigate("/other").finished)
+        await page.waitForFunction(() => document.querySelector("#private-value")?.textContent === "private B", undefined, { timeout: 10000 })
+        expect(await page.evaluate(() => (window as any).__mechaClient.collections.item.get("shared").owner)).toBe("B")
+        const beforeRelease = await page.evaluate(async () => (await fetch("/test/acquisitions")).json())
+        expect(beforeRelease.answeredB).toBeGreaterThan(0)
+        expect(beforeRelease.released).toBe(0)
+        server.releaseAcquisition()
+        await page.waitForFunction(async () => (await (await fetch("/test/acquisitions")).json()).released > 0)
+        await page.evaluate(() => (window as any).navigate("/").finished)
+        await page.evaluate(() => (window as any).navigate("/other").finished)
+        expect(await page.locator("#private-value").textContent()).toBe("private B")
+        expect(await page.evaluate(() => Array.from((window as any).__mechaClient.collections.item.values()).map((row: any) => row.owner))).toEqual(["B"])
+        await page.reload()
+        await page.waitForFunction(() => document.querySelector("#private-value")?.textContent === "private B", undefined, { timeout: 10000 })
+        expect(errors).toEqual([])
+      })
+    } finally { await server.close() }
+  })
 })

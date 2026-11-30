@@ -19,6 +19,7 @@ import * as cssTree from 'npm:css-tree@3.1.0'
 import { skeletonRoutes } from '../interpreter/preloads.js'
 import { hasStrip, stripRoutes } from '../interpreter/chrome.js'
 import { servesGuests } from '../interpreter/document.js'
+import { compileCatalog } from '../interpreter/vendor/messages.js'
 
 const origin = 'https://release.invalid'
 const encoder = new TextEncoder()
@@ -114,6 +115,20 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
   }
   await collect('')
   if (!entries.includes('shell/index.html')) throw new Error('a release has no shell/index.html')
+  // Literal ASTs preserve ICU escaping across the runtime's catalogue loader;
+  // passing compiled strings through that loader would parse them a second time.
+  const declared = JSON.parse(decoder.decode(files.get('/shell/shell.json')!)).i18n?.locales ?? {}
+  for (const tag of Object.keys(declared)) {
+    const name = `/messages/${encodeURIComponent(tag)}.json`
+    const source = files.get(name)
+    if (!source) throw new Error(`a release has no ${name}`)
+    const catalog = compileCatalog(JSON.parse(decoder.decode(source)))
+    const prepared = Object.fromEntries(Object.entries(catalog).map(([key, value]) =>
+      [key, typeof value === 'string' ? [{ type: 0, value }] : value]))
+    const bytes = encoder.encode(JSON.stringify(prepared))
+    await Deno.writeFile(path.join(out, name.slice(1)), bytes)
+    files.set(name, bytes)
+  }
   if (options.iceServers) {
     const written = files.get('/shell/shell.json')
     if (!written) throw new Error('a release has no shell/shell.json to write its ICE servers into')

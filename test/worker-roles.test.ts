@@ -23,6 +23,10 @@ Deno.test('worker startup resolves Statechart and preserves role grants', async 
     await prepareWorker(`${root}/public`, `${root}/generated`)
     const startup = await import(`file://${root}/generated/jessie-startup.js`)
     assert.equal(typeof startup.SAFE_ENDOWMENTS.Statechart, 'function')
+    await evaluateRole('(value) => value')
+    const handler = startup.evaluateRole('(value) => value')
+    assert.equal(typeof handler, 'function')
+    assert.equal(handler('synchronous startup'), 'synchronous startup')
     const roles = JSON.parse(await Deno.readTextFile(`${root}/generated/roles.json`))
     assert.deepEqual(roles[0].endowments, ['Statechart'])
   } finally {

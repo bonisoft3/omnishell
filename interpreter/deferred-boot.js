@@ -11,16 +11,23 @@ export function startDeferredBoot(document, Observer = PerformanceObserver) {
   new Observer((list, observer) => {
     if (!list.getEntriesByName("first-contentful-paint").length) return;
     observer.disconnect();
+    const links = document.createDocumentFragment();
     for (const attrs of ahead) {
       const link = document.createElement("link");
       for (const [name, value] of Object.entries(attrs)) link.setAttribute(name, value);
-      document.head.append(link);
+      links.append(link);
     }
-    const boot = document.createElement("script");
-    boot.type = "module";
-    boot.src = scriptURL(src, document.baseURI);
-    if (loader.dataset.prontoBootIntegrity) boot.integrity = loader.dataset.prontoBootIntegrity;
-    loader.replaceWith(boot);
+    document.head.append(links);
+    const activate = () => {
+      const boot = document.createElement("script");
+      boot.type = "module";
+      boot.src = scriptURL(src, document.baseURI);
+      if (loader.dataset.prontoBootIntegrity) boot.integrity = loader.dataset.prontoBootIntegrity;
+      loader.replaceWith(boot);
+    };
+    // A painted prefix can still be waiting on regions and its read handoff.
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", activate, { once: true });
+    else activate();
   }).observe({ type: "paint", buffered: true });
 }
 

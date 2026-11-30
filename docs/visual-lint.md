@@ -13,10 +13,15 @@ suite, running an app's Jessie modules with no page at all.
 ## What it checks
 
 [`check-visual.ts`](../check-visual.ts) opens every route in `shell/shell.yaml`
-against the running app at 1280×900 and 400×900, waits for each to settle, and
+against the running app at phone, tablet, laptop and desktop sizes, waits for each to settle, and
 runs the shared checks in [`src/lint/playwright/checks/`](../src/lint/playwright/checks/)
 plus a placeholder scan of its own. Findings are `{severity, path, message}`,
 and only `critical` fails the verb.
+
+`VISUAL_LANES` sets the positive integer limit on live pages (default four).
+Use one when competing pages overload a shared test backend. This changes
+scheduling only: routes, viewports, assertions and readiness deadlines stay
+the same. Visual lint is not a load qualification.
 
 | Severity | Checks |
 |---|---|

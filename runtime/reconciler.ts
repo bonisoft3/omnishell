@@ -3,6 +3,7 @@
 // (`/img/*` and inline `data:image/svg+xml;utf8,...`), evaluates ownership/favorite probes,
 // and drives `div-state` sheets and row statechart variables.
 
+import { ENTRY_CACHE } from "./swr-cache.ts";
 import {
   applyDivContainerStyle,
   applyDivTextStyle,
@@ -1291,7 +1292,7 @@ export function emitNativeHostRuntimeJs(): string {
 
   let importMap = {};
   (function loadImportMap() {
-    const entryRows = sql.query("SELECT body FROM omnishell_http_cache WHERE cache_name = 'pronto-entries-v1' AND pathname = '/' LIMIT 1;");
+    const entryRows = sql.query("SELECT body FROM omnishell_http_cache WHERE cache_name = '${ENTRY_CACHE}' AND pathname = '/' LIMIT 1;");
     if (entryRows && entryRows.length > 0 && entryRows[0].body) {
       const m = /<script\\b[^>]*\\bid=["']pronto-assets["'][^>]*>([\\s\\S]*?)<\\/script>/i.exec(entryRows[0].body);
       if (m && m[1]) {

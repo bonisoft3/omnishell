@@ -8,6 +8,9 @@ Deno.test("instances awaiting one installation attempt lockdown once and share i
   const g = globalThis as Record<string, unknown>;
   const other = await import("../interpreter/jessie.js?instance=2");
   let calls = 0;
+  let turns = 0;
+  g.window = g;
+  g.scheduler = { yield: () => { turns++; return Promise.resolve(); } };
   let land = () => {};
   const installed = new Promise<void>((r) => (land = r));
   // One installation both instances wait on, as two imports of one bundle do.
@@ -24,6 +27,7 @@ Deno.test("instances awaiting one installation attempt lockdown once and share i
   land();
   const [a, b] = await Promise.all([first, second]);
   assertEquals(calls, 1);
+  assertEquals(turns, 2);
   assert(a instanceof Error && a.message === "lockdown refused #1", `the first instance meets the failure, got ${a}`);
   assert(b === a, `the second meets the same failure, got ${b}`);
   assert(g.__prontoLockdown !== true, "a failed lockdown is not recorded as done");

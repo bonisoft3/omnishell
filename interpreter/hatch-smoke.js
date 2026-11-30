@@ -244,7 +244,7 @@ Deno.test({
 
     // The real ses pin, pre-imported so ensureSes finds Compartment already
     // installed: linkedom does not execute the <script> the browser path adds.
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
     const base = "https://app.example/";

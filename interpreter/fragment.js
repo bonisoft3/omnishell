@@ -110,6 +110,11 @@ export function parseFilterSpec(filter) {
     }
     if (col.includes(".")) return null; // embed-path filter — server-computed
     if (expr.startsWith("eq.")) spec.push({ col, op: "eq", value: decodeURIComponent(expr.slice(3)) });
+    else if (expr.startsWith("in.(")) {
+      const values = membershipValues(decodeURIComponent(expr));
+      if (values === null) return null;
+      spec.push({ col, op: "in", values });
+    }
     else if (expr.startsWith("neq.")) spec.push({ col, op: "neq", value: decodeURIComponent(expr.slice(4)) });
     // Pattern match, PostgREST's spelling: `*` is the wildcard (`%` is
     // accepted too, since the wire form allows either) and `_` matches one
@@ -359,7 +364,8 @@ export function parseFilter(filter, compare = () => undefined) {
       return admits(typed === undefined ? (row[col] < value ? -1 : row[col] > value ? 1 : 0) : typed);
     };
   };
-  return spec.map(({ col, op, value }) => {
+  return spec.map(({ col, op, value, values }) => {
+    if (op === "in") return (row) => row[col] != null && values.includes(String(row[col]));
     if (op === "eq") return (row) => String(row[col]) === value;
     if (op === "neq") return (row) => String(row[col]) !== value;
     if (op === "like" || op === "ilike") {
@@ -390,7 +396,7 @@ export function parseFilter(filter, compare = () => undefined) {
     // schema defaults defaults to false, so a missing column on an
     // unconfirmed row must not hide it (the offline-captured note has to
     // render on the wall). Synced rows always carry every column.
-    if (op === "false") return (row) => row[col] === false || (row.$synced === false && row[col] === undefined);
+    if (op === "false") return (row) => row[col] === false || (row.$hasPendingWrites === true && row[col] === undefined);
     if (op === "offset") return () => true;
     if (op === "null") return (row) => row[col] == null;
     if (op === "notnull") return (row) => row[col] != null;
@@ -427,6 +433,28 @@ export function parseSelect(select) {
     table: m[2],
     cols: m[3].split(",").filter(Boolean),
   }));
+}
+
+/** A flat inner join anchored by an equality on an embedded relation.
+ * Keep snapshot routing unchanged: only the maintained engine can acquire
+ * reverse FK demand without mistaking the currently visible rows for a full set.
+ */
+export function parseInnerRead(filter, select) {
+  if (!select?.includes("!inner")) return null;
+  const embeds = parseSelect(select.replaceAll("!inner(", "("));
+  if (embeds === null || embeds.length !== select.split("!inner(").length - 1 ||
+      new Set(embeds.map(e => e.alias)).size !== embeds.length || embeds.some(e => e.alias === "row")) return null;
+  const clauses = [];
+  for (const part of (filter ?? "").split("&").filter(Boolean)) {
+    const at = part.indexOf("=");
+    const path = part.slice(0, at).split(".");
+    const alias = path.length === 2 ? path[0] : "row";
+    if (path.length > 2 || (path.length === 2 && !embeds.some(e => e.alias === alias))) return null;
+    const spec = parseFilterSpec(`${path.at(-1)}${part.slice(at)}`);
+    if (spec?.length !== 1 || spec[0].op !== "eq") return null;
+    clauses.push({ ...spec[0], alias });
+  }
+  return clauses.some(s => s.alias !== "row") ? { embeds, clauses } : null;
 }
 
 /** A transition value in every #Machine spelling — a bare target string, one
@@ -1043,10 +1071,10 @@ export function preservesRows(select) {
   return walk(tree.embeds);
 }
 
-export function normalizeFilterValue(v) {
-  if (!v.startsWith("in.(") || !v.endsWith(")")) return v;
+function membershipValues(v) {
+  if (!v.startsWith("in.(") || !v.endsWith(")")) return null;
   const inner = v.slice(4, -1);
-  if (inner === "") return v;
+  if (inner === "") return null;
   const items = [];
   let i = 0;
   while (i < inner.length) {
@@ -1057,21 +1085,25 @@ export function normalizeFilterValue(v) {
         if (inner[i] === "\\" && i + 1 < inner.length) i++;
         val += inner[i++];
       }
-      if (inner[i] !== '"') return v;
+      if (inner[i] !== '"') return null;
       i++;
-      if (i < inner.length && inner[i] !== ",") return v;
+      if (i < inner.length && inner[i] !== ",") return null;
       if (inner[i] === ",") i++;
       items.push(val);
     } else {
       const next = inner.indexOf(",", i);
       const token = next < 0 ? inner.slice(i) : inner.slice(i, next);
-      if (token === "" || /[()"\\]/.test(token)) return v;
+      if (token === "" || /[()"\\]/.test(token)) return null;
       items.push(token);
       i = next < 0 ? inner.length : next + 1;
     }
   }
-  if (items.length === 0 || new Set(items).size !== 1) return v;
-  return `eq.${items[0]}`;
+  return items.length === 0 || inner.endsWith(",") ? null : items;
+}
+
+export function normalizeFilterValue(v) {
+  const items = membershipValues(v);
+  return items !== null && new Set(items).size === 1 ? `eq.${items[0]}` : v;
 }
 
 function limitCapKey(url) {
@@ -1299,4 +1331,27 @@ export function coalesceReads(readRows, canCoalesceEq) {
         queueMicrotask(flush);
       }
     });
+}
+
+/** Missing outputs remain unknown; an empty declaration promises no writes. */
+export function parseMutationWrites(value) {
+  if (value === null || value === undefined) return null;
+  if (value.trim() === "") return [];
+  const names = value.split(",").map((name) => name.trim());
+  if (names.some((name) => !/^[a-z_][a-z0-9_]*$/.test(name)) || new Set(names).size !== names.length) {
+    throw new ProgramError("data-mutation-writes must name distinct tables");
+  }
+  return names;
+}
+
+/** Validate the whole result before applying any part of an automatic fold. */
+export function assertMutationWrites(result, outputs, ownTable) {
+  if (outputs === null) return;
+  if (result?.then || result?.effects?.length) {
+    throw new ProgramError("a declared mutation fold must return updates without effects or continuations");
+  }
+  for (const update of result?.updates ?? []) {
+    const table = update.entity ?? ownTable;
+    if (!outputs.includes(table)) throw new ProgramError(`mutation fold writes undeclared table: ${table}`);
+  }
 }

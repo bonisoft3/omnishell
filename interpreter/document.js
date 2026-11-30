@@ -9,11 +9,11 @@
 // place, morphing it first only when its template has moved on (screen.js
 // adoptTree, shell.js show).
 //
-// The interpreter reads the ambient `document`, so a render owns it for its
-// duration and one process renders one document at a time.
+// Each render owns its document; the interpreter follows the mount’s ownerDocument.
 
+import { withSignal } from "./abort.js";
 import { describe, drawStrip, hasStrip, localizeStrip, offersSignin, signinBox, stripRoutes } from "./chrome.js";
-import { screenEnv } from "./fragment.js";
+import { screenEnv, parseMutationWrites, parseReadSpec, embedDeps } from "./fragment.js";
 import { hasOnMutation, interpretScreen } from "./screen.js";
 import { assetURL, preloadScreen } from "./preloads.js";
 
@@ -42,7 +42,9 @@ export const servesGuests = (cfg) => !cfg.auth?.required && (cfg.tables?.length 
  * @param {{
  *   entry: string, parse: (html: string) => any, cfg: any, appBase: any, route: any,
  *   params?: object, locale?: string, written?: string, store: any, messages: any,
- *   rows: boolean, origin: string, here?: string, preloadBase?: string | URL,
+ *   rows: boolean, origin: string, here?: string, preloadBase?: string | URL, signal?: AbortSignal,
+ *   onHead?: (info: { status: number, gone: boolean }) => void,
+ *   onChunk?: (chunk: string, meta?: { beforeBodyClose?: boolean }) => void,
  * }} options
  */
 export async function renderDocument({
@@ -62,11 +64,11 @@ export async function renderDocument({
   onHead,
   onChunk,
   preloadBase = appBase,
+  signal,
 }) {
+  signal?.throwIfAborted();
   if (typeof origin !== "string") throw new Error("a document's links are absolute, and no origin was given to spell them against");
   const doc = parse(entry);
-  const ambient = globalThis.document;
-  globalThis.document = doc;
   const decorateDoc = (screen, cas) => {
     const guestSignin = servesGuests(cfg) && ((cfg.auth?.providers?.length ?? 0) > 0 || stripRoutes(cfg).length > 0);
     if (hasStrip(cfg, null, guestSignin)) {
@@ -92,28 +94,32 @@ export async function renderDocument({
       child = next;
     }
   };
+  const mount = doc.getElementById("app");
+  if (mount === null) throw new Error("the entry page has no #app to render into");
+  const slot = doc.createElement("div");
+  slot.className = "shell-screen";
+  // Said, so the shell that boots over it, and anything waiting on the
+  // screen a reader can use, can tell the two apart.
+  slot.setAttribute("data-served", "");
+  mount.append(slot);
+  let headGone = false;
+  let decorated = false;
+  let resolveSettled;
+  let rejectSettled;
+  const settled = new Promise((resolve, reject) => {
+    resolveSettled = resolve;
+    rejectSettled = reject;
+  });
+  settled.catch(() => {});
+  let streamPromise = null;
+  let handle;
+  let drawn = false;
   try {
-    const mount = doc.getElementById("app");
-    if (mount === null) throw new Error("the entry page has no #app to render into");
-    const slot = doc.createElement("div");
-    slot.className = "shell-screen";
-    // Said, so the shell that boots over it, and anything waiting on the
-    // screen a reader can use, can tell the two apart.
-    slot.setAttribute("data-served", "");
-    mount.append(slot);
-    let headGone = false;
-    let decorated = false;
-    let resolveSettled;
-    let rejectSettled;
-    const settled = new Promise((resolve, reject) => {
-      resolveSettled = resolve;
-      rejectSettled = reject;
-    });
-    settled.catch(() => {});
-    let streamPromise = null;
-    const handle = await interpretScreen(slot, appBase, route, store, params, screenEnv(cfg, {
+    handle = await interpretScreen(slot, appBase, route, store, params, screenEnv(cfg, {
       messages,
       locale,
+      signal,
+      settleInitial: true,
       // A moment is drawn in one zone for every reader, and UTC is the one no
       // reader's machine decides; the shell's render re-draws it in theirs.
       timeZone: "UTC",
@@ -129,6 +135,7 @@ export async function renderDocument({
       ...(rows && onChunk
         ? {
             onHeadReady: (screen, cas) => {
+              const prefix = route.streamMutationPrefix === true ? localMutationPrefix(screen, cfg) : null;
               const startStream = () => {
                 store.assertHealthy?.();
                 headGone = gone(screen, cfg);
@@ -138,10 +145,10 @@ export async function renderDocument({
                 }
                 onHead?.({ status: headGone ? 404 : 200, gone: headGone });
                 if (!headGone) {
-                  return streamDocument(doc, settled, onChunk);
+                  return streamDocument(doc, settled, onChunk, prefix);
                 }
               };
-              if (hasOnMutation(screen)) {
+              if (hasOnMutation(screen) && prefix === null) {
                 streamPromise = settled.then(startStream);
                 return;
               }
@@ -151,50 +158,106 @@ export async function renderDocument({
         : {}),
       ...(rows ? {} : { handlers: false, fixtures: true }),
     }));
-    // Whatever throws from here leaves the handle standing with no caller to
-    // stop it, and its regions listening to a store for a document nobody holds.
-    let drawn = false;
-    try {
-      if (rows) {
-        try {
-          await handle.settle();
-          store.assertHealthy?.();
-          resolveSettled();
-        } catch (err) {
-          rejectSettled(err);
-          await streamPromise?.catch(() => {});
-          throw err;
-        }
-      } else {
-        resolveSettled();
-      }
-      if (streamPromise !== null) await streamPromise;
-      const screen = slot.firstElementChild;
-      if (!rows) {
-        for (const region of screen.querySelectorAll("[data-live]")) region._prontoEmpty?.remove();
-        screen.setAttribute("data-state", "loading");
-      }
-
-      if (!decorated) {
-        decorateDoc(screen, handle.cas);
-      }
-
-      // The entry's comments explain the entry to whoever edits it, and the
-      // screen's explain the screen; a document is read by a browser and a
-      // crawler, neither of whom can act on them.
-      uncomment(doc.documentElement);
-      const isGone = rows && (decorated ? headGone : gone(screen, cfg));
-      const html = serialize(doc);
-      if (onChunk && isGone) onChunk(html);
-      const answer = { html, handle, gone: isGone };
-      drawn = true;
-      return answer;
-    } finally {
-      if (!drawn) handle.stop();
+    if (rows) {
+      await withSignal(handle.settle(), signal);
+      store.assertHealthy?.();
+      resolveSettled();
+    } else {
+      resolveSettled();
     }
+    if (streamPromise !== null) await streamPromise;
+    const screen = slot.firstElementChild;
+    if (!rows) {
+      for (const region of screen.querySelectorAll("[data-live]")) region._prontoEmpty?.remove();
+      screen.setAttribute("data-state", "loading");
+    }
+
+    if (!decorated) {
+      decorateDoc(screen, handle.cas);
+    }
+
+    // The entry's comments explain the entry to whoever edits it, and the
+    // screen's explain the screen; a document is read by a browser and a
+    // crawler, neither of whom can act on them.
+    uncomment(doc.documentElement);
+    const isGone = rows && (decorated ? headGone : gone(screen, cfg));
+    const html = serialize(doc);
+    if (onChunk && isGone) onChunk(html);
+    const answer = { html, handle, gone: isGone };
+    drawn = true;
+    return answer;
+  } catch (err) {
+    rejectSettled(err);
+    await streamPromise?.catch(() => {});
+    throw err;
   } finally {
-    globalThis.document = ambient;
+    if (!drawn) handle?.stop();
   }
+}
+
+// A deliberately restricted proof: server reads cannot observe local-only updates.
+// All local readers and producers wait, so no transitive invalidation graph is needed.
+export function localMutationPrefix(screen, cfg) {
+  const local = new Set(Object.keys(cfg.local ?? {}));
+  const blocks = (node) => {
+    if (node.hasAttribute("data-on-mutation") || local.has(node.getAttribute("data-live"))) return true;
+    if ((node.getAttribute("data-reads") ?? "").split(",").some((name) => local.has(name.trim()))) return true;
+    return [...node.attributes].some(({ name, value }) => name.startsWith("data-read-") && local.has(parseReadSpec(value).table));
+  };
+  // Gesture-only charts cannot initiate SSR writes. Refusal/ack arrows may
+  // change their own local row, but cannot raise a gesture or emit an effect.
+  const passiveChart = (chart) => {
+    if (Array.isArray(chart)) return chart.every(passiveChart);
+    if (!chart || typeof chart !== "object") return false;
+    if (["always", "after", "invoke", "onDone", "entry", "exit"].some((key) => key in chart)) return false;
+    const pureArrow = (value) => !value || typeof value !== "object" ||
+      Object.entries(value).every(([key, child]) => key !== "effect" && key !== "raise" && pureArrow(child));
+    if (Object.entries(chart.on ?? {}).some(([event, arrow]) =>
+      ["refused", "sync_ack"].includes(event.split("@")[0]) && !pureArrow(arrow))) return false;
+    return Object.values(chart.states ?? {}).every(passiveChart);
+  };
+  const heading = screen.querySelector("h1");
+  let headingSeen = false;
+  let known = true;
+  const seen = new Set();
+  const visit = (node, blocked = false, inRegion = false, unready = false, retained = false) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    const barrier = blocked || blocks(node);
+    const pending = unready || node.hasAttribute("data-hydrating");
+    const table = node.getAttribute("data-live");
+    const format = node.getAttribute("data-text-format");
+    const customFormat = format !== null && !["plain", "datetime", "date", "time", "number", "language"].includes(format);
+    // Metadata uses the first h1. A late subtree before it could replace that
+    // choice, including a formatter that builds an h1 absent from the template.
+    if (!retained && (barrier || pending) && (!headingSeen || node.contains(heading))) known = false;
+    if (!retained && node === heading) headingSeen = true;
+    if (retained && !heading && (node.localName === "h1" || customFormat)) known = false;
+    if (node.hasAttribute("data-value-adapter") || node.hasAttribute("data-template") ||
+        (!inRegion && table && local.has(table))) known = false;
+    if (node.hasAttribute("data-machine") && (!local.has(table) || !passiveChart(JSON.parse(node.getAttribute("data-machine"))))) known = false;
+    for (const {name, value} of node.attributes) {
+      if (!name.startsWith("data-read-")) continue;
+      const spec = parseReadSpec(value);
+      const select = new URLSearchParams(spec.filter).get("select");
+      if (select !== null && embedDeps(select, spec.table, cfg.schema).some((name) => local.has(name))) known = false;
+    }
+    if (node.hasAttribute("data-select") && embedDeps(node.getAttribute("data-select"), table, cfg.schema).some((name) => local.has(name))) known = false;
+    if (node.hasAttribute("data-on-mutation")) {
+      const outputs = parseMutationWrites(node.getAttribute("data-mutation-writes"));
+      if (!table || outputs === null || outputs.some((name) => !local.has(name))) known = false;
+    }
+    for (const child of node.children ?? []) visit(child, barrier, inRegion || Boolean(table), pending, retained);
+    if (node.localName === "template") {
+      for (const child of node.content?.children ?? []) visit(child, barrier, inRegion || Boolean(table), pending, true);
+    }
+    for (const template of node._prontoItemTemplates ?? []) {
+      for (const child of template.content?.children ?? []) visit(child, barrier, inRegion || Boolean(table), pending, true);
+    }
+  };
+  visit(screen);
+  if (Object.values(cfg.endowments ?? {}).some((value) => value?.length)) known = false;
+  return known ? blocks : null;
 }
 
 const VOID_ELEMENTS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -208,7 +271,7 @@ function openTagOf(el) {
   return outer;
 }
 
-async function streamDocument(doc, settled, onChunk) {
+async function streamDocument(doc, settled, onChunk, prefix = null) {
   let buf = "<!doctype html>\n";
   const flush = () => {
     if (buf.length > 0) {
@@ -217,7 +280,7 @@ async function streamDocument(doc, settled, onChunk) {
     }
   };
   flush();
-  const screenNeedsSettled = hasOnMutation(doc.documentElement);
+  const screenNeedsSettled = prefix === null && hasOnMutation(doc.documentElement);
   const walkChildren = (parent, children = [...parent.childNodes], index = 0) => {
     for (let i = index; i < children.length; i++) {
       const child = children[i];
@@ -274,8 +337,12 @@ async function streamDocument(doc, settled, onChunk) {
       buf += node.outerHTML;
       return undefined;
     }
+    if (prefix?.(node)) {
+      flush();
+      return settled.then(() => walkBody(node));
+    }
     if (node.hasAttribute("data-live")) {
-      if (screenNeedsSettled || hasOnMutation(node)) {
+      if (screenNeedsSettled || (prefix === null && hasOnMutation(node))) {
         flush();
         return settled.then(() => walkBody(node));
       }
@@ -378,12 +445,14 @@ function deferBoot(doc) {
   if (boot === null) throw new Error("the entry page boots no module");
   const loader = doc.createElement("script");
   loader.setAttribute("type", "module");
+  loader.setAttribute("async", "");
   loader.setAttribute("src", assetURL("/omnishell/interpreter/deferred-boot.js", doc).pathname);
   loader.setAttribute("data-pronto-boot", boot.getAttribute("src"));
   loader.setAttribute("data-pronto-preloads", JSON.stringify(ahead));
   const map = doc.getElementById("pronto-assets");
-  if (map !== null) boot.before(map);
-  boot.replaceWith(loader);
+  if (map !== null) doc.head.append(map);
+  boot.remove();
+  doc.head.append(loader);
   const early = doc.createElement("script");
   early.setAttribute("async", "");
   early.setAttribute("src", assetURL("/omnishell/interpreter/early-gestures.js", doc).pathname);

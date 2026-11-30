@@ -26,7 +26,7 @@ const fold = `({ context }) => {
     [{ op: "patch", entity: "chart", id: view.id, row: { series } }] };
 }`
 
-async function boot(html = chart, handlers = { seed, fold }, prepare?: (store: any) => void, storeOpts?: Record<string, unknown>) {
+async function boot(html = chart, handlers: Record<string, string> = { seed, fold }, prepare?: (store: any) => void, storeOpts?: Record<string, unknown>) {
   const ambient = { document: globalThis.document, fetch: globalThis.fetch, localStorage: globalThis.localStorage }
   const { document } = parseHTML("<html><head></head><body><div id='app'></div></body></html>")
   globalThis.document = document as any
@@ -56,6 +56,54 @@ describe("a screen's present work", () => {
       await app.handle.settle()
       expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
       expect((await app.store.query("chart"))[0].series).toBe("12,24")
+      expect(app.store.flushNotifications()).toBe(0)
+    } finally { app.stop() }
+  })
+
+  it("reconciles concurrent reducers that retract the same rows", async () => {
+    const pending: (() => void)[] = []
+    const calls: string[][] = []
+    const app = await boot(`<section class="screen" data-screen="chart">
+      <div data-live="point" data-empty data-reads="point" data-on-mutation="left"><template data-item><span></span></template></div>
+      <div data-live="point" data-empty data-reads="point" data-on-mutation="right"><template data-item><span></span></template></div>
+    </section>`, Object.fromEntries(["left", "right"].map(name => [name,
+      `({ context }) => ({ updates: context.rows.point.map(row =>
+        ({ op: "delete", entity: "point", id: row.id })) })`,
+    ])), store => {
+      const drop = store.drop.bind(store)
+      store.drop = async (...args: unknown[]) => {
+        calls.push(args[1] as string[])
+        // Both reducers concluded before either delete was applied.
+        await new Promise<void>(resolve => {
+          pending.push(resolve)
+          if (pending.length === 2) for (const ready of pending) ready()
+        })
+        return drop(...args)
+      }
+    })
+    try {
+      await app.handle.settle()
+      expect(calls).toEqual([["p1", "p2"], ["p1", "p2"]])
+      expect(await app.store.query("point")).toEqual([])
+      expect(app.document.querySelector('[data-state="network-error"]')).toBe(null)
+    } finally { app.stop(); await app.store.close() }
+  })
+
+  it("wakes a single fold from declared reads without source watcher regions", async () => {
+    const app = await boot(`<section class="screen" data-screen="chart">
+      <div data-live="chart" data-on-mutation="fold" data-reads="chart,point">
+        <template data-item><span class="series" data-text="{series}"></span></template>
+      </div></section>`, { fold: `({ context }) => {
+        const series = context.rows.point.map(p => p.value).join(",");
+        return { updates: context.rows.chart[0]?.series === series ? [] :
+          [{ op: "put", entity: "chart", id: "c", row: { series } }] };
+      }` })
+    try {
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
+      await app.store.write("point", [{ key: "p2", row: { value: "36" } }])
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,36")
       expect(app.store.flushNotifications()).toBe(0)
     } finally { app.stop() }
   })
@@ -501,5 +549,16 @@ describe("a screen's present work", () => {
       globalThis.setTimeout = originalSetTimeout
       app.stop()
     }
+  })
+
+  it("ignores unrelated shared-store wakes when settling a screen", async () => {
+    const app = await boot(undefined, undefined, (store) => {
+      const flush = store.flushNotifications.bind(store)
+      store.flushNotifications = () => flush() + 1
+    })
+    try {
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
+    } finally { app.stop() }
   })
 })

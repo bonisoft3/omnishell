@@ -1,25 +1,39 @@
 export class RenderCapacity extends Error {}
 
-/** The interpreter's ambient document is shared by every object in an isolate. */
-export function renderQueue(limit: number) {
+/** Bounds active work and waiting jobs independently of HTTP delivery. */
+export function renderQueue(limit: number, concurrency = 1) {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('invalid render queue limit')
-  let running = false
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('invalid render concurrency')
+  let running = 0
   let closed = false
   const waiting: { run: () => void; reject: (error: Error) => void }[] = []
   function pump() {
-    if (running || closed) return
+    if (running >= concurrency || closed) return
     const next = waiting.shift()
     if (!next) return
-    running = true
+    running++
     next.run()
   }
-  const enqueue = <T>(run: () => Promise<T>): Promise<T> => {
+  const enqueue = <T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    signal?.throwIfAborted()
     if (closed) throw new RenderCapacity('render queue reset')
-    if (waiting.length + Number(running) >= limit) throw new RenderCapacity('render queue full')
+    if (waiting.length + running >= limit) throw new RenderCapacity('render queue full')
     return new Promise<T>((resolve, reject) => {
-      waiting.push({ reject, run: () => {
-        Promise.resolve().then(run).then(resolve, reject).finally(() => { running = false; pump() })
-      } })
+      const abort = () => {
+        const index = waiting.indexOf(job)
+        if (index < 0) return
+        waiting.splice(index, 1)
+        reject(signal!.reason)
+      }
+      const job = { reject: (error: Error) => {
+        signal?.removeEventListener('abort', abort)
+        reject(error)
+      }, run: () => {
+        signal?.removeEventListener('abort', abort)
+        Promise.resolve().then(run).finally(() => { running--; pump() }).then(resolve, reject)
+      } }
+      signal?.addEventListener('abort', abort, { once: true })
+      waiting.push(job)
       pump()
     })
   }

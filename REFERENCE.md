@@ -108,8 +108,8 @@ Three exceptions, each because the empty string is not "absent":
 | `data-empty-row` | the row a region binds when it has none, resolved against the enclosing row as `data-filter` is — a whole `{col}` keeps its type and null, so a draft nested in the row it edits starts from it. A singleton machine region without this attribute requires a filter pinning `id` and synthesizes a row from the entity's literal field defaults, its filter's equalities and `{[field]: initial}`, in that order. This attribute supplies the whole explicit row |
 | `data-project` | [derived columns](#derived-columns) a region states about its own rows |
 | `data-text` | text interpolation from the bound row or singleton |
-| `data-reads="a,b"` | the foreign tables a reduce this region wakes receives as `context.rows`, read at each step and never subscribed: a change to one does not wake the region |
-| `data-read-<name>` | a named foreign read, resolved per step against the region's current row |
+| `data-reads="a,b"` | whole tables supplied as `context.rows` at each reduce step; their changes wake the region under their durability contract ([[docs/data#The fold seat]]) |
+| `data-read-<name>` | a named foreign read, resolved per step against the region's current row; its source table is also a wake dependency |
 
 A **slot** is a region with no item template; it binds at most one row. Item
 templates are collected with an unscoped `querySelectorAll`, so a region
@@ -220,11 +220,13 @@ instant. `data-value-adapter="<module>"` names a Jessie module whose value is
 `{format, parse}` — `format(value, {zone})` fills the control at bind,
 `parse(text, {zone})` makes the column at serialize — one module for both
 directions, because two halves that can drift are two bugs. The reader's zone
-arrives as data. The adapter role is endowed with `Intl` undeclared, every host
+arrives as data, resolved on the first temporal binding and retained for that
+screen render; an explicitly supplied zone takes precedence. Screens with no
+temporal bindings do not initialize a host date formatter. The adapter role
+is endowed with `Intl` undeclared, every host
 default refused: a service names its locale, its `timeZone` and the instant it
 formats, a locale the host lacks throws, and services are constructed with
-`new` (the guard is a subclass that stops a module reading its machine by
-accident, not a sandbox). An adapter stores numbers — the offset `longOffset`
+`new` (the guard wraps each service without exposing its constructor). An adapter stores numbers — the offset `longOffset`
 names — and classifier answers, never a formatter's text, which is the host's
 ICU data. Which instant a daylight-saving gap or overlap means is the module's
 policy. The terminal ships `wallclock.js` (`datetime-local`) from

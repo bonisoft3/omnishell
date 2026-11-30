@@ -38,7 +38,7 @@ describe("the fold projection", () => {
   it("trusts the watermark when the sink's read is at or after the reader's version", () => {
     // Two server txids about versions that exist: the total already counts the
     // reader, so subtracting their state is exact and no pair is needed.
-    const mine = { article_id: "a1", txid: "40", deleted_at: null, $synced: true }
+    const mine = { article_id: "a1", txid: "40", deleted_at: null, $hasPendingWrites: false }
     expect(othersFor(FOLD, sink(7, "42"), mine, undefined, compareTxid)).toBe(6)
   })
 
@@ -46,7 +46,7 @@ describe("the fold projection", () => {
     // The regression this branch exists for: the total starts including the
     // reader before their pair arrives, and without the watermark check the
     // reader is added twice and the count reads one too high.
-    const mine = { article_id: "a1", txid: "42", deleted_at: null, $synced: true }
+    const mine = { article_id: "a1", txid: "42", deleted_at: null, $hasPendingWrites: false }
     const shown = othersFor(FOLD, sink(1, "42"), mine, undefined, compareTxid) + 1
     expect(shown).toBe(1)
   })
@@ -54,7 +54,7 @@ describe("the fold projection", () => {
   it("falls back to the pair when the sink's read predates the reader's change", () => {
     // Older, never wrong: the pair's own read is internally consistent whatever
     // has happened since.
-    const mine = { article_id: "a1", txid: "99", deleted_at: null, $synced: true }
+    const mine = { article_id: "a1", txid: "99", deleted_at: null, $hasPendingWrites: false }
     const pair = { article_id: "a1", mine_counted: 1, total_at_read: 5, as_of_txid: 50 }
     expect(othersFor(FOLD, sink(9, "50"), mine, pair, compareTxid)).toBe(4)
   })
@@ -67,7 +67,7 @@ describe("the fold projection", () => {
     // An unsynced row has no server txid to compare, so the watermark branch
     // must not fire — offline, the pair (or the bare total) is the only honest
     // answer.
-    const mine = { article_id: "a1", txid: null, deleted_at: null, $synced: false }
+    const mine = { article_id: "a1", txid: null, deleted_at: null, $hasPendingWrites: true }
     expect(othersFor(FOLD, sink(4, "99"), mine, undefined, compareTxid)).toBe(4)
   })
 
@@ -76,12 +76,12 @@ describe("the fold projection", () => {
     // must project that column, not undefined.
     const other = { ...FOLD, projects: "done_count", pair: { ...FOLD.pair, table: "note_tally" } }
     const row = { article_id: "a1", done_count: 5, favorite_count: 999, counted_txid: 70 }
-    const mine = { article_id: "a1", txid: "60", deleted_at: null, $synced: true }
+    const mine = { article_id: "a1", txid: "60", deleted_at: null, $hasPendingWrites: false }
     expect(othersFor(other, row, mine, undefined, compareTxid)).toBe(4)
   })
 
   it("treats a retracted row as no contribution", () => {
-    const mine = { article_id: "a1", txid: "40", deleted_at: "2026-09-07T00:00:00.000000Z", $synced: true }
+    const mine = { article_id: "a1", txid: "40", deleted_at: "2026-09-07T00:00:00.000000Z", $hasPendingWrites: false }
     expect(othersFor(FOLD, sink(7, "42"), mine, undefined, compareTxid)).toBe(7)
   })
 })

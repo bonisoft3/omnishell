@@ -107,11 +107,11 @@ Deno.test({
           { name: "id", type: "string" }, { name: "slug", type: "string" }, { name: "title", type: "string" }, { name: "owner_id", type: "string" },
         ] } },
       });
-      await store.add("note", [{ slug: "new", title: "created", txid: "99", scope_id: "forged", $synced: false }]);
+      await store.add("note", [{ slug: "new", title: "created", txid: "99", scope_id: "forged", $hasPendingWrites: true }]);
       const created = fake.rows.find(row => row.slug === "new");
       assert(created.id === "n2" && created.owner_id === "reader", "the server owns absent primary-key and owner defaults");
       const sent = JSON.parse(fake.requests[0].body)[0];
-      assert(!Object.hasOwn(sent, "id") && !Object.hasOwn(sent, "owner_id") && !Object.hasOwn(sent, "txid") && !Object.hasOwn(sent, "scope_id") && !Object.hasOwn(sent, "$synced"), "the command carries only submitted domain values");
+      assert(!Object.hasOwn(sent, "id") && !Object.hasOwn(sent, "owner_id") && !Object.hasOwn(sent, "txid") && !Object.hasOwn(sent, "scope_id") && !Object.hasOwn(sent, "$hasPendingWrites"), "the command carries only submitted domain values");
       await store.upsertBy("note", { slug: "new", title: "upserted" });
       assert(fake.rows.filter(row => row.slug === "new").length === 1 && created.title === "upserted", "an existing natural key is updated");
       assert(fake.requests.some(request => request.url.searchParams.get("owner_id") === "eq.reader"), "the session's owner completes the natural key lookup");
@@ -421,6 +421,40 @@ Deno.test({
         assert(fake.rows.filter(row => row.slug === "arrived").length === 1, "the stale display snapshot cannot authorize a duplicate insert");
         assert(fake.rows.find(row => row.id === "n2").title === "here", "the newly discovered row is updated");
       } finally { await store.close(); }
+    });
+  },
+});
+
+Deno.test({
+  name: "server readers refresh on a current query or local settlement, not another store's command",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fake = server();
+    await withBrowser({ fetch: fake.fetch }, async createStore => {
+      const cfg = {
+        tables: ["note"], carriers: FIXTURE_CARRIERS,
+        schema: { note: { durability: "server", fields: [
+          { name: "id", type: "string" }, { name: "title", type: "string" },
+        ] } },
+      };
+      const observer = createStore(fake.base, cfg);
+      const writer = createStore(fake.base, cfg);
+      let wakes = 0;
+      const stop = observer.subscribe("note", () => wakes++, { filter: "id=eq.n1" });
+      try {
+        assert((await observer.query("note"))[0].title === "before", "entry reads the server");
+        await writer.patch("note", [{ key: "n1", changes: { title: "remote" } }]);
+        assert(wakes === 0, "server durability promises no remote subscription");
+        assert((await observer.query("note", null, { current: true }))[0].title === "remote", "explicit query reads the other store's accepted write");
+        await observer.patch("note", [{ key: "n1", changes: { title: "local" } }]);
+        await until(() => wakes > 0, "local settlement refreshes the observer");
+        assert((await observer.query("note"))[0].title === "local", "the settled query sees its local command");
+      } finally {
+        stop();
+        await observer.close();
+        await writer.close();
+      }
     });
   },
 });

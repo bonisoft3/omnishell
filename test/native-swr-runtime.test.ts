@@ -14,9 +14,11 @@ import {
   createProvisionalOfflineGuestSession,
 } from "../runtime/auth-bridge.ts";
 import {
+  ADDRESSED_CACHE,
   createHeadlessSwrRuntime,
   createSqliteStorageBridge,
   createStorageCacheStorage,
+  ENTRY_CACHE,
   generateEd25519KeyPair,
   planNativeRelease,
   seedBundledRelease,
@@ -102,7 +104,7 @@ describe("StorageBridge-backed CacheStorage and headless offline-first-sw.js", (
           ),
       });
 
-      // First online visit populates `pronto-entries-v1`
+      // First online visit populates `pronto-entries-v2`
       const first = await (await runtime1.fetch("/explore", { mode: "navigate" })).text();
       await runtime1.flushBackground();
       expect(first.includes("release-1")).toBe(true);
@@ -180,18 +182,25 @@ describe("StorageBridge-backed CacheStorage and headless offline-first-sw.js", (
       await runtime.fetch("/auth/refresh", { method: "POST" });
       expect(bypassedPaths.slice(1)).toEqual(["/electric/v1/shapes", "/auth/refresh"]);
 
-      // Seed an entry and verify 404 on a missing immutable asset purges pronto-entries-v1
-      const entries = await runtime.caches.open("pronto-entries-v1");
+      // Seed an entry and verify 404 on a missing immutable asset purges pronto-entries-v2
+      const entries = await runtime.caches.open("pronto-entries-v2");
       await entries.put(`${ORIGIN}/`, new Response("<head><meta name=\"pronto-kept\"></head>"));
       serverStatus = 404;
       const missingAddr = `/shell/handlers/_immutable-${"e".repeat(64)}-missing.js`;
       const res404 = await runtime.fetch(missingAddr);
       expect(res404.status).toBe(404);
       await runtime.flushBackground();
-      expect((await runtime.caches.keys()).includes("pronto-entries-v1")).toBe(false);
+      expect((await runtime.caches.keys()).includes("pronto-entries-v2")).toBe(false);
     } finally {
       storage.close();
     }
+  });
+
+  it("matches ENTRY_CACHE and ADDRESSED_CACHE declared in offline-first-sw.js", () => {
+    const entryMatch = swSource.match(/const ENTRY_CACHE = "([^"]+)";/);
+    const addressedMatch = swSource.match(/const ADDRESSED_CACHE = "([^"]+)";/);
+    expect(entryMatch?.[1]).toBe(ENTRY_CACHE);
+    expect(addressedMatch?.[1]).toBe(ADDRESSED_CACHE);
   });
 });
 

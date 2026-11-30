@@ -90,6 +90,8 @@ export function compileCatalog(
       } catch (err) {
         throw new Error(`key "${key}": ${(err as Error).message}`);
       }
+    } else if (Array.isArray(val) && val.every(node => node?.type === TYPE.literal && typeof node.value === "string")) {
+      out[key] = val.map(node => node.value).join("");
     } else {
       out[key] = val;
     }

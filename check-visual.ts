@@ -106,7 +106,12 @@ export function parseViewports(spec?: string): Viewport[] {
 
 // Cap live pages across the browser; multiplying this by viewport count
 // makes readiness deadlines depend on how many viewport sizes were requested.
-const LANES = 4
+export function visualLanes(value: string | undefined): number {
+  if (value === undefined) return 4
+  const lanes = Number(value)
+  if (!Number.isSafeInteger(lanes) || lanes < 1) throw new Error(`VISUAL_LANES must be a positive integer, got ${value}`)
+  return lanes
+}
 
 // A screen is ready to measure when it stops changing. This long without a
 // mutation, a moved box or a loading image means it has; past the cap it is
@@ -806,6 +811,7 @@ export async function motion(
 }
 
 async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): Promise<number> {
+  const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
   // --self-test must stay runnable with no permissions.
   const { chromium } = await import("npm:playwright@1.61.1")
@@ -1257,7 +1263,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
             await lintRoute(context, viewport, job.route, job.out)
           }
         }
-        await Promise.all(Array.from({ length: Math.min(LANES, jobs.length) }, lane))
+        await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, lane))
       } catch (err) {
         failure.push({
           severity: "critical",

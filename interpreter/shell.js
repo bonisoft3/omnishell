@@ -1,4 +1,6 @@
+import { purgeEntries, revalidateFirstNavigation } from "./revalidation.js";
 import { parseMarkup } from "./markup.js";
+import { renderBudget } from "./render.js";
 // createShell: the omnishell entry for pronto-emitted apps. Reads the file
 // map (shell.yaml), boots the store, mounts the route matching the location
 // path, and hands the screen to the interpreter. No build step exists on
@@ -41,9 +43,6 @@ const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
 // is shown again.
 const RELEASE_CHECK_MS = 5 * 60 * 1000;
-// The worker's copies of entries (offline-first-sw.js), dropped whole when the
-// page restarts into a newer release: each names the older one.
-const ENTRY_CACHE = "pronto-entries-v1";
 // A release's map as served in an entry, read without parsing the document,
 // which the policy's Trusted Types forbid on a string.
 const SERVED_MAP = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>/;
@@ -121,9 +120,12 @@ function catalogues(appBase, i18n) {
 // answer, and fetches what nothing reads.
 export function installModalInert(document) {
   const modalInert = new Map();
+  const selector = '[role="dialog"][aria-modal="true"]';
+  const modals = new Set(document.querySelectorAll(selector));
   const esc = document.defaultView?.CSS?.escape ?? ((s) => String(s).replace(/["\\]/g, "\\$&"));
   const syncModalInert = () => {
-    const modal = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+    const modal = [...modals]
+      .sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & 2 ? 1 : -1)
       .find((el) => el.checkVisibility({ checkVisibilityCSS: true, contentVisibilityAuto: true }) && el.getClientRects().length);
     const next = new Set();
     for (let node = modal; node?.parentElement; node = node.parentElement) {
@@ -143,9 +145,25 @@ export function installModalInert(document) {
       el.inert = true;
     }
   };
-  new document.defaultView.MutationObserver(syncModalInert).observe(document.body, {
+  // Hydration changes thousands of nodes unrelated to modal visibility.
+  // Maintain the candidates from deltas instead of rescanning the document.
+  new document.defaultView.MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === "attributes" && ["role", "aria-modal"].includes(record.attributeName)) {
+        if (record.target.matches(selector)) modals.add(record.target);
+        else modals.delete(record.target);
+      }
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(selector)) modals.add(node);
+        for (const modal of node.querySelectorAll(selector)) modals.add(modal);
+      }
+    }
+    for (const modal of modals) if (!document.body.contains(modal)) modals.delete(modal);
+    syncModalInert();
+  }).observe(document.body, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ["data-status", "hidden", "class", "style", "aria-modal"],
+    attributeFilter: ["data-status", "hidden", "class", "style", "role", "aria-modal"],
   });
   document.addEventListener("change", syncModalInert, true);
   syncModalInert();
@@ -156,6 +174,8 @@ export function shellPreferredLanguages(served, document, navigator) {
 }
 
 export async function createShell({ config, mount, preload = true, hostDomModules }) {
+  const budget = renderBudget();
+  revalidateFirstNavigation();
   installModalInert(document);
   const landedClicks = landingClicks(new URL(location.href), Date.now());
   let initialDraftOwner = storedSessionOwner();
@@ -638,6 +658,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
 
     await catalogued;
     const { createStore } = await dataPlane;
+    const beforeStore = budget();
+    if (beforeStore) await beforeStore;
     // One store per session: its rows and shapes are what that session
     // reached, so another session gets a new one (becomeSession).
     const makeStore = () => createStore("", {
@@ -650,6 +672,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     });
     store = makeStore();
     recorder?.sessionOpened();
+    const afterStore = budget();
+    if (afterStore) await afterStore;
     const linkPrefetch = startLinkPrefetch({ addresses, appBase, storeOf: () => store });
     recovery = JSON.parse(sessionStorage.getItem(recoveryKey) ?? "null");
     const owner = session === null ? storedSessionOwner() : sessionOwner(session);
@@ -1382,7 +1406,6 @@ export async function createShell({ config, mount, preload = true, hostDomModule
 
     heal = async () => {
       if (!canHeal()) return false;
-      sessionStorage.setItem(HEAL_KEY, String(Date.now()));
       const screens = { ...recovery?.screens };
       for (const entry of held.values()) {
         screens[entry.key] = [...new Map([...(screens[entry.key] ?? []), ...captureFields(entry.el)])];
@@ -1395,8 +1418,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(tabs ? { tabs } : {}),
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
-      await globalThis.caches?.delete(ENTRY_CACHE);
-      navigator.serviceWorker?.controller?.postMessage?.({ type: "pronto:purge-entries" });
+      await purgeEntries();
+      sessionStorage.setItem(HEAL_KEY, String(Date.now()));
       location.reload();
       return true;
     };
@@ -1409,6 +1432,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const showTurn = async (navigationType, turn, boundPresentation) => {
       await mutationDrain;
       if (turn !== showing) return;
+      budget.reset();
       let { route, params, locale, written } = currentRoute();
       const asked = new URLSearchParams(location.search).has("lang");
       // A localized route has one address, so `?lang=` on one is replaced by
@@ -1528,10 +1552,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (navigationType === "push") scrollFragment(entry.el, location.hash);
         linkPrefetch.idle();
         if (preload) {
-          preloadLinkedScreens(document, appBase, cfg, route.screen, [
+          await preloadLinkedScreens(document, appBase, cfg, route.screen, [
             ...(entry.handle?.links ?? []),
             ...(hasStrip(cfg, session, mintedGuest) ? stripRoutes(cfg).map((r) => r.screen) : []),
-          ]);
+          ], { breathe: budget, active: () => turn === showing });
         }
         return;
       }
@@ -1683,10 +1707,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       linkPrefetch.idle();
       if (preload) {
-        preloadLinkedScreens(document, appBase, cfg, route.screen, [
+        await preloadLinkedScreens(document, appBase, cfg, route.screen, [
           ...(fresh.handle?.links ?? []),
           ...(hasStrip(cfg, session, mintedGuest) ? stripRoutes(cfg).map((r) => r.screen) : []),
-        ]);
+        ], { breathe: budget, active: () => turn === showing });
       }
     };
     const activate = async (navigationType = "push", signal) => {
@@ -1970,7 +1994,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
         }));
         // A navigation would be answered from the entry the worker kept.
-        await globalThis.caches?.delete(ENTRY_CACHE);
+        await purgeEntries();
         location.reload();
       })().finally(() => { restarting = null; });
       return restarting;

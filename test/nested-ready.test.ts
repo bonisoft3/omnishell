@@ -86,6 +86,119 @@ const storeWith = ({ before = () => {}, subscribe = () => () => {} }: {
 })
 
 describe("a nested region's first paint", () => {
+  for (const ending of ["settle", "stop"]) it(`keeps sibling reads concurrent and owned across a setup yield: ${ending}`, async () => {
+    const siblings = `<section class="screen" data-screen="wall">
+      <ul class="rows" data-live="championship"><template data-item><li>
+        <span class="category" data-live="category" data-filter="id=eq.k1"><template data-item><b data-text="{name}"></b></template></span>
+        <span class="category" data-live="category" data-filter="id=eq.k2"><template data-item><b data-text="{name}"></b></template></span>
+      </li></template></ul>
+    </section>`
+    const first = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const active = new Set<() => unknown>()
+    const wakes = new Set<() => unknown>()
+    let parents: Record<string, unknown>[] = []
+    let categories = 0
+    let secondRead = false
+    let paused = false
+    let time = performance.now()
+    const store = {
+      query: async (table: string, _order: unknown, opts: { filter?: string } = {}) => {
+        if (table === "championship") return parents
+        if (opts.filter === "id=eq.k1") await first.promise
+        if (opts.filter === "id=eq.k2") secondRead = true
+        return rows(table, opts.filter)
+      },
+      subscribe: (table: string, fn: () => unknown) => {
+        active.add(fn)
+        if (table === "championship") wakes.add(fn)
+        if (table === "category") { categories++; time += 10 }
+        return () => { active.delete(fn); wakes.delete(fn) }
+      },
+    }
+    const app = await mountWith(store, siblings)
+    const oldScheduler = Object.getOwnPropertyDescriptor(globalThis, "scheduler")
+    const oldNow = Object.getOwnPropertyDescriptor(performance, "now")
+    time = performance.now() + 100
+    Object.defineProperty(performance, "now", { configurable: true, value: () => time })
+    Object.defineProperty(globalThis, "scheduler", { configurable: true, value: {
+      yield: () => {
+        if (categories !== 1) return Promise.resolve()
+        paused = true
+        return resume.promise
+      },
+    } })
+    let pushing: Promise<unknown> | undefined
+    try {
+      parents = [TABLES.championship[0]]
+      pushing = Promise.all([...wakes].map(fn => fn()))
+      await until(() => paused, 1000)
+      expect(categories).toBe(1)
+      let settled = false
+      const settlement = app.handle.settle().then(() => { settled = true })
+      if (ending === "stop") app.handle.stop()
+      resume.resolve()
+      if (ending === "settle") {
+        await until(() => secondRead, 1000)
+        expect(settled).toBe(false)
+      }
+      first.resolve()
+      await pushing
+      await settlement
+      expect(categories).toBe(ending === "stop" ? 1 : 2)
+      expect(active.size).toBe(ending === "stop" ? 0 : 3)
+      if (ending === "settle") {
+        expect(stateOf(app.mount)).toBe("populated")
+        expect(cellsOf(app.mount)).toEqual(["Profissional", "Feminino"])
+      }
+    } finally {
+      app.handle.stop()
+      resume.resolve()
+      first.resolve()
+      try {
+        await pushing
+      } finally {
+        if (oldScheduler) Object.defineProperty(globalThis, "scheduler", oldScheduler)
+        else Reflect.deleteProperty(globalThis, "scheduler")
+        if (oldNow) Object.defineProperty(performance, "now", oldNow)
+        else Reflect.deleteProperty(performance, "now")
+      }
+    }
+  })
+
+  it("yields between nested subscriptions while retaining their first-paint barrier", async () => {
+    const oldScheduler = Object.getOwnPropertyDescriptor(globalThis, "scheduler")
+    const oldNow = Object.getOwnPropertyDescriptor(performance, "now")
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    let time = 0
+    let categories = 0
+    Object.defineProperty(performance, "now", { configurable: true, value: () => time })
+    Object.defineProperty(globalThis, "scheduler", { configurable: true, value: {
+      yield: () => { entered.resolve(); return resume.promise },
+    } })
+    try {
+      const pending = mountWith(storeWith({ subscribe: (table) => {
+        if (table === "category") { categories++; time += 10 }
+        return () => {}
+      } }))
+      await entered.promise
+      expect(categories).toBe(1)
+      resume.resolve()
+      const { handle, state, cells } = await pending
+      expect(categories).toBe(2)
+      expect(state).toBe("populated")
+      expect(cells).toEqual(["Profissional", "Feminino"])
+      handle.stop()
+    } finally {
+      resume.resolve()
+      if (oldScheduler) Object.defineProperty(globalThis, "scheduler", oldScheduler)
+      else Reflect.deleteProperty(globalThis, "scheduler")
+      if (oldNow) Object.defineProperty(performance, "now", oldNow)
+      else Reflect.deleteProperty(performance, "now")
+    }
+  })
+
   // Regression: a wake landing while the first read was in flight queued a
   // pass and returned at once, and the paint was taken as done there: on
   // golaberto's front page the featured season's row went in before its

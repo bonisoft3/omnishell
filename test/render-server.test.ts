@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@test/harness"
-import { admittedOrigin, boundedFetch, createRenderer, inhabit, serve, untilAnswered, warmEagerTables } from "../server/render.ts"
-import { createStore } from "../interpreter/data-sync.js"
+import { admittedOrigin, boundedFetch, createRenderer, inhabit, renderWithReads, serve, untilAnswered, warmEagerTables } from "../server/render.ts"
+import { carryReads, createStore, servedReadsScript } from "../interpreter/data-sync.js"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { until, withBrowser } from "../interpreter/smoke-browser.js"
 
@@ -8,7 +8,7 @@ import { until, withBrowser } from "../interpreter/smoke-browser.js"
 // records and wakes: a document stands until a read that drew it moves, a
 // document is per address and spelled after the deployment's origin,
 // nothing that names no row is kept,
-// and the interpreter's one ambient document is never shared by two renders.
+// and overlapping renders retain separate dependency ownership.
 
 type Sub = { table: string; fn: () => void; opts: unknown; live: boolean }
 
@@ -52,6 +52,7 @@ function harness({
   gone = false,
   reads = [{ table: "game_card", opts: { filter: "id=eq.1" } }],
   queue = 8,
+  concurrency = 4,
   retain = true,
   cacheableRead = (_table: string): boolean => true,
   // What the render does once it has read and before it lets go, as the
@@ -69,6 +70,7 @@ function harness({
     origin: ORIGIN,
     capacity: 2,
     queue,
+    concurrency,
     cacheableRead,
     retain,
     route,
@@ -194,6 +196,8 @@ describe("the server terminal", () => {
         },
       })
       const first = await renderer.handle(new Request(`${ORIGIN}/jogo/1`))
+      expect(first.headers.get("cache-control")).toBe("no-store")
+      expect(first.headers.get("etag")).toBe(null)
       expect(await first.text()).toContain("before")
       name = "after"
       const second = await renderer.handle(new Request(`${ORIGIN}/jogo/1`, { headers: { "if-none-match": first.headers.get("etag")! } }))
@@ -367,11 +371,11 @@ describe("the server terminal", () => {
     expect(h.live().length).toBe(0)
   })
 
-  it("renders one document at a time", async () => {
+  it("renders independent documents concurrently", async () => {
     const h = harness()
     await Promise.all([h.get("/jogo/1"), h.get("/jogo/2"), h.get("/jogo/3")])
     expect(h.renders()).toBe(3)
-    expect(h.overlapped()).toBe(false)
+    expect(h.overlapped()).toBe(true)
   })
 
   it("lets go of the documents used longest ago, and of their reads", async () => {
@@ -602,4 +606,344 @@ Deno.test({
       else delete (navigator as unknown as { onLine?: boolean }).onLine
     }
   },
+})
+
+describe("the server terminal's stream", () => {
+  for (const buffered of [false, true]) {
+    for (const outcome of ["admitted", "invalidated", "failed"]) {
+      it(`${buffered ? "buffered" : "cancelled streaming"} ownership releases the queue after ${outcome} work`, async () => {
+        const fake = fakeStore()
+        const entered = Promise.withResolvers<void>()
+        const finish = Promise.withResolvers<void>()
+        let renders = 0
+        const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, concurrency: 1, route,
+          async render(_found, store, _base, stream) {
+            const attempt = ++renders
+            const stop = store.subscribe("game_card", () => {})
+            try {
+              stream.onHead({ status: 200, gone: false })
+              stream.onChunk("prefix")
+              if (attempt === 1) {
+                entered.resolve()
+                await finish.promise
+                if (outcome === "failed") throw new Error("read failed")
+              }
+              stream.onChunk(" suffix")
+              return { html: "prefix suffix", gone: false }
+            } finally { stop() }
+          },
+        })
+        const request = (id: number, buffered: boolean) => new Request(`${ORIGIN}/jogo/${id}`, {
+          headers: buffered ? { "Pronto-Render": "buffered" } : {},
+        })
+        const first = renderer.handle(request(1, buffered))
+        await entered.promise
+        const follower = renderer.handle(request(1, !buffered))
+        const results = Promise.allSettled([first, follower])
+        const queued = renderer.handle(request(2, true))
+        expect((await renderer.handle(request(3, true))).status).toBe(503)
+        expect(renders).toBe(1)
+        if (!buffered) await (await first).body!.cancel()
+        if (outcome === "invalidated") fake.change("game_card")
+        finish.resolve()
+        const [initial, shared] = await results
+        if (outcome === "failed") {
+          expect(initial.status).toBe(buffered ? "rejected" : "fulfilled")
+          expect(shared.status).toBe("rejected")
+          if (shared.status === "rejected") expect(shared.reason.message).toBe("read failed")
+        } else {
+          expect(shared.status).toBe("fulfilled")
+          if (shared.status === "fulfilled") {
+            expect(await shared.value.text()).toBe("prefix suffix")
+            expect(shared.value.headers.get("cache-control")).toBe(outcome === "admitted" ? "public, no-cache" : "no-store")
+          }
+        }
+        expect(await (await queued).text()).toBe("prefix suffix")
+        expect(renders).toBe(2)
+        expect(renderer.held).toBe(outcome === "admitted" ? 2 : 1)
+        expect(fake.subs.filter(s => s.live)).toHaveLength(renderer.held)
+        if (outcome !== "admitted") {
+          expect(await (await renderer.handle(request(1, true))).text()).toBe("prefix suffix")
+          expect(renders).toBe(3)
+          expect(renderer.held).toBe(2)
+        }
+      })
+    }
+  }
+
+  it("buffers revalidation until admission and reuses its completed render", async () => {
+    const fake = fakeStore()
+    const entered = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    let renders = 0
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, store, _base, stream) {
+        renders++
+        const stop = store.subscribe("game_card", () => {})
+        stream.onHead({ status: 200, gone: false })
+        stream.onChunk("early")
+        entered.resolve()
+        await finish.promise
+        stop()
+        return { html: "complete", gone: false }
+      },
+    })
+    const req = new Request(ORIGIN + "/jogo/1", { headers: { "Pronto-Render": "buffered" } })
+    let answered = false
+    const response = renderer.handle(req).then((response) => { answered = true; return response })
+    await entered.promise
+    await Promise.resolve()
+    expect(answered).toBe(false)
+    finish.resolve()
+    const completed = await response
+    expect(completed.headers.get("cache-control")).toBe("public, no-cache")
+    expect(await completed.text()).toBe("complete")
+    const etag = completed.headers.get("etag")!
+    expect((await renderer.handle(new Request(req, { headers: { "Pronto-Render": "buffered", "If-None-Match": etag } }))).status).toBe(304)
+    expect(renders).toBe(1)
+  })
+
+  it("does not let a coalesced waiter validate a render refused admission", async () => {
+    const fake = fakeStore()
+    const finish = Promise.withResolvers<void>()
+    let streaming = false
+    const html = "<html><body>same bytes</body></html>"
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, store, _base, stream) {
+        const stop = store.subscribe("game_card", () => {})
+        try {
+          if (streaming) {
+            stream.onHead({ status: 200, gone: false })
+            stream.onChunk(html)
+            await finish.promise
+          }
+          return { html, gone: false }
+        } finally { stop() }
+      },
+    })
+    const request = new Request(ORIGIN + "/jogo/1")
+    const previous = await renderer.handle(request)
+    const etag = previous.headers.get("etag")!
+    expect(etag).toBeTruthy()
+    fake.change("game_card")
+    streaming = true
+    const first = await renderer.handle(request)
+    const follower = renderer.handle(new Request(request, { headers: { "if-none-match": etag } }))
+    fake.change("game_card")
+    finish.resolve()
+    expect(first.headers.get("cache-control")).toBe("no-store")
+    await first.text()
+    const completed = await follower
+    expect(completed.status).toBe(200)
+    expect(completed.headers.get("cache-control")).toBe("no-store")
+    expect(completed.headers.get("etag")).toBe(null)
+    expect(renderer.held).toBe(0)
+  })
+
+  it("sends a safe prefix before a nested read settles, then shares only the completed document", async () => {
+    const fake = fakeStore()
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    let renders = 0
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, store, _base, stream) {
+        renders++
+        const stop = store.subscribe("game_card", () => {})
+        try {
+          stream.onHead({ status: 200, gone: false })
+          stream.onChunk("<html><body><h1>Game</h1>")
+          await blocked
+          stream.onChunk("<p>Score</p></body></html>")
+          return { html: "<html><body><h1>Game</h1><p>Score</p></body></html>", gone: false }
+        } finally { stop() }
+      },
+    })
+    const first = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    expect(first.headers.get("etag")).toBe(null)
+    const reader = first.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("<h1>Game</h1>")
+    const second = renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    release()
+    const remainder = await reader.read()
+    expect(new TextDecoder().decode(remainder.value)).toContain("<p>Score</p>")
+    expect((await reader.read()).done).toBe(true)
+    expect(await (await second).text()).toContain("<h1>Game</h1><p>Score</p>")
+    expect(renders).toBe(1)
+    const cached = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    const etag = cached.headers.get("etag")!
+    expect(etag).toBeTruthy()
+    expect((await renderer.handle(new Request(ORIGIN + "/jogo/1", { headers: { "if-none-match": etag } }))).status).toBe(304)
+    fake.change("game_card")
+    await (await renderer.handle(new Request(ORIGIN + "/jogo/1"))).text()
+    expect(renders).toBe(2)
+  })
+
+  it("lets a disconnected reader leave a shared render to finish", async () => {
+    const fake = fakeStore()
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    let renders = 0
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, _store, _base, stream) {
+        renders++
+        stream.onHead({ status: 200, gone: false })
+        stream.onChunk("prefix")
+        await blocked
+        stream.onChunk(" suffix")
+        return { html: "prefix suffix", gone: false }
+      },
+    })
+    const first = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    const second = renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    await first.body!.cancel()
+    release()
+    expect(await (await second).text()).toBe("prefix suffix")
+    expect(renderer.held).toBe(1)
+    expect(renders).toBe(1)
+  })
+
+  it("preserves the status of an unretained streamed 404", async () => {
+    const fake = fakeStore()
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, _store, _base, stream) {
+        stream.onHead({ status: 404, gone: true })
+        stream.onChunk("missing")
+        return { html: "missing", gone: true }
+      },
+    })
+    const response = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    expect(response.status).toBe(404)
+    expect(await response.text()).toBe("missing")
+    expect(renderer.held).toBe(0)
+  })
+
+  it("errors a stream on a late failure and never retains the partial document", async () => {
+    const fake = fakeStore()
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    let renders = 0
+    const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+      async render(_found, store, _base, stream) {
+        renders++
+        const stop = store.subscribe("game_card", () => {})
+        try {
+          stream.onHead({ status: 200, gone: false })
+          stream.onChunk("<h1>Game</h1>")
+          await blocked
+          throw new Error("nested read failed")
+        } finally { stop() }
+      },
+    })
+    const response = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    const reader = response.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("Game")
+    const second = renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    release()
+    await expect(reader.read()).rejects.toThrow("nested read failed")
+    await expect(second).rejects.toThrow("nested read failed")
+    expect(renderer.held).toBe(0)
+    expect(fake.subs.filter(s => s.live)).toHaveLength(0)
+    const retry = await renderer.handle(new Request(ORIGIN + "/jogo/1"))
+    await expect(retry.text()).rejects.toThrow("nested read failed")
+    expect(renders).toBe(2)
+  })
+})
+
+Deno.test("Docker read payload waits for recorded bodies before closing the stream", async () => {
+  const fake = fakeStore()
+  const readsReady = Promise.withResolvers<Map<string, string>>()
+  let reachedClose!: () => void
+  const closeReached = new Promise<void>(resolve => { reachedClose = resolve })
+  let stops = 0
+  const reads = { start() {}, stop: () => readsReady.promise }
+  const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+    render: (_found, _store, _base, stream) => renderWithReads(reads, stream, async callbacks => {
+      callbacks.onHead({ status: 200, gone: false })
+      callbacks.onChunk('<html><body><h1>Game</h1>')
+      callbacks.onChunk('', { beforeBodyClose: true })
+      callbacks.onChunk('</body></html>')
+      reachedClose()
+      return { html: '<html><body><h1>Game</h1></body></html>', gone: false, handle: { stop() { stops++ } } }
+    }, carryReads, servedReadsScript),
+  })
+  const response = await renderer.handle(new Request(ORIGIN + '/jogo/1'))
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let html = decoder.decode((await reader.read()).value)
+  await closeReached
+  const next = reader.read()
+  readsReady.resolve(new Map([['/crud/game', '[{"id":1}]']]))
+  for (let chunk = await next; !chunk.done; chunk = await reader.read()) html += decoder.decode(chunk.value)
+  expect(html.match(/id="pronto-reads"/g)?.length).toBe(1)
+  expect(html.indexOf('id="pronto-reads"') < html.indexOf('</body>')).toBe(true)
+  expect(html).toContain('/crud/game')
+  expect(await (await renderer.handle(new Request(ORIGIN + '/jogo/1'))).text()).toBe(html)
+  expect(stops).toBe(1)
+})
+
+Deno.test("Docker read payload failure errors the response and prevents retention", async () => {
+  const fake = fakeStore()
+  const readsReady = Promise.withResolvers<Map<string, string>>()
+  const reads = { start() {}, stop: () => readsReady.promise }
+  let stops = 0
+  const renderer = createRenderer({ store: fake.store, origin: ORIGIN, capacity: 2, queue: 2, route,
+    render: (_found, _store, _base, stream) => renderWithReads(reads, stream, async callbacks => {
+      callbacks.onHead({ status: 200, gone: false })
+      callbacks.onChunk('<html><body>')
+      callbacks.onChunk('', { beforeBodyClose: true })
+      callbacks.onChunk('</body></html>')
+      return { html: '<html><body></body></html>', gone: false, handle: { stop() { stops++ } } }
+    }, carryReads, servedReadsScript),
+  })
+  const response = await renderer.handle(new Request(ORIGIN + '/jogo/1'))
+  const reader = response.body!.getReader()
+  await reader.read()
+  const next = reader.read()
+  readsReady.reject(new Error('recorded body failed'))
+  await expect(next).rejects.toThrow('recorded body failed')
+  expect(renderer.held).toBe(0)
+  expect(stops).toBe(1)
+})
+
+Deno.test("cold streams omit Pronto-Render: streamed once a render at that address is known to read a non-retained table", async () => {
+  const fake = fakeStore()
+  const streamRender = async (found: any, store: any, _base: URL, stream: any) => {
+    const table = found.params.id === 1 ? "server_only" : "game_card"
+    const rows = await store.query(table)
+    stream.onHead({ status: 200, gone: false })
+    const html = `<html><body>${rows.length}</body></html>`
+    stream.onChunk(html)
+    return { html, gone: false }
+  }
+  const cacheable = createRenderer({
+    store: fake.store,
+    origin: ORIGIN,
+    capacity: 2,
+    queue: 2,
+    route,
+    cacheableRead: (table) => table !== "server_only",
+    render: streamRender,
+  })
+  const first = await cacheable.handle(new Request(ORIGIN + "/jogo/1"))
+  expect(first.headers.get("pronto-render")).toBe("streamed")
+  await first.text()
+  const second = await cacheable.handle(new Request(ORIGIN + "/jogo/1"))
+  expect(second.headers.get("pronto-render")).toBeNull()
+  await second.text()
+  const sibling = await cacheable.handle(new Request(ORIGIN + "/jogo/2"))
+  expect(sibling.headers.get("pronto-render")).toBe("streamed")
+  await sibling.text()
+
+  const unretained = createRenderer({
+    store: fake.store,
+    origin: ORIGIN,
+    capacity: 2,
+    queue: 2,
+    retain: false,
+    route,
+    render: streamRender,
+  })
+  const devFirst = await unretained.handle(new Request(ORIGIN + "/jogo/1"))
+  expect(devFirst.headers.get("pronto-render")).toBeNull()
+  await devFirst.text()
 })

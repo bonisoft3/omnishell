@@ -175,6 +175,7 @@ function boot({
   localStorage.clear();
   Object.defineProperty(globalThis, "caches", {value: {delete: () => Promise.resolve(true)}, configurable: true});
   const held = [];
+  const heldScreens = [];
   const minted = [];
   const addressed = new Map();
   let deployments = 0;
@@ -204,7 +205,7 @@ function boot({
     if (screen) {
       // The two ways a first load ends without a screen: it never answers, or
       // it answers with a failure.
-      if (stall.includes(screen[1])) return new Promise(() => {});
+      if (stall.includes(screen[1])) return new Promise((resolve) => heldScreens.push(() => resolve(new Response(screenHtml(screen[1])))));
       if (rejects.includes(screen[1])) return Promise.reject(new Error(`screen ${screen[1]} unavailable`));
       return Promise.resolve(new Response(screenHtml(screen[1])));
     }
@@ -251,6 +252,7 @@ function boot({
         h.answer();
       }
     },
+    releaseScreens: () => heldScreens.splice(0).forEach((answer) => answer()),
     // A deployment: each file, by its logical path, at an address of its own,
     // and the entry naming them served at every route.
     deploy: (files) => {
@@ -368,12 +370,8 @@ Deno.test({
   },
 });
 
-// The fade that covers a first load is written as an attribute the design layer
-// reads — `.shell-screen[data-entering] { opacity: 0 }`, emitted into all ten
-// apps. Left on, it is a screen that is laid out, hit-testable and invisible,
-// which reads as a dead app rather than as a slow one. These two cases are the
-// endings that produce no screen; the ordinary ending is covered by every other
-// case in this file, which would see nothing at all if the stamp never cleared.
+// A first-load barrier must clear even when loading never answers or navigation
+// replaces the pending screen; otherwise its visibility rule conceals it forever.
 const arriving = (app) => [...app.mount.querySelectorAll(".shell-screen")].at(-1);
 
 Deno.test({
@@ -382,14 +380,15 @@ Deno.test({
   sanitizeResources: false,
   async fn() {
     const app = await start({stall: ["other"]});
-    // Not awaited: the move cannot finish while the screen's own fetch hangs,
-    // which is the condition under test.
-    app.goto("/other");
+    const moving = app.goto("/other");
     await settle(SCREEN_CAP_WAIT);
     await afterFrames();
     const el = arriving(app);
     assert(el !== undefined, "no screen slot was created");
     assert(!("entering" in el.dataset), "the screen is still covered by its own entrance");
+    // Finish this navigation before its deadline can reject in a later test.
+    app.releaseScreens();
+    await moving;
   },
 });
 
@@ -809,7 +808,9 @@ Deno.test({
     const {createShell} = await import("./shell.js");
     const booting = createShell({config: "./shell/shell.yaml", mount: app.mount});
     await app.waitForRetry();
-    await settle();
+    // Initial paint precedes identity; the boot promise deliberately waits for both.
+    const paintDeadline = performance.now() + 3000;
+    while (servedScreen.hasAttribute("data-served") && performance.now() < paintDeadline) await settle(10);
     assert(app.mount.querySelector("pre") === null, `a banner: ${app.mount.querySelector("pre")?.textContent}`);
     assert(app.mount.querySelector(".shell-screen") === servedScreen && !servedScreen.hidden, "the served screen was taken down");
     assert(!servedScreen.hasAttribute("data-served"), "the served screen hydrated before POST /auth/guest settled");

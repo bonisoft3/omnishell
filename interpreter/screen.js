@@ -1,12 +1,16 @@
 // Screen interpreter: hydrates one emitted screen (HTML + CSS) against the
 // store. The binding vocabulary is the pronto SPEC's; the shell owns every
 // effect and the whole state machine — screens only style states.
+import { withSignal } from "./abort.js";
+import { readOf } from "./read-contract.js";
 import { parseMarkup } from "./markup.js";
 import { resolveMachineReferences } from "./row-attachments.js";
-import { renderInto } from "./render.js";
+import { renderBudget, renderInto } from "./render.js";
 import { mountHatch, selfSrc, subdomainSrc } from "./hatch.js";
 import {
   ABSENT,
+  parseMutationWrites,
+  assertMutationWrites,
   binding,
   compareBy,
   directionOf,
@@ -55,8 +59,8 @@ const submitsForm = (el) => el.closest?.("form") != null &&
   ((el.tagName === "BUTTON" && (el.getAttribute("type") ?? "submit").toLowerCase() === "submit") ||
     (el.tagName === "INPUT" && (el.getAttribute("type") ?? "").toLowerCase() === "submit"));
 
-export async function fetchText(url, init) {
-  const res = await fetch(assetURL(url), init).catch((err) => {
+export async function fetchText(url, init, document = globalThis.document) {
+  const res = await fetch(assetURL(url, document), init).catch((err) => {
     // fetch rejects with a TypeError when no answer arrived at all.
     throw err instanceof TypeError ? new Unanswered(`nothing answered ${url}: ${err.message}`, { cause: err }) : err;
   });
@@ -81,7 +85,7 @@ function ensureHydrationStyle(doc) {
   }
 }
 const stylesheetLoads = new WeakMap();
-export function activateScreenStyle(activeId) {
+export function activateScreenStyle(activeId, document = globalThis.document) {
   if (!activeId.startsWith("screen-css-")) return;
   for (const s of document.head?.querySelectorAll?.('style[id^="screen-css-"]') ?? []) {
     const off = s.id !== activeId;
@@ -89,20 +93,20 @@ export function activateScreenStyle(activeId) {
     s.disabled = off;
   }
 }
-const hasVisibleScreen = (screenName) =>
+const hasVisibleScreen = (screenName, document) =>
   [...(document.querySelectorAll?.(`[data-screen="${screenName}"]`) ?? [])]
     .some((el) => !el.hidden && !el.closest?.("[hidden]"));
 function applyScreenStyle(style, id, isActive) {
   if (isActive()) {
     style.media = "";
     style.disabled = false;
-    activateScreenStyle(id);
-  } else if (!id.startsWith("screen-css-") || !hasVisibleScreen(id.slice(11))) {
+    activateScreenStyle(id, style.ownerDocument);
+  } else if (!id.startsWith("screen-css-") || !hasVisibleScreen(id.slice(11), style.ownerDocument)) {
     style.media = "not all";
     style.disabled = true;
   }
 }
-function installStyle(id, css, isActive = () => true) {
+function installStyle(document, id, css, isActive = () => true) {
   const prior = document.getElementById(id);
   if (prior !== null && prior.textContent === css && !stylesheetLoads.has(prior)) {
     applyScreenStyle(prior, id, isActive);
@@ -116,7 +120,7 @@ function installStyle(id, css, isActive = () => true) {
   }
   const loading = stylesheetLoads.get(prior);
   if (loading?.css === css) return loading.ready;
-  if (loading && !loading.done) return loading.ready.then(() => installStyle(id, css, isActive));
+  if (loading && !loading.done) return loading.ready.then(() => installStyle(document, id, css, isActive));
   const style = document.createElement("style");
   style.id = id;
   // Populate before insertion: appending an empty sheet first can fire a
@@ -157,13 +161,15 @@ function installStyle(id, css, isActive = () => true) {
 // fetched for each mount, so a redeployed screen is never served from here.
 const prefetched = new Map();
 const kept = new Map();
-const screenFile = (url) => {
+const screenFile = (url, document) => {
+  const canonical = url;
+  url = assetURL(url, document);
   const have = kept.get(url.href);
   if (have !== undefined) return have;
   const ahead = prefetched.get(url.href);
   prefetched.delete(url.href);
-  const pending = ahead ?? fetchText(url);
-  if (assetURL(url).pathname !== url.pathname) {
+  const pending = ahead ?? fetchText(url, undefined, document);
+  if (url.pathname !== canonical.pathname) {
     kept.set(url.href, pending);
     pending.catch(() => kept.delete(url.href));
   }
@@ -181,12 +187,13 @@ export function forgetFiles(pathnames) {
  * them exists. The stylesheet is installed the moment it lands, so the shared
  * sheets it @imports load beside the data plane rather than after it. */
 export function prefetchScreen(appBase, route) {
-  const html = new URL(route.files.html, appBase);
-  const css = new URL(route.files.css, appBase);
+  const document = globalThis.document;
+  const html = assetURL(new URL(route.files.html, appBase), document);
+  const css = assetURL(new URL(route.files.css, appBase), document);
   const styleId = `screen-css-${route.screen}`;
   const ahead = [
-    [html, kept.get(html.href) ?? prefetched.get(html.href) ?? fetchText(html)],
-    [css, (kept.get(css.href) ?? prefetched.get(css.href) ?? fetchText(css)).then((text) => {
+    [html, kept.get(html.href) ?? prefetched.get(html.href) ?? fetchText(html, undefined, document)],
+    [css, (kept.get(css.href) ?? prefetched.get(css.href) ?? fetchText(css, undefined, document)).then((text) => {
       if (!document.getElementById(styleId)) {
         const hasActiveOther = [...(document.head?.querySelectorAll?.('style[id^="screen-css-"]') ?? [])]
           .some((s) => s.id !== styleId && !s.disabled);
@@ -201,8 +208,8 @@ export function prefetchScreen(appBase, route) {
     })],
     ...["handlers", "renderers", "adapters"].flatMap((kind) =>
       (route.files[kind] ?? []).map((path) => {
-        const url = new URL(path, appBase);
-        return [url, kept.get(url.href) ?? prefetched.get(url.href) ?? fetchText(url)];
+        const url = assetURL(new URL(path, appBase), document);
+        return [url, kept.get(url.href) ?? prefetched.get(url.href) ?? fetchText(url, undefined, document)];
       }),
     ),
   ];
@@ -487,10 +494,10 @@ const mintUuid = (actor) => {
 // Every role resolves the same way: the attribute names the role, its value
 // names the module, and route.files.handlers is the app's list of Jessie
 // sources whatever role each one plays.
-function loadModule(appBase, path, role, endowmentsMap) {
+function loadModule(appBase, path, role, endowmentsMap, document) {
   const url = new URL(path, appBase);
   const granted = endowmentsMap[path] ?? [];
-  return screenFile(url).then((source) => evaluateRole(source, role, granted));
+  return screenFile(url, document).then((source) => evaluateRole(source, role, granted));
 }
 
 export function hasOnMutation(root) {
@@ -514,7 +521,7 @@ async function loadRole(screen, appBase, route, attr, role, listed = "handlers",
     seen.add(name);
     const path = (route.files[listed] ?? []).find((p) => p.split("/").pop() === `${name}.js`);
     if (!path) throw new Error(`no Jessie module for ${attr}="${name}"`);
-    entries.push(loadModule(appBase, path, role, endowmentsMap).then((m) => [name, m]));
+    entries.push(loadModule(appBase, path, role, endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
   }
   return new Map(await Promise.all(entries));
 }
@@ -562,7 +569,7 @@ async function loadAdapters(screen, appBase, route, endowmentsMap = {}) {
       seen.add(name);
       const path = (route.files.adapters ?? []).find((p) => p.split("/").pop() === `${name}.js`);
       if (!path) throw new Error(`no Jessie module for data-value-adapter="${name}"`);
-      entries.push(loadModule(appBase, path, "adapter", endowmentsMap).then((m) => [name, m]));
+      entries.push(loadModule(appBase, path, "adapter", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
     }
   }
   for (const [name, m] of await Promise.all(entries)) loaded.set(name, m);
@@ -575,7 +582,7 @@ async function loadHandlers(screen, appBase, route, endowmentsMap = {}) {
   const seen = new Set(loaded.keys());
   const add = (name, path) => {
     seen.add(name);
-    entries.push(loadModule(appBase, path, "handler", endowmentsMap).then((m) => [name, m]));
+    entries.push(loadModule(appBase, path, "handler", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
   };
   // The same modules, reached by the other spelling. An item's handler lives in
   // a template, whose markup is never in the screen's own tree.
@@ -658,7 +665,7 @@ async function loadRenderers(screen, appBase, route, endowmentsMap = {}) {
       seen.add(name);
       const path = declared.find((p) => p.split("/").pop() === `${name}.js`);
       if (!path) throw new Error(`no renderer module for data-text-format="${name}"`);
-      entries.push(loadModule(appBase, path, "renderer", endowmentsMap).then((m) => [name, m]));
+      entries.push(loadModule(appBase, path, "renderer", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
     }
   }
   return Object.fromEntries(await Promise.all(entries));
@@ -676,20 +683,6 @@ const REGION_ATTRS = new Set([
   "data-project", "data-order", "data-display-order", "data-exit-motion", "data-machine", "data-cortex",
 ]);
 
-// What hydrating a region reads off its own element once, and holds for as
-// long as the region runs.
-const READ_ATTRS = new Set([
-  "data-live", "data-template", "data-filter", "data-select", "data-order", "data-display-order", "data-project",
-  "data-exit-motion", "data-machine", "data-cortex", "data-empty-row", "data-reads", "data-handler", "data-on-mutation",
-]);
-/** A region's read as its element states it. A newer template stating another
- * is another region, hydrated in its place rather than brought to it. */
-const readOf = (el) =>
-  [...el.attributes]
-    .filter(({ name }) => READ_ATTRS.has(name) || name.startsWith("data-read-"))
-    .map(({ name, value }) => `${name}=${value}`)
-    .sort()
-    .join("\n");
 /** Whether the running region `h` is not the one `from` states. */
 const moved = (h, from) => readOf(from) !== h.read || listRegion(from) !== h.binds;
 
@@ -918,7 +911,7 @@ function lookup(expr, ctx) {
   // An optimistic insert carries only the submitted fields; DB-defaulted
   // columns materialize when the synced row arrives. Bind blank instead of
   // crashing the screen out from under the pending row.
-  if (r.$synced === false) return undefined;
+  if (r.$hasPendingWrites === true) return undefined;
   throw new MissingBinding(`binding {${expr}} not in row [${Object.keys(r)}]`);
 }
 
@@ -1275,7 +1268,7 @@ function orderOf(parsed, ctx, table) {
  */
 function eqAnswer(row, p, table) {
   if (!(p.column in row)) {
-    if (row.$synced !== false) {
+    if (row.$hasPendingWrites !== true) {
       throw new ProjectionError(
         `region "${table}": data-project "${p.name}" reads {${p.column}}, not in row [${Object.keys(row)}]`,
       );
@@ -1689,6 +1682,7 @@ export function submitsOnChange(form) {
 }
 
 function emptyNote(region, copy, ctx, item) {
+  const document = region.ownerDocument;
   region._prontoEmpty?.remove();
   region._prontoEmpty = undefined;
   if (!copy) return;
@@ -1709,7 +1703,7 @@ function emptyNote(region, copy, ctx, item) {
   region.append(note);
 }
 
-function bindText(el, ctx, renderers) {
+function bindText(el, ctx, renderers, pass) {
   const textAttr = el.getAttribute("data-text");
   if (textAttr === null) return;
   const format = el.getAttribute("data-text-format") ?? undefined;
@@ -1732,15 +1726,15 @@ function bindText(el, ctx, renderers) {
     // the fixture adapter, which evaluates no Jessie. It shows the value as
     // text there, the way it shows a widget's markup unenhanced.
     if (render === undefined) write(interpolate(textAttr, ctx));
-    else renderInto(render, interpolate(textAttr, ctx), el);
+    else renderInto(render, interpolate(textAttr, ctx), el, pass);
   } else {
     write(interpolate(textAttr, ctx));
   }
 }
 
-function bindTexts(scope, ctx, renderers = {}) {
+function bindTexts(scope, ctx, renderers = {}, pass) {
   const visit = (el) => {
-    bindText(el, ctx, renderers);
+    bindText(el, ctx, renderers, pass);
     if (el.hasAttribute("data-text-format") || el.localName === "template") return;
     for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling) {
       if (!child.hasAttribute("data-live")) visit(child);
@@ -1796,7 +1790,7 @@ function hasBoundAttribute(el) {
   return false;
 }
 
-/** A fresh clone shares its template's binding paths. Renderers and hatches
+/** Clones and validated adopted rows share template binding paths. Renderers and hatches
  * own their descendants at event wiring; nested regions own their bindings. */
 function bindingPlan(root) {
   const plan = [];
@@ -1825,7 +1819,7 @@ function bindingPlan(root) {
   return exact ? plan : undefined;
 }
 
-/** The plan's elements in a fresh clone of its template, by path. By sibling
+/** The plan's elements in a structurally matching row, by path. By sibling
  * steps, not `children`: each element's `children` is a live collection the
  * document then invalidates on every insertion, and ten thousand rows' worth
  * makes placing them quadratic. */
@@ -1841,13 +1835,13 @@ function planned(plan, node) {
   return { plan, els, unbound: true };
 }
 
-/** bindAttributes then bindTexts over a fresh clone, by its plan: the same
+/** bindAttributes then bindTexts over a matching row, by its plan: the same
  * elements in the same order, without the walk. */
-function bindPlanned(scope, { plan, els }, ctx, renderers = {}) {
+function bindPlanned(scope, { plan, els }, ctx, renderers = {}, pass) {
   if (!insideRendered(scope)) {
     for (let i = 0; i < plan.length; i++) if (plan[i].attr) bindElementAttributes(els[i], ctx, true);
   }
-  for (let i = 0; i < plan.length; i++) if (plan[i].text) bindText(els[i], ctx, renderers);
+  for (let i = 0; i < plan.length; i++) if (plan[i].text) bindText(els[i], ctx, renderers, pass);
 }
 
 /**
@@ -1859,6 +1853,7 @@ function bindPlanned(scope, { plan, els }, ctx, renderers = {}) {
  * aria-activedescendant naming a row of the list inside it.
  */
 function bindElementAttributes(el, ctx, insideWalk = false) {
+  const document = el.ownerDocument;
   // Nodes a renderer produced are the row's own content, not authored
   // markup: nothing in them is a binding, and the braces an author wrote
   // name no column.
@@ -2021,6 +2016,7 @@ function astNeedsRow(ast, params) {
 }
 
 function staticOrParam(template, ctx) {
+  if (!template.includes("{")) return false;
   const exprs = [...template.matchAll(PLACEHOLDERS)].map((m) => m[1]);
   if (exprs.length === 0) return false;
   for (const e of exprs) {
@@ -2052,10 +2048,17 @@ const PROMPT_FOLD_MS = 4;
 const inFlight = new WeakMap();
 
 export async function interpretScreen(mount, appBase, route, store, params = {}, opts = {}) {
+  opts.signal?.throwIfAborted();
+  const document = mount.ownerDocument;
   const screenOpts = opts;
+  const breathe = opts.mountHostDom === false || opts.fixtures === true ? undefined : renderBudget();
+  const setupTurn = async () => {
+    let pause;
+    while ((pause = breathe?.())) await withSignal(pause, opts.signal);
+  };
   const hostDom = await hostDomScreen(route, appBase, opts.hostDom ?? {}, opts);
   const files = [new URL(route.files.html, appBase), new URL(route.files.css, appBase)];
-  const [html, css] = await Promise.all(files.map(screenFile));
+  const [html, css] = await withSignal(Promise.all(files.map(url => screenFile(url, document))), opts.signal);
   const styleId = `screen-css-${route.screen}`;
   // A document the shell was served or kept for this address (document.js): its
   // screen is taken over where it stands rather than drawn again, so nothing
@@ -2064,7 +2067,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   if (opts.mountHostDom !== false) ensureHydrationStyle(document);
   const isMountVisible = () => !mount.hidden && (!mount.ownerDocument?.body || mount.ownerDocument.body.contains(mount));
   const isMountActive = () => !mount.inert && isMountVisible();
-  await installStyle(styleId, css, isMountVisible);
+  await installStyle(document, styleId, css, isMountVisible);
+  opts.signal?.throwIfAborted();
 
   // Subscriptions of the previously mounted screen would refresh dead DOM and
   // keep their poll keys hot — stop them before mounting the next one.
@@ -2095,13 +2099,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   screenOpts.registerMutationDrain?.(() => Promise.allSettled([...mutationWrites]));
   const derived = new Map();
   const dirty = new Set();
+  let screenWakes = 0;
   let held = "shown";
   let documentAway = false;
   let documentEpoch = 0;
   let visitEpoch = 0;
   const mutationActive = () => !documentAway && held === "shown" && (screenOpts.mutationActive?.() ?? true);
   let failure;
-  let settling;
+  let settling = opts.settleInitial ? new Map() : undefined;
   const failed = (err) => {
     failure ??= err;
   };
@@ -2159,12 +2164,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       for (let turns = 0;; turns++) {
         if (turns >= 256) throw new ProgramError("screen did not settle in 256 turns");
         if (failure !== undefined) throw failure;
-        await Promise.allSettled([...work]);
+        await withSignal(Promise.allSettled([...work]), opts.signal);
         // A completed fold can enqueue its next seat or a store wake after
         // the promise it wrote through answers. Drain those before declaring
         // the document complete, without waiting on the store's streams.
         await Promise.resolve();
-        const wakes = store.flushNotifications?.() ?? 0;
+        const beforeWakes = screenWakes;
+        store.flushNotifications?.();
+        const woke = screenWakes !== beforeWakes;
         const changed = [...dirty];
         dirty.clear();
         // A child can read an absent seed before its parent writes it. The
@@ -2173,7 +2180,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         const readers = new Set(changed.flatMap((table) => [...(derived.get(table) ?? [])]));
         for (const refresh of readers) refresh([]);
         if (failure !== undefined) throw failure;
-        if (work.size === 0 && wakes === 0 && dirty.size === 0) return;
+        if (work.size === 0 && !woke && dirty.size === 0) return;
       }
     } finally {
       settling = undefined;
@@ -2211,18 +2218,17 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // Loaded below, before anything binds; the ctx carries the map so an adapter
   // is reached the way a message catalogue is, and every derived ctx keeps it.
   let adapters = null;
+  let timeZone = opts.timeZone;
   const screenCtx = {
     params,
     inert: opts.fixtures === true,
     messages: opts.messages,
     i18n: opts.i18n,
-    // The storybook and the test harness pass UTC so a rendered moment does not
-    // differ by the machine that rendered it; it rides the ctx the way locale
-    // does because every formatted binding reads it from there. Resolved here rather than
-    // left undefined — Intl's spelling for "the host's own" — because an
-    // adapter takes the zone as data and may read none for itself, and because
-    // one render answers from one zone throughout.
-    timeZone: opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    // Adapters receive one explicit zone throughout a render. Screens without
+    // temporal bindings need not initialize the host's date formatter.
+    get timeZone() {
+      return timeZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone;
+    },
     preferredLocales: opts.preferredLocales ?? (
       typeof globalThis.navigator !== "undefined"
         ? (globalThis.navigator.languages?.length
@@ -2243,6 +2249,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // switches re-evaluate them in place without remounting the DOM. Each is
   // written only where it differs, so a served screen that already says it
   // keeps its text nodes, and the reader's selection in them.
+  function* localizationElements(root) {
+    yield root;
+    if (root.hasAttribute("data-text-format")) return;
+    for (let child = root.firstElementChild; child !== null; child = child.nextElementSibling) {
+      yield* localizationElements(child);
+    }
+  }
   const localize = (root) => {
     root.dataset.locale = currentLocale;
     // A screen can be in a language the document is not: a row carrying its own
@@ -2250,7 +2263,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // document's dir is the chrome's; this one is the screen's, and without it
     // an Arabic match inside a Portuguese app lays out left-to-right.
     if (currentLocale !== undefined) root.dir = directionOf(currentLocale);
-    for (const el of [root, ...root.querySelectorAll("*")]) {
+    for (const el of localizationElements(root)) {
       if (el.dataset?.text && staticOrParam(el.dataset.text, screenCtx)) {
         const text = interpolate(el.dataset.text, screenCtx);
         if (el.textContent !== text) el.textContent = text;
@@ -2294,7 +2307,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     localize(screen);
   };
 
+  if (breathe) {
+    await setupTurn();
+    opts.signal?.throwIfAborted();
+  }
   const markup = prepare(html);
+  if (breathe) {
+    await setupTurn();
+    opts.signal?.throwIfAborted();
+  }
   const cas = templateHash(html);
   let links = skeletonRoutes(html);
   const screen = served?.screen ?? markup;
@@ -2358,7 +2379,16 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     if (!current) await morphScreen(screen, markup, { slots: true });
     adoptTree(markup, screen, { rows: current });
     // The words are this catalogue's, whichever the document was drawn with.
+    if (breathe) {
+      await setupTurn();
+      opts.signal?.throwIfAborted();
+    }
     localize(screen);
+  }
+
+  if (breathe) {
+    await setupTurn();
+    opts.signal?.throwIfAborted();
   }
 
   // Keyed by the module's app-relative path, the one spelling every loader
@@ -2370,12 +2400,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   }
   const [handlers, loadedAdapters, renderers] = opts.handlers === false
     ? [new Map(), null, {}]
-    : await Promise.all([
+    : await withSignal(Promise.all([
       loadHandlers(markup, appBase, route, endowmentsMap),
       loadAdapters(markup, appBase, route, endowmentsMap),
       loadRenderers(markup, appBase, route, endowmentsMap),
       ...(store.waitSeed ? [] : [opts.seeded]),
-    ]);
+    ]), opts.signal);
+  opts.signal?.throwIfAborted();
   adapters = loadedAdapters;
 
   const units = opts.units ?? {};
@@ -2987,6 +3018,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
     // Looked up as it is called, so a release's handler takes the region's next wake.
     const rowsName = region.dataset.onMutation;
+    const mutationOutputs = parseMutationWrites(region.getAttribute("data-mutation-writes"));
     let rowsReduce = rowsName && handlers.get(rowsName);
     if (rowsReduce) {
       rowsReduce = lateReduce(handlers, rowsName);
@@ -3105,7 +3137,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           if (op === "put") {
             await submitMutation(store.write(entity, run.map((x) => ({ key: x.id, row: x.row, ...(x.absent === undefined ? {} : { absent: x.absent }) })), (err) => deliver(entity, id, err), applied), active);
           } else if (op === "delete") {
-            await submitMutation(store.drop(entity, run.map((x) => x.id), (err) => deliver(entity, id, err)), active);
+            await submitMutation(store.drop(entity, run.map((x) => x.id), (err) => deliver(entity, id, err), { reconcile: true }), active);
           } else {
             await submitMutation(store.patch(
               entity,
@@ -3216,6 +3248,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         if (typeof result?.then === "function") {
           throw new Error(`handler for "${event.type}" returned a promise; a reduce returns its updates`);
         }
+        if (automatic || reduce === rowsReduce) assertMutationWrites(result, mutationOutputs, region.dataset.live);
         if (!await applyUpdates(result?.updates ?? [], deliver, automatic ? mutationActive : undefined)) return;
         if (result?.effects && result.effects.length > 0) {
           if (!await applyEffects(result.effects, deliver, automatic ? mutationActive : undefined)) return;
@@ -4308,7 +4341,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       messages: ctx.messages,
       i18n: ctx.i18n,
       cfg: ctx.cfg,
-      timeZone: ctx.timeZone,
+      get timeZone() { return ctx.timeZone; },
       preferredLocales: ctx.preferredLocales,
       adapters: ctx.adapters,
       // The entity a bound column belongs to, for the formats that resolve a
@@ -4476,7 +4509,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // exactly as a filter moves with its value, and the store keys a maintained
     // view on the whole read — so an order left out of this comparison is a
     // sortable header that writes its column and never re-reads.
-    const syncNested = (entry, ready) => {
+    const syncNested = (entry) => {
       const present = nestedOf(entry.node);
       // One a newer template took out stops with it.
       for (const [el, held] of entry.nested) {
@@ -4484,7 +4517,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         held.h.stop();
         entry.nested.delete(el);
       }
-      for (const el of present) {
+      return Promise.all(present.map(async (el) => {
+        let pause;
+        while ((pause = breathe?.())) {
+          await pause;
+          if (stopped) return;
+        }
         const want = el.dataset.filter
           ? fromEnclosing(() => interpolateFilter(el.dataset.filter, entry.ctx), el.dataset.live, "data-filter")
           : undefined;
@@ -4505,9 +4543,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // its element moving, and a retarget restates the top regions alone.
           if (held.bound !== bound || restating) {
             held.bound = bound;
-            ready.push(held.h.restate());
+            return held.h.restate();
           }
-          continue;
+          return;
         }
         held?.h.stop();
         const h = hydrateRegion(el, entry.ctx, false);
@@ -4517,8 +4555,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           order: wantOrder,
           bound: h.binds ? nestedBindings(el, entry.ctx) : "",
         });
-        ready.push(h.ready);
-      }
+        return h.ready;
+      }));
     };
 
     // The nested regions of a row, or of the slot, whose markup a newer
@@ -4559,20 +4597,19 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         drawn ??= new Map([...region.children].reverse().map((child) => [child.dataset?.id, child]));
         node = drawn.get(String(entry.ctx.row.id)) ?? null;
       }
+      // Adoption validates template paths except inside hatch-owned DOM.
+      const canPlan = node === null || !tmpl._prontoHasHatches;
       if (node) {
-        const item = tmpl.content.firstElementChild.cloneNode(true);
+        const item = tmpl.content.firstElementChild;
         if (region._prontoStale) morphTree(node, item.cloneNode(true), { slots: true });
         adoptTree(item, node, { rows: !region._prontoStale });
       } else {
         node = tmpl.content.firstElementChild.cloneNode(true);
         node.dataset.id = entry.ctx.row.id;
-        // A fresh clone is its template's markup exactly, so the template's
-        // plan finds its bindings (bindingPlan). Not an id that itself reads
-        // as a placeholder: the walk would bind data-id, and the plan has no
-        // way to know it.
-        if (tmpl._prontoPlan !== undefined && !PLACEHOLDER.test(node.dataset.id)) {
-          node._prontoPlanned = planned(tmpl._prontoPlan, node);
-        }
+      }
+      // An id containing a placeholder needs the walk's data-id binding.
+      if (canPlan && tmpl._prontoPlan !== undefined && !PLACEHOLDER.test(node.dataset.id)) {
+        node._prontoPlanned = planned(tmpl._prontoPlan, node);
       }
       if (tmpl._prontoHasForms) {
         for (const form of formsIn(node)) {
@@ -4608,11 +4645,17 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // that a failure is told apart as the read's rather than the render's.
     let reading = false;
     const refresh = async (changes) => {
+      const renderPass = new Map();
       drawn = null;
       reading = true;
       const stored = await store.query(table, opts.order, opts);
       reading = false;
       if (stopped) return;
+      let pause;
+      while ((pause = breathe?.())) {
+        await pause;
+        if (stopped) return;
+      }
       // A tab's own table with nothing in it has not been derived yet, which
       // says nothing of the rows a served document drew from the server's: the
       // adoption wiped them, and a deck's title blinked out for a second. A
@@ -4655,7 +4698,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       if (projection.length > 0) dirty = null;
       if (templates.length > 0) {
         {
-          const ready = [];
           const toSync = [];
           const order = [];
           // The nodes not yet wired, which are the ones with anything left
@@ -4664,8 +4706,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           const seen = new Set();
           let arriving = 0;
           for (const row of rows) if (!live.has(String(row.id))) arriving += 1;
-          const entering = !first && arriving <= GESTURE;
+          const motion = isMountActive();
+          const entering = motion && !first && arriving <= GESTURE;
           for (const row of rows) {
+            let pause;
+            while ((pause = breathe?.())) {
+              await pause;
+              if (stopped) return;
+            }
             const key = String(row.id);
             seen.add(key);
             let entry = live.get(key);
@@ -4680,7 +4728,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
                   messages: ctx.messages,
                   i18n: ctx.i18n,
                   cfg: ctx.cfg,
-                  timeZone: ctx.timeZone,
+                  get timeZone() { return ctx.timeZone; },
                   preferredLocales: ctx.preferredLocales,
                   adapters: ctx.adapters,
                   table,
@@ -4729,17 +4777,17 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
               // unconfirmed wear the pending badge. Deleted rather than set to
               // undefined — the DOMStringMap setter stringifies, so the badge
               // would stick on the literal "undefined" and never clear.
-              if (row.$synced === false) entry.node.dataset.pending = "true";
+              if (row.$hasPendingWrites === true) entry.node.dataset.pending = "true";
               else if (entry.node.hasAttribute("data-pending")) delete entry.node.dataset.pending;
               // A node's first bind follows its template's plan; any later
               // one walks, since by then the row's markup is its own.
               const plan = entry.node._prontoPlanned;
               if (plan?.unbound) {
                 plan.unbound = false;
-                bindPlanned(entry.node, plan, entry.ctx, renderers);
+                bindPlanned(entry.node, plan, entry.ctx, renderers, renderPass);
               } else {
                 bindAttributes(entry.node, entry.ctx);
-                bindTexts(entry.node, entry.ctx, renderers);
+                bindTexts(entry.node, entry.ctx, renderers, renderPass);
               }
               if (entry.tmpl._prontoHasHatches) bindHatches(entry.node, entry.ctx);
               if (entry.tmpl._prontoHasNested || entry.nested.size > 0) toSync.push(entry);
@@ -4753,7 +4801,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           }
           // A gesture's rows play their exit, unless the region's rows leave
           // without motion.
-          const leaving = exits && departing.length <= GESTURE;
+          const leaving = motion && exits && departing.length <= GESTURE;
           // Everything going and nothing mid-exit is the list emptied in one
           // call: taking ten thousand rows out one at a time costs twice what
           // taking them out together does.
@@ -4864,8 +4912,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
               if (stopped) return;
             }
           }
-          for (const entry of toSync) syncNested(entry, ready);
-          await Promise.all(ready);
+          await Promise.all(toSync.map(async (entry) => {
+            let pause;
+            while ((pause = breathe?.())) {
+              await pause;
+              if (stopped) return;
+            }
+            await syncNested(entry);
+          }));
           if (stopped) return;
           if (!progressive) {
             placeListNodes();
@@ -4953,7 +5007,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         finishActions();
         bindAttributes(region, slotCtx);
         wireKeysIn(region);
-        bindTexts(region, slotCtx, renderers);
+        bindTexts(region, slotCtx, renderers, renderPass);
         // The lists a slot holds — an editor's choices, its goals — are
         // hydrated from its row as an item's are from its own. Its own
         // hydrating mark comes off before its units mount, so a presenter
@@ -4961,7 +5015,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         // `display: none`.
         let slot = live.get(SLOT);
         if (slot === undefined) live.set(SLOT, slot = { node: region, ctx: slotCtx, nested: new Map() });
-        const ready = [];
         if (first && served === undefined && screenOpts.fixtures !== true) {
           markChildRegionsHydrating(region, region);
           finishOwn();
@@ -4975,8 +5028,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (stopped) return;
           }
         }
-        syncNested(slot, ready);
-        await Promise.all(ready);
+        await syncNested(slot);
         if (stopped) return;
         first = false;
         finishOwn();
@@ -5023,6 +5075,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           await refresh(changes);
           changes = queuedChanges;
           queuedChanges = undefined;
+          if (queued) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (stopped) break;
+          }
         } while (queued);
       } finally {
         running = false;
@@ -5061,6 +5117,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     };
     let restating = false;
     const guarded = (changes) => {
+      if (work.size === 0) breathe?.reset();
       const wasRunning = running;
       const pass = track((async () => {
         if (stopped || documentAway) return;
@@ -5120,8 +5177,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       readers.add(guarded);
       derived.set(dependency, readers);
     }
+    const onWake = (changes) => {
+      screenWakes++;
+      return guarded(changes);
+    };
     const subOpts = dependencies.size > 0 ? { ...opts, reads: [...dependencies] } : opts;
-    let unsub = store.subscribe(table, guarded, subOpts);
+    let unsub = store.subscribe(table, onWake, subOpts);
     const detach = () => {
       clearTimeout(retryTimer);
       // An armed machine timer dies with the subscriptions — a wait expiring
@@ -5243,7 +5304,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       resumeRouting,
       resume: () => {
         resumeRouting();
-        unsub ??= store.subscribe(table, guarded, subOpts);
+        unsub ??= store.subscribe(table, onWake, subOpts);
         eachNested((h) => h.resume());
         return guarded();
       },
@@ -5251,6 +5312,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     };
   }
 
+  opts.signal?.throwIfAborted();
   const regions = [];
   const pending = [];
   for (const region of screen.querySelectorAll("[data-live]")) {
@@ -5314,6 +5376,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // a screen it is holding for a back press is paused, not stopped. A morph
   // waiting on the newer template's modules meets either when it resumes.
   const stopScreen = () => {
+    if (held === "stopped") return;
     held = "stopped";
     mounts.delete(share);
     releaseNamedReads();
@@ -5323,6 +5386,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     }
     if (errors.length) throw new AggregateError(errors, "screen cleanup failed");
   };
+  const abortScreen = () => stopScreen();
+  opts.signal?.addEventListener("abort", abortScreen, { once: true });
+  cleanups.push(() => opts.signal?.removeEventListener("abort", abortScreen));
   const mountHostDom = () => {
     try { hostDom.start(screen, { messages: opts.messages, params, store }); }
     catch (error) {
@@ -5352,11 +5418,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     globalThis.removeEventListener("pageshow", returnDocument);
   });
 
-  try { await Promise.all(pending); }
+  try { await withSignal(Promise.all(pending), opts.signal); opts.signal?.throwIfAborted(); }
   catch (error) {
     try { stopScreen(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], "screen mount failed"); }
     throw error;
   }
+  settling = undefined;
   hydrated = true;
   if (regions.length === 0) {
     screen.dataset.state = route.states?.[0] ?? "populated";
@@ -5431,7 +5498,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     settle,
     present: mountHostDom,
     updateStyle: async (css) => {
-      await installStyle(styleId, css, isMountVisible);
+      await installStyle(document, styleId, css, isMountVisible);
     },
     // A release's handlers, by pathname. A chain already running ends on the one it began on.
     updateHandlers: async (paths) => {
@@ -5439,7 +5506,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         const file = route.files.handlers?.find((p) => p.split("/").pop() === `${name}.js`);
         return file !== undefined && paths.includes(new URL(file, appBase).pathname) ? [[name, file]] : [];
       });
-      const taken = await Promise.all(moved.map(async ([name, file]) => [name, await loadModule(appBase, file, "handler", endowmentsMap)]));
+      const taken = await Promise.all(moved.map(async ([name, file]) => [name, await loadModule(appBase, file, "handler", endowmentsMap, document)]));
       for (const [name, module] of taken) {
         actorOf.set(module, name);
         handlers.set(name, module);

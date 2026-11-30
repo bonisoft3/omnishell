@@ -124,3 +124,58 @@ describe("declared host-DOM execution", () => {
     } finally { await server.close(); }
   });
 });
+
+describe("modal candidates during incremental hydration", () => {
+  it("tracks insertion, role changes and removal without rescanning the body", async () => {
+    const server = serve();
+    try {
+      await withPage(async (page) => {
+        await page.goto(`${server.base}/header`);
+        const result = await page.evaluate(async () => {
+          const { installModalInert } = await import("/interpreter/shell.js");
+          const outside = document.createElement("main");
+          document.body.append(outside);
+          let scans = 0;
+          const query = document.querySelectorAll.bind(document);
+          document.querySelectorAll = (...args) => { scans++; return query(...args); };
+          installModalInert(document);
+          const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+          for (let i=0;i<10;i++) { outside.append(document.createElement("span")); await tick(); }
+          const hydrationScans = scans;
+          const modal = document.createElement("section");
+          modal.setAttribute("aria-modal", "true");
+          modal.textContent = "Dialog";
+          document.body.append(modal);
+          await tick();
+          const ordinary = outside.inert;
+          modal.setAttribute("role", "dialog");
+          await tick();
+          const opened = outside.inert;
+          modal.hidden = true;
+          await tick();
+          const closed = outside.inert;
+          modal.hidden = false;
+          await tick();
+          const reopened = outside.inert;
+          modal.remove();
+          await tick();
+          const removed = outside.inert;
+          const wrapper = document.createElement("div");
+          wrapper.append(modal);
+          document.body.append(wrapper);
+          await tick();
+          const nested = outside.inert;
+          const earlier = modal.cloneNode(true);
+          document.body.prepend(earlier);
+          await tick();
+          const ordered = wrapper.inert && !earlier.inert;
+          earlier.remove();
+          modal.setAttribute("aria-modal", "false");
+          await tick();
+          return {hydrationScans,ordinary,opened,closed,reopened,removed,nested,ordered,demoted:outside.inert};
+        });
+        expect(result).toEqual({hydrationScans:1,ordinary:false,opened:true,closed:false,reopened:true,removed:false,nested:true,ordered:true,demoted:false});
+      });
+    } finally { await server.close(); }
+  });
+});

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "@test/harness"
-import { ftsWords, type Reader, renderedRouteParams, resolveRenderedFixture, resolveParams, resolveReadyParams, tiersFrom } from "../check-visual.ts"
+import { ftsWords, type Reader, renderedRouteParams, resolveRenderedFixture, resolveParams, resolveReadyParams, tiersFrom, visualLanes } from "../check-visual.ts"
 import { paramPlans, type ParamPlan } from "../interpreter/lint.ts"
+
+it("visual scheduling permits a serial sweep without allowing an empty or unbounded worker pool", () => {
+  expect(visualLanes(undefined)).toBe(4)
+  expect(visualLanes("1")).toBe(1)
+  for (const value of ["", "0", "-1", "1.5", "NaN", "Infinity"]) {
+    expect(() => visualLanes(value)).toThrow("VISUAL_LANES must be a positive integer")
+  }
+})
 
 // The battery fills a `:param` with a row the route's read can match, and the
 // row lives where the app's program put the entity: shell.yaml `local:` names

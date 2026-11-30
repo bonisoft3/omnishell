@@ -222,7 +222,7 @@ class SnapcardsNativeHostTest {
 
                 const stale = await caches.open('workbox-old');
                 await stale.put('$origin/stale', new Response('old'));
-                const entries = await caches.open('pronto-entries-v1');
+                const entries = await caches.open('pronto-entries-v2');
                 await entries.put('$origin/', new Response('<head><meta name="pronto-kept"></head><body>v1</body>'));
 
                 handlers.activate({ waitUntil: p => bg.push(p) });

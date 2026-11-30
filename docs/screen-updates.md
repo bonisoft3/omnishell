@@ -33,12 +33,42 @@ that. Three mechanisms, each owning one kind of change:
   `insertBefore` for a node not yet connected or on an engine without
   `moveBefore`.
 - **Bodies** — a renderer's output — reconcile by `render.js`'s memo on the
-  interpolated source string, compared before anything is parsed and rebuilt
-  wholesale when it changed.
+  renderer identity and interpolated source string, compared before anything is
+  parsed. Changed descriptions rebuild the body. Within a region's refresh pass,
+  equal inputs to the same pure renderer share one description; each target
+  still gets its own DOM nodes and scoped SVG identities. The pass discards
+  these descriptions on completion, so no cache invalidation spans data updates.
+  First adoption keeps an identical served tree only after building the
+  renderer's sanitized nodes and comparing native node equality, including
+  attributes and sibling count. A sole identical text node uses a fast path.
+  Matching text inside different markup does not qualify; stale or unsafe
+  attributes force replacement. Scoped SVG gradient IDs can also differ and
+  force replacement. SVG tooltip behavior is attached once to the selected
+  tree, whether adopted or newly built.
 - **The static skeleton** has morphlex (`morphScreen`), which never enters a
   list or a hatch and keeps what the reader typed (`preserveChanges: true`);
   it brings a screen to a newer template, served or running, and its rows to
   the newer item ([a pre-rendered page](#a-pre-rendered-page)).
+
+Browser regions share a four-millisecond work budget, checked before binding
+and between list rows. An exhausted budget yields through the browser scheduler
+(a timer on browsers without that API). This is cooperative: an individual row
+can exceed the budget. A resumed pass checks region ownership before proceeding;
+new data queues behind the pass, and settlement includes the pending work.
+SSR and fixture rendering do not yield. This changes scheduling, not the rows
+queried or the conditions for admitting a coherent cached document.
+
+Browser startup uses the same budget around store creation. SES installation
+yields before atomic lockdown, and module evaluation yields after sealing,
+before opening its trusted evaluation window. Application code always awaits
+the shared sealed-realm promise; these task boundaries do not expose a partly
+locked-down realm to a Jessie module.
+
+Linked-screen prefetch insertion uses the shell's budget after presentation.
+Adding hints starts native browser acquisition, so insertion itself yields;
+the hint set and order remain unchanged. The shell awaits completion, and a
+resumed insertion checks its navigation still owns the work. Critical preloads
+remain synchronous.
 
 ## When a deployment lands
 
@@ -190,7 +220,9 @@ it is handed. The head also names the template the screen was rendered from:
 shell recomputes from the template it fetches. A document asks for the
 terminal's modules after its first contentful paint, observed with a
 `PerformanceObserver`, so the page's own bytes have the link until it has
-painted. No unit is mounted and no screen script is kept: both are the shell's
+painted. The async loader is in the head, after the release import map, so
+acquisition can overlap a still-open HTML stream. Shell activation waits for
+both first paint and document parsing to finish. No unit is mounted and no screen script is kept: both are the shell's
 to start, on the screen it takes over.
 
 The selected route's existing `files` declarations also supply hydration
@@ -201,18 +233,13 @@ URLs removed. A SPA starts the selected route's source and shared-style hints
 as soon as its initial route is resolved, beside its existing template fetch.
 Neither path speculates about other routes, data, or images.
 
-On-request rendering waits for the screen's current reads, derived writes and
-resulting region refreshes before closing `</body>`. When a caller supplies
-`onChunk` (`document.js`), the `<head>` and regions on screens without a fold
-(`data-on-mutation`) stream in document order as each region's own read
-settles, while screens with a fold hold the stream until their derivations
-settle. Browser mounting hides children inside an unsettled region
+[[renderer-lifecycle]] specifies finite render settlement, streaming boundaries
+and cache admission. Browser mounting hides children inside an unsettled region
 (`[data-hydrating] > *`) so progressive hydration paints without placeholder
-flicker. A derived region's declared auxiliary reads are revisited
-when another initial derivation writes their tables. Long-poll streams and
-future machine timers do not belong to that finite work. A failed read or
-derivation, or a derivation that does not converge, fails the render rather than
-caching an incomplete document.
+flicker. Early streamed paint does not independently hydrate that region: the
+shell activation still waits for document parsing. The streaming browser check
+holds the response tail open and verifies acquisition without activation
+(`streaming-boot.pw.ts`).
 
 Two callers render one:
 
@@ -337,6 +364,8 @@ animation that never settles cannot strand it. Where none run — a
 reduced-motion reader, an engine without the Animations API — release is
 immediate. Past 32 rows arriving or leaving in one pass, the pass is a load and
 plays no motion: each animated node costs a frame and a style resolution.
+Preparatory updates while the mount is inert, hidden or detached also skip
+arrival and exit motion; gestures resume when the mount becomes active.
 
 **A reduce may wake on motion.** An `animationend`, `animationiteration` or
 `transitionend` is a DOM event like any other, so `data-on-<type>` names a

@@ -135,7 +135,7 @@ refused when the program is compiled.
 
 | Attribute | `event` | Notes |
 |---|---|---|
-| `data-on-mutation="ref"` | `{type: "mutation", visit: boolean}` | every refresh of the region — `visit` is true on the first ready fold after mount or resume; a table named only in `data-reads` is read, not heard, so mount the fold on a region per table |
+| `data-on-mutation="ref"` | `{type: "mutation", visit: boolean}` | every refresh of the region — `visit` is true on the first ready fold after mount or resume; declared auxiliary reads also wake the region under their durability contract ([[docs/data#The fold seat]]) |
 | `data-on-click="ref"` | `{type: "click", id, from}` | `id` is the **row's** id; `from` is the element's DOM `id` |
 | a returned `then` | `{type: <yours>}` | your own scheduled beat |
 | a refused write | `{type: "refused", entity, kind, id, validation}` | `kind` is `"refused"` (validation) or `"failed"`; `validation` names the validation that said no, when one did |

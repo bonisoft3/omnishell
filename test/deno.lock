@@ -21,6 +21,7 @@
     "jsr:@std/testing@1": "1.0.20",
     "jsr:@std/yaml@1": "1.0.5",
     "jsr:@std/yaml@1.0.5": "1.0.5",
+    "jsr:@std/yaml@1.0.9": "1.0.9",
     "npm:@bufbuild/cel@0.5.0": "0.5.0_@bufbuild+protobuf@2.16.0",
     "npm:@formatjs/icu-messageformat-parser@*": "3.5.20",
     "npm:@formatjs/icu-messageformat-parser@3.5.20": "3.5.20",
@@ -109,6 +110,9 @@
     },
     "@std/yaml@1.0.5": {
       "integrity": "71ba3d334305ee2149391931508b2c293a8490f94a337eef3a09cade1a2a2742"
+    },
+    "@std/yaml@1.0.9": {
+      "integrity": "6bad3dc766dd85b4b37eabcba81b6aa4eac7a392792ae29abcfb0f90602d55bb"
     }
   },
   "npm": {
@@ -1773,6 +1777,7 @@
   },
   "workspace": {
     "dependencies": [
+      "jsr:@std/yaml@1.0.9",
       "npm:@playwright/test@1.61.1",
       "npm:@simplewebauthn/server@13.1.1",
       "npm:@tanstack/react-router@1.121.0",

@@ -9,12 +9,14 @@
     "jsr:@std/testing@1": "1.0.20",
     "jsr:@std/yaml@1.0.5": "1.0.5",
     "npm:@anthropic-ai/sdk@0.89.0": "0.89.0",
+    "npm:@playwright/test@1.61.1": "1.61.1",
     "npm:acorn-walk@8.3.4": "8.3.4",
     "npm:acorn@8.14.0": "8.14.0",
     "npm:css-tree@3.1.0": "3.1.0",
     "npm:linkedom@0.18.4": "0.18.4",
     "npm:playwright@1.49.0": "1.49.0",
-    "npm:playwright@1.61.1": "1.61.1"
+    "npm:playwright@1.61.1": "1.61.1",
+    "npm:postgres@3.4.9": "3.4.9"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -61,6 +63,13 @@
     },
     "@babel/runtime@7.29.7": {
       "integrity": "sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw=="
+    },
+    "@playwright/test@1.61.1": {
+      "integrity": "sha512-8nKv6+0RJSL9FE4jYOEGXnPeM/Hg12qZpmqzZjRh3qM0Y7c3z1mrOTfFLids72RDQYVh9WpLEfR5WdpNX4fkig==",
+      "dependencies": [
+        "playwright@1.61.1"
+      ],
+      "bin": true
     },
     "acorn-walk@8.3.4": {
       "integrity": "sha512-ueEepnujpqee2o5aIYnvHU6C0A42MNdsIDeqy5BydrkuC5R1ZuUFnm27EeFJGoEHJQgn3uleRvmTXaJgfXbt4g==",
@@ -128,7 +137,8 @@
     },
     "fsevents@2.3.2": {
       "integrity": "sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==",
-      "os": ["darwin"]
+      "os": ["darwin"],
+      "scripts": true
     },
     "html-escaper@3.0.3": {
       "integrity": "sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ=="
@@ -196,6 +206,9 @@
       ],
       "bin": true
     },
+    "postgres@3.4.9": {
+      "integrity": "sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw=="
+    },
     "source-map-js@1.2.2": {
       "integrity": "sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw=="
     },
@@ -209,6 +222,7 @@
   "workspace": {
     "dependencies": [
       "npm:@anthropic-ai/sdk@0.89.0",
+      "npm:linkedom@0.18.4",
       "npm:playwright@1.61.1"
     ]
   }

@@ -13,12 +13,9 @@ export function renderTask(render: Render, request: Request, revision: string, r
   const queue = serially
   const draw = <T>(run: () => Promise<T>) => queue(async () => {
     if (!watchdog) return await run()
-    const ambient = Object.getOwnPropertyDescriptor(globalThis, 'document')
     const timer = setTimeout(() => {
       try {
         queue.close()
-        if (ambient) Object.defineProperty(globalThis, 'document', ambient)
-        else if (!Reflect.deleteProperty(globalThis, 'document')) throw new Error('cannot restore renderer document')
         serially = renderQueue(16)
       } finally { watchdog() }
     }, deadlineMs)

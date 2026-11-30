@@ -77,7 +77,7 @@ Deno.test({
     // throw here takes the whole wall down with it.
     const rows = [
       { id: "s1", title: "synced", body: "prose", color: "sun", done: true, pinned: false },
-      { id: "o1", title: "on its way", $synced: false },
+      { id: "o1", title: "on its way", $hasPendingWrites: true },
     ];
     const { document, store } = boot(rows);
     const { interpretScreen } = await import("./screen.js");

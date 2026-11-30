@@ -68,10 +68,11 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 	// it: the door answers the entry's own address with a redirect, so it is
 	// the one file not read through it.
 	entry:   {source: "shell/index.html", target: "/render/entry.html"}
-	port:    8090
-	cache:   "deno cache --frozen --config plugins/omnishell/server/deno.json plugins/omnishell/server/render.ts"
-	command: ["deno", "run", "--frozen", "--cached-only", "--config", "plugins/omnishell/server/deno.json", "--allow-net", "--allow-env", "--allow-read=/render", "plugins/omnishell/server/render.ts"]
-	health:  "http://127.0.0.1:8090/health"
+	port:      8090
+	cache:     "deno cache --frozen --config plugins/omnishell/server/deno.json plugins/omnishell/server/parallel.ts"
+	serveArgs: "serve --parallel --port=\"${PORT:-8090}\" --host=0.0.0.0 --frozen --cached-only --config plugins/omnishell/server/deno.json --allow-net --allow-env --allow-read=/render plugins/omnishell/server/parallel.ts"
+	command:   ["sh", "-c", "exec deno \(serveArgs)"]
+	health:    "http://127.0.0.1:8090/health"
 }
 
 // The raster terminal (server/raster.ts): one seat's projection drawn in
@@ -87,18 +88,33 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 	health:     "http://127.0.0.1:8091/health"
 }
 
-// The stage that writes a door's served tree as a release
-// (server/release-addresses.ts): omnishell's tree sits at `home`, every
-// static at its URL's path under `tree`; addressing rewrites `tree` in place
-// and writes the inline scripts its documents run to `scripts`, which the
-// door's policy names.
+// A consumer copies the unbound tree before preparing its target's release.
 #Address: {
 	image:   #Render.image
 	home:    "/omnishell"
 	tree:    "/served"
 	scripts: "/served.scripts"
-	cache:   "deno cache --frozen --config \(home)/server/deno.json \(home)/server/address.ts"
-	run:     "deno run --frozen --cached-only --config \(home)/server/deno.json --allow-read=\(tree) --allow-write=\(tree),\(scripts) \(home)/server/address.ts \(tree) \(scripts)"
+	request: "/prepare-request.json"
+	result:  "/prepare-result.json"
+	cache:   "deno cache --frozen --lock \(home)/server/deno.lock --config \(home)/server/deno.json \(home)/server/prepare.ts"
+	run:     "deno run --frozen --cached-only --lock \(home)/server/deno.lock --config \(home)/server/deno.json --allow-read --allow-write=\(tree),\(scripts),\(result) \(home)/server/prepare.ts --request \(request) --result \(result)"
+}
+
+#PreparationRequest: {
+	version: 1
+	operation: "check" | "finalize"
+	tree: string
+	scripts?: string
+	previous?: string
+	binding: {
+		htmlSuffix?: "" | ".txt"
+		iceServers?: [...{
+			urls: string | [string, ...string]
+			username?: string
+			credential?: string
+		}]
+		frames?: [...string]
+	}
 }
 
 // cluster.#Static-shaped, not imported: terminal.cue and cluster.cue each
@@ -487,8 +503,8 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 
 		modules: [...#Path]
 		modules: [
-			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "fragment.js", "data-sync.js", "validate.js", "render.js",
-			"release-plan.js", "early-gestures.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js",
+			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "fragment.js", "data-sync.js", "abort.js", "validate.js", "render.js",
+			"release-plan.js", "read-contract.js", "early-gestures.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js", "revalidation.js",
 			"host-dom.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
 			"storybook.js", "jessie.js", "statechart.js", "kinetic.js", "kinetic-milestones.js", "kinetic-session.js", "kinetic-sound.js", "kinetic-mount.js", "rtc-channel.js", "prng.js",
 			"vendor/mecha-client.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",

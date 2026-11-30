@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { parseHTML } from 'npm:linkedom@0.18.4'
 import { addressRelease, parseIceServers } from './release-addresses.ts'
+import { compileCatalog } from '../interpreter/vendor/messages.js'
 
 const cfg = { routes: [{ path: '/regras', nav: { label: 'Regras' }, files: { html: 'shell/screens/regras.html', css: 'shell/screens/regras.css' } }] }
 const files: Record<string, string> = {
@@ -30,6 +31,28 @@ async function tree() {
   }
   return out
 }
+
+Deno.test('release catalogues preserve ICU literals and arguments without runtime parsing', async () => {
+  const out = await tree()
+  try {
+    await Deno.writeTextFile(path.join(out, 'shell/shell.json'), JSON.stringify({ ...cfg, i18n: { locales: { en: {} } } }))
+    await Deno.mkdir(path.join(out, 'messages'))
+    await Deno.writeTextFile(path.join(out, 'messages/en.json'), JSON.stringify({
+      quote: "Don''''t", binding: 'Hello {name}', plural: '{n, plural, one {# item} other {# items}}',
+      literal: 'a<b',
+    }))
+    const release = await addressRelease(out)
+    const prepared = JSON.parse(await Deno.readTextFile(path.join(out, 'messages/en.json')))
+    assert.deepEqual(prepared.quote, [{ type: 0, value: "Don''t" }])
+    assert.deepEqual(prepared.literal, [{ type: 0, value: 'a<b' }])
+    assert.equal(prepared.binding[1].type, 1)
+    assert.equal(prepared.plural[0].type, 6)
+    assert.deepEqual(compileCatalog(prepared), { ...prepared, quote: "Don''t", literal: 'a<b' })
+    assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(out, release.imports['/messages/en.json']))), prepared)
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+})
 
 Deno.test('every document that boots the runtime carries the release, a deferred boot included', async () => {
   const out = await tree()

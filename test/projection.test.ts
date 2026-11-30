@@ -198,7 +198,7 @@ describe("the clause set is closed", () => {
       files: FILES,
       tables: {
         choice: [{ id: "the", value: "b" }],
-        option: [...options(), { id: "d", label: "Pending", pos: 4, $synced: false }],
+        option: [...options(), { id: "d", label: "Pending", pos: 4, $hasPendingWrites: true }],
       },
       seed: 1,
     })

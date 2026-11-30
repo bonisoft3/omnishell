@@ -48,6 +48,14 @@ describe("seed queries use declared relationships", () => {
     })).toEqual([{ id: "match", game: { stage: { championship: { slug: "chosen-season" } } } }]);
   });
 
+  it("accepts membership filters for both empty and populated seeds", async () => {
+    const empty = fakeDataSync(Object.fromEntries(Object.keys(tables).map((t) => [t, []])), { schema });
+    expect(await empty.query("game_card", null, { filter: "state=in.(off,on)" })).toEqual([]);
+    const store = fakeDataSync(tables, { schema });
+    expect((await store.query("game_card", null, { filter: "state=in.(off,on)" })).length).toBe(3);
+    expect(await store.query("game_card", null, { filter: "state=in.(on)" })).toEqual([]);
+  });
+
   it("refuses invalid queries before inspecting an empty seed", async () => {
     const store = fakeDataSync(Object.fromEntries(Object.keys(tables).map((t) => [t, []])), { schema });
     const cases = [
@@ -56,7 +64,7 @@ describe("seed queries use declared relationships", () => {
       [{ select: "*,game:id!inner(misspelled)" }, /unknown column game.misspelled/],
       [{ select: "*,game:id!inner(slug)", filter: "wrong.slug=eq.x" }, /not selected/],
       [{ filter: "misspelled=eq.x" }, /unknown column game_card.misspelled/],
-      [{ filter: "state=in.(off,on)" }, /outside the grammar/],
+      [{ filter: "state=in.off,on" }, /outside the grammar/],
       [{ filter: "or=(state.eq.off,state.eq.on)" }, /outside the grammar/],
       [{ filter: "state=eq.off&" }, /outside the grammar/],
       [{ select: "*,game:id!unsupported(slug)" }, /outside the grammar/],

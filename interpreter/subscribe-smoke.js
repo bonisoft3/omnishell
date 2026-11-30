@@ -25,6 +25,53 @@ import { FIXTURE_CARRIERS } from "./fixture-types.js";
 
 const { parseReadSpec } = fragment;
 
+// App declaration snapshots keep the plugin's tests independent of app trees.
+for (const [app, table, filter, order, bindings, row] of [
+  ["Golaberto", "goal", "player_id=eq.{player_id}&game_id=eq.{game_id}&limit=40", "minute.asc,id.asc", { player_id: "p", game_id: "g" }, { id: "g1", player_id: "p", game_id: "g", minute: 10 }],
+  ["Snapcards", "generation_draft", "id=eq.{device.key}:draft-cheap&status=eq.done", undefined, { "device.key": "0123456789abcdef" }, { id: "0123456789abcdef:draft-cheap", status: "done" }],
+  ["Truco", "round", "current=eq.yes", "created_at.desc", {}, { id: "r1", current: "yes", created_at: 1 }],
+]) {
+  Deno.test({
+    name: `${app}'s declared read follows engine ownership through shared use and retirement`,
+    sanitizeOps: false,
+    sanitizeResources: false,
+    async fn() {
+      const opts = { filter: fragment.fillFilter(filter, name => {
+        assert(Object.hasOwn(bindings, name), `undeclared fixture binding ${name}`);
+        return bindings[name];
+      }), ...(order ? { order } : {}) };
+      const store = createStore("", { carriers: FIXTURE_CARRIERS, local: { [table]: "tab" } });
+      const stops = [];
+      try {
+        await store.write(table, [{ key: row.id, row }]);
+        const first = store.subscribe(table, () => {}, opts);
+        const second = store.subscribe(table, () => {}, opts);
+        stops.push(first, second);
+        assert((await store.query(table, opts.order, opts)).length === 1, "declared query finds its row");
+        const entry = [...globalThis.__prontoViews.values()][0];
+        let deltas = 0;
+        const external = entry.view.subscribeChanges(() => deltas++, { includeInitialState: false });
+        stops.push(() => external.unsubscribe());
+        first(); second();
+        assert(globalThis.__prontoViews.size === 1, "an engine-owned reader keeps the shared view alive");
+        await store.drop(table, [row.id]);
+        assert((await store.query(table, opts.order, opts)).length === 0, "the remaining reader sees deletion");
+        assert(deltas > 0, "the engine reader receives the delta");
+        external.unsubscribe();
+        assert(globalThis.__prontoViews.size === 0, "the last engine owner retires the view");
+        const third = store.subscribe(table, () => {}, opts);
+        stops.push(third);
+        const replacement = [...globalThis.__prontoViews.values()][0];
+        first();
+        assert([...globalThis.__prontoViews.values()][0] === replacement, "a stale stop cannot retire a replacement");
+      } finally {
+        for (const stop of stops) stop();
+        await store.close();
+      }
+    },
+  });
+}
+
 const assert = (cond, msg) => {
   if (!cond) throw new Error(`smoke failed: ${msg}`);
 };
@@ -166,14 +213,14 @@ Deno.test("reads the query cannot state stay on the snapshot path", () => {
   assert(!can("pinned=is.true", undefined, undefined), "is.true");
 });
 
-// Only a table everyone may read. `private` looks like one more eq on the owner
+// A display view must restate visibility. `private` looks like one more eq on the owner
 // column, and measured against the running cluster it excluded exactly the row
 // it must not: an optimistic insert carries no owner column — auth_uid() fills
 // it server-side — and isNull matches a null, not a missing, property. So a
 // favourite did not appear until its round trip landed. visible() admits that
-// row through `$synced === false`, which is a fact about the client's own
+// row through `$hasPendingWrites === true`, which is a fact about the client's own
 // pending write rather than anything a query over the data can state.
-Deno.test("only visibility the query can restate is maintainable", () => {
+Deno.test("only visibility the query can restate is display-maintainable", () => {
   assert(can("id=eq.x", undefined, { scope: "public" }), "public adds no clause");
   assert(can("id=eq.x", undefined, undefined), "no policy at all");
   assert(!can("id=eq.x", undefined, { scope: "private", owner: "user_id" }), "private cannot admit an unconfirmed row");
@@ -353,7 +400,7 @@ Deno.test({
       `filtered and ordered by the engine, got ${JSON.stringify(rows.map((r) => r.id))}`,
     );
     assert(globalThis.__prontoViews.size === 1, "the read joined the view rather than opening one");
-    assert(entry.refs === 1, "and holds no reference of its own");
+    assert(entry.view.subscriberCount === 1, "the temporary read leaves only the standing subscriber");
 
     stop();
     assert(globalThis.__prontoViews.size === 0, "the subscription's release closed the view");

@@ -87,6 +87,11 @@ the page boots.
 
 ## Data
 
+**Removing the joined-demand engine patch** requires an unpatched pinned
+release to pass the joined-demand loading probe
+and the real-store recovery tests. [[docs/data#Query recovery]] owns the current
+compatibility boundary.
+
 **A `SchemaSkewError` that is a `ProgramError`**, and the two versions the
 cluster would expose to decide it ([data](docs/data.md#skew)).
 

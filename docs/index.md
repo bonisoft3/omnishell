@@ -10,6 +10,12 @@
 
 # Subsystems
 
+* [[release-preparation-cli|Release preparation file protocol]] - reference: Versioned requests/results and the installed Omnishell CLI used by Cloudflare.
+* [[dev-release-preparation|Development and release preparation]] - proposal: Traced serving paths, tested boundaries, and a staged plan reusing direct synchronization.
+* [[acquisition-release|Acquisition planning at release]] - reference: Wave batching guarantees and the remaining build/release boundary.
+* [[renderer-lifecycle|Renderer lifecycle and cache admission]] - reference: Container streaming, buffered SWR, coherence admission, cache/render ownership and target boundaries.
+* [[ssr-acquisition|SSR and browser acquisition planning]] - proposal: Dependency and presentation boundaries, future placement constraints and measurable costs.
+
 * [The terminal and its units](terminal.md) - concept: What the terminal owns and what a unit may do — the surfaces it hands in, the unit ladder, the compartment, realm and agent seats with the agent's question and presenter roles, and the server terminal that renders documents on request.
 * [Rows, reduces and writes](data.md) - concept: How a region's rows reach a reduce, what it writes back, why a refusal returns as an event, and how stored rows meet a newer program.
 * [Machines](machines.md) - concept: A chart over one browser-owned row whose transitions assign columns and emit typed effects the terminal performs, times and answers.
@@ -23,6 +29,9 @@
 
 # Harnesses and fixtures
 
+* [[renderer-handover|Renderer handover]] - current branch, merge resolutions, validation commands and qualification limits.
+
+* [[../test/engine-confidence/README|Cross-app engine confidence]] - harness: Browser-package A/B journeys, logical request instrumentation and measurement limits.
 * [[native-worker-ssr|Native Worker SSR]] - reference: Fresh public database snapshots and the opt-in Cloudflare release renderer.
 * [[archive/2026-10-13-native-worker-ssr-experiments|Native Worker SSR experiments]] - record: The deployment, Lighthouse, freshness-protocol, live-database and archive-storage measurements behind the renderer.
 * [Visibility fixtures](../test/fixtures/visibility/README.md) - reference: Frozen copies of app stylesheets and markup that visibility.test.ts reads, each mirroring its source under apps/.

@@ -821,7 +821,7 @@ describe("Snapcards 6 core screens -> DivKit compilation & headless reconciliati
         },
       });
 
-      // 1. Cold navigation to `/` hits `pronto-entries-v1` (stamped `<meta name="pronto-kept">`) in airplane mode.
+      // 1. Cold navigation to `/` hits `pronto-entries-v2` (stamped `<meta name="pronto-kept">`) in airplane mode.
       const entryRes = await sw.fetch(`${origin}/`, { mode: "navigate" });
       expect(entryRes.status).toBe(200);
       const entryHtml = await entryRes.text();

@@ -146,10 +146,35 @@ const NOTES = [
 const PIN = [{ id: "top", body: "stored" }]
 
 describe("a served screen taken over by the shell", () => {
+  it("localization leaves a renderer's literal placeholder attributes alone", async () => {
+    const template = TEMPLATE.replace("<h1>Wall</h1>", '<h1>Wall</h1><div class="rendered" data-text-format="plain"></div>')
+    const html = await served(template, { note: NOTES, pin: PIN })
+    const { screen, handle } = await adopt(html, template, store({ note: NOTES, pin: PIN }))
+    const literal = screen.ownerDocument.createElement("span")
+    literal.setAttribute("title", "{param.literal}")
+    screen.querySelector(".rendered")!.append(literal)
+    handle.localize()
+    expect(literal.getAttribute("title")).toBe("{param.literal}")
+    handle.stop()
+  })
+
   it("is served beside the strip, marking its own page", async () => {
     const strip = parseHTML(await served(TEMPLATE, { note: NOTES, pin: PIN })).document.querySelectorAll("body > nav")
     expect(strip.length).toBe(1)
     expect(strip[0].querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/")
+  })
+
+  it("binds an adopted row past a nested list whose rendered children differ from its template", async () => {
+    const template = TEMPLATE.replace('</a></li></template>', '</a><ul data-live="pin"><template data-item><li data-text="{body}"></li></template></ul><span class="after" title="{kind}" data-text="{title}"></span></li></template>')
+    const rows = { note: NOTES, pin: [{ id: "top", body: "first" }, { id: "other", body: "second" }] }
+    const html = await served(template, rows)
+    const live = store({ ...rows, note: NOTES.map(row => ({ ...row, title: row.title + " updated" })) })
+    const { screen, handle } = await adopt(html, template, live)
+    try {
+      expect([...screen.querySelectorAll('.after')].map(el => el.textContent)).toEqual(["One updated", "Two updated"])
+      expect([...screen.querySelectorAll('.after')].map(el => el.getAttribute("title"))).toEqual(["a", "a"])
+      expect([...screen.querySelectorAll('.card ul li')].map(el => el.textContent)).toEqual(["first", "second", "first", "second"])
+    } finally { handle.stop() }
   })
 
   it("keeps every node when its template is the one it was rendered from", async () => {

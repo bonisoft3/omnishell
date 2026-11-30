@@ -27,7 +27,12 @@ The base table, schema-resolved embeds, access dependencies and fold sources
 supply its dependency set. A change to the base table refreshes the result only
 when a row it names could pass the query's filter, the test a query decided
 locally applies; any other dependency's change, and one whose rows are unknown,
-refreshes it whole. Refreshes are coalesced; there is no polling. Initial stream catch-up
+refreshes it whole. For a parsed conjunction, exact typed predicates remain
+necessary conditions even when Postgres must decide a pattern, range or cast:
+`team_id=eq.X&search_key=like.*name*` can ignore another team's changes. Missing
+columns and unparsed expressions remain conservative. Both old and new row
+values participate, so leaving the scope still refreshes the result.
+Refreshes are coalesced; there is no polling. Initial stream catch-up
 and a reset request another read, closing the gap before observation began.
 Grant families retain their authorized collection union, since their visibility
 already requires that state. Each wake re-reads and [[screen-updates#When data changes|patches by key]].
@@ -42,6 +47,61 @@ so no writer knows a region changed; the renderer does, having just applied the
 rows. Elm's one funnel knows what it changed and needs no hook; here the
 transition has to be published and its cycles bounded.
 
+SSR carries completed remote query answers under the same query addresses the
+browser reads, including answers computed by maintained views without a REST
+request. Capture belongs to the render that started the query; late query or HTTP
+completion cannot seed a later render. Capture precedes the reader-specific fold
+projection; the adopting browser applies that projection for its own session. Collection metadata and
+browser-local rows are not carried. The render's existing dependency-settlement
+and cache-admission rules still decide whether its document may be retained.
+
+Changes to a query whose base, embeds, declared reads and fold sources are all
+browser-local do not invalidate remote SSR answers. Changing a local pager can
+select a different query address, but does not change a server answer at the
+original address. Any remote dependency preserves the existing conservative
+invalidation behavior.
+
+Pending document and prefetch seeds belong to the adopting guest's token. The
+first transition from no token to a freshly minted guest preserves them; a later
+token change retires them and disables further seed adoption for that store.
+This includes seeds not yet read into the reader-keyed answer cache. A new
+document/store establishes its own adoption boundary.
+
+Seed maps, pending-session callbacks and requests waiting for reload belong to
+each store. One nullable adoption record holds its guest token and initial
+document/page; there is no module-wide "current store" or separate initial-token
+tracker. Navigation cannot relabel an unread initial packet. Remote invalidation
+also discards that packet before its first read. Seed-consumption cleanup retains
+the page it read, even when navigation occurs before its microtask runs.
+
+`store.http` applies that store's seeds and session preparation before its
+transport. The exported `http` helper is network-only and inherits no store's
+session callback or seed cache. Closing a store retires its seed ownership and
+releases only its requests waiting for reload. Later transport responses cannot
+clear the shared session or reload the page on behalf of the closed store.
+The injected `request` adapter supplies transport, not seed ownership.
+
+Stores in one realm still share the host's current location and session; this is
+not isolation between different users or browser contexts. An HTML seed packet
+is consumed once from its document. Independent stores needing the same answers
+can each receive them explicitly through `seedReads`.
+
+A retained answer carries a serving-page marker until handoff or invalidation
+retires it; there is no independent served flag. The unconsumed document/prefetch
+map and the retained answer cache remain separate: one offers page-scoped input,
+the other supports stale-while-revalidate after that input has been consumed.
+
+The standard `served-reads.test.ts` suite connects maintained-query capture,
+HTML serialization, browser adoption, local controls and remote updates through
+the real store. It also checks late completion isolation, navigation, guest
+identity changes and prefetch. The store's on-demand suite separately exercises
+Electric subset settlement and remote dependency invalidation.
+Generated handoff histories
+exercise event orderings against the real store and recorder in the ordinary
+test battery. The same browser histories also run with a second store interleaved.
+`store-ownership.test.ts` covers construction, documents, writes, independent
+session preparation, disposal, late responses and the explicit HTTP boundary.
+
 ## A table read lazily
 
 `shell.yaml`'s `read` names the tables pronto derived as lazy
@@ -51,15 +111,65 @@ loads each maintained view's rows, and its embeds' by key, as subset
 snapshots. These rules follow from a collection that holds only what its views
 asked for:
 
-- **A view is read only once it is settled**: ready, and loading no subset.
-  `toArrayWhenReady` answers on the first row, which renders half a list as the
-  list. A read holds the view while it waits, so a region released mid-load
+- **A current local answer waits for a settled view**: ready, loading no subset,
+  not reloading, and carrying no observed failure. `toArrayWhenReady` covers
+  initial readiness; it does not prove that later joined demand has settled. A read holds the view while it waits, so a region released mid-load
   (a Back press) still gets its answer and its refresh ends.
-- **Until then a read answers from elsewhere, whole.** A load is a chain of
-  trips, so a first read asks the server once, racing the view, and the view
-  takes over when it settles. Its last answer or a carried read serves the same
-  way. A table the tab has written waits for the view, whose rows include what
-  the server may not have yet.
+- **An uncached supported read waits for its subset.** It does not race the
+  same demand through REST. A retained or carried answer can remain on screen
+  while the view loads; a progressive child can show its placeholder. Current
+  reads wait for the view. Server-computed queries and explicitly confirmed
+  reads keep their server path.
+- **Live/offline read-ahead uses the same acquisition as an active read.**
+  It loads the maintained view (or its required snapshot dependencies), keeps
+  the resulting local answer, and never waits for its own navigation seed.
+  An adopted SSR answer remains available while sync catches up; subsequent
+  reads use the collection rather than refreshing that snapshot through REST.
+  Server-durability and untranslatable queries retain request-based read-ahead.
+- **Membership filters are maintained.** `column=in.(a,b)` and quoted members
+  compile through TanStack's membership operator. Each member uses the column's
+  carrier, just like equality; malformed lists remain untranslatable rather
+  than widening a query. Snapshot dependencies retain any supported membership
+  predicate when another part of the read needs local evaluation.
+- **Qualified inner joins can be maintained.** A flat `!inner` projection with
+  typed equality filters can start from an embedded table's declared unique key
+  and acquire base rows through the emitted foreign key. When several qualify,
+  the last equality in filter order supplies the anchor; this is not a cost-based
+  plan. Other embeds load by
+  key. Every participating table must have public read access; ordering, limits,
+  offsets, patterns, nested/reverse relationships and unsupported carriers stay
+  server-computed. Server-durability embeds can participate in a live parent's
+  scoped acquisition, as with ordinary maintained embeds; direct server reads
+  retain their own lifecycle. The unique anchor bounds the starting relation,
+  not the number of memberships: there is no implied row cap.
+  The query is expressed as left joins with joined-namespace presence tests,
+  retaining inner semantics while fixing acquisition direction. Native inner
+  joins choose an active side from collection sizes, which can otherwise make an
+  empty, unconstrained base collection the root. TanStack DB owns key demand,
+  differential results, shared subscriptions, reload and retirement. A partial
+  join cannot produce a current answer. This does not certify a transactionally
+  atomic snapshot across independent streams.
+- **Acquisition completeness does not certify visibility.** A filtered private
+  lazy read can use an IVM view solely to acquire its predicate's rows. This view
+  has a distinct identity from a displayed query and its rows are never returned
+  directly. Snapshot evaluation applies the existing visibility rules, including
+  session-owned optimistic writes whose owner defaults have not arrived. Owner
+  changes still wake the region. Public reads retain their shared display views.
+  No second visibility evaluator or acquisition scheduler is introduced.
+- **Generation remains more conservative than the runtime.** Pronto's CUE read
+  rules keep restricted tables eager in both normal and development plans.
+  An authored `read: "lazy"` conflicts at generation, including capped reads
+  and private embeds. The runtime's limited private-lazy support is therefore
+  a host capability, not an automatic change to generated apps. Widening that
+  compiler contract needs an explicit policy-aware plan; no second imperative
+  validator is needed.
+- **Private acquisition stays explicit.** It requires a translatable filter and
+  currently rejects a display limit: applying that limit before visibility can
+  underfill a page, while removing it can fetch an unbounded superset. It also
+  rejects whole-table demand, private embeds and Mecha's on-demand grant-family
+  unions. Supporting a capped private page requires a visibility-aware bounded
+  plan, not a silent uncapped read. The backend still authorizes every shape;
+  client-side visibility is not a replacement for RLS.
 - **A failed subset is charged to the views that were loading it, and only
   those.** mecha's client tells each failure as it happens and keeps none,
   since a failure kept on the collection would fail every later view of the
@@ -67,27 +177,34 @@ asked for:
   the parameter as Electric, the stack's gate and the page's cluster answer
   one, is a `ProgramError` naming the table, because no retry repairs a predicate that
   cannot be stated. Any other failure is said on the console and the view is
-  rebuilt after a pause that doubles from 100ms to 5s, while the reads waiting
+  reloaded through public `Collection.reload()` after a pause that doubles from 100ms to 5s, while the reads waiting
   on it go on waiting. Failing the read at once instead sends the screen to
   network-error and re-reads on the region's backoff, seconds per miss, and a
   screen loading forty subsets misses more than once. Electric's own fetch
   already waits out a 5xx and a dropped connection, so what reaches a view is
   a 4xx a retry answers: a token to re-mint, a token minted for a where the
   stream has moved off, a 409 loop the client gave up on. A failure still
-  there after six rebuilds, about six seconds, is not one of those: an auth
+  there after six retries, about six seconds, is not one of those: an auth
   service that mints nothing, a gate that refuses what it minted. It fails the
   reads waiting on the view, so the screen says network-error and the region's
-  backoff takes over, and the next read starts the rebuilds over.
-- **The subsets asked for together are one snapshot.** A region per row asks
-  the same shape for one subset per row, all at once, and each snapshot pauses
-  the shape's stream until its rows arrive: golaberto's chances page asked for
-  forty, and under load the last held the stream past 30 s. mecha's client
-  loads the subsets one turn of the event loop asks for, each without a limit,
-  as one snapshot of their union.
+  backoff takes over, and the next read starts the retry budget over.
+- **Compatible subset demands share a bounded acquisition wave.** Concurrent
+  predicates within one authorized collection instance can use one union
+  snapshot. Each local query retains its ordering and limit. A receipt below
+  the row budget proves exhaustion; a full or missing receipt requires the
+  original bounded acquisitions. This is not an uncapped query or a claim of
+  transactional consistency across shapes. [[../../../libraries/mecha/docs/proxy#Bounded acquisition waves]]
+  specifies the transport contract.
+- **Canonical dates and UUIDs use lexical ordering in both the query and its
+  B-tree index.** Carrier metadata, including aliases, selects these normalized
+  representations; natural text retains locale collation. Matching cursor and
+  index order lets limited live views acquire the boundary's ties and refill
+  after deletion instead of acquiring the entire filtered source. Null ordering
+  is unchanged; a null boundary does not establish a bounded cursor.
 - **A view holds its wakes while it loads a subset**, so no region binds a row
   whose embed has not arrived yet.
 - **Whole and snapshot queries demand completeness explicitly.** A snapshot
-  query acquires one view over the clauses a view can state (eq, neq, null
+  query acquires one view over the clauses a view can state (eq, neq, in, null
   tests) with its embeds joined, which loads every row its filter could admit
   and the rows they join; a whole query, or a snapshot query stating no such
   clause or a join no view keeps, acquires full-table subset views for its base
@@ -99,6 +216,11 @@ asked for:
   Subscriptions retain these demands while mounted; named reads use temporary
   leases with real listeners until settlement, surviving navigation and view
   garbage collection. Releasing a view need not evict cached source rows.
+  TanStack's subscriber count and `subscribers:change` event own the view's
+  lifetime: the last reader retires its adapter entry and retry timer. The
+  adapter keeps no parallel reference count; direct engine subscribers retain
+  the same view as region subscriptions and temporary read/write leases.
+  Store shutdown awaits view cleanup before cleaning up source collections.
 - **Incidental whole reads outside queries are refused.** A validation,
   visibility rule or fold's projection raises a `ProgramError` naming the
   site (`whole` in `data-sync.js`) when it meets a lazy table. Pronto's
@@ -107,7 +229,7 @@ asked for:
   put, natural-key upsert or filtered delete loads all visible rows before
   classifying inserts, resolving uniqueness or selecting deletion targets.
   That demand stays subscribed for the store's lifetime, including across
-  view rebuilds, so later operations include remote rows and optimistic
+  query reloads, so later operations include remote rows and optimistic
   changes. An initial mutation requires connectivity if those rows have not
   loaded; read-only visits pay only for their views.
 - **An update or a delete by key loads its row first.** A row the collection
@@ -122,7 +244,57 @@ A literal the column cannot hold equals no row. Only an untyped column, or one
 declared by a physical label such as `timestamptz`, whose rows keep the
 transport's spelling, hedges between the text and the number a value could be.
 
+### Query recovery
+
+The store's `query(table, order, opts, signal)` accepts an optional consumer
+`AbortSignal`. Cancelling a query removes its readiness listeners and releases
+its leases without aborting shared Electric acquisition or a shared HTTP read.
+The Docker renderer uses this to unwind expired documents; ordinary browser
+queries omit the signal. [[renderer-lifecycle]] owns job and delivery deadlines.
+
+
+Maintained queries retain their identity through transport retries. The adapter
+calls public `Collection.reload()` instead of replacing the query and reattaching
+its observers. TanStack owns sync restart, query graph recovery and subscription
+continuity. The adapter still owns retry timing/budget, predicate-refusal policy,
+and the screen's completion predicate.
+
+A resolved reload promise is not proof of a successful acquisition: a ready query
+can retain its status and a failed joined request in its health state. Recovery
+therefore checks the observed subset failure before releasing reads or observers.
+A reloading query is not complete even if its public status remains ready.
+Completion wakes the existing readers and subscriptions only after this gate;
+work released by its last observer cannot schedule another retry.
+
+The frozen `1.0.0-rc.1.4` engine still carries the joined-demand loading patch.
+Unpatched `1.0.0-rc.1.4` and `1.0.0-rc.1.5` both recover in the isolated reload
+probe but fail to report pending joined demand as subset loading. The patched
+browser engine passes both checks. [Upstream PR 2384](https://github.com/TanStack/db/pull/2384)
+is still open as checked on 2026-11-15. Remove the patch and its build-local
+installation only after the joined-demand conformance probe
+and the real-store retry/SSR tests pass with an unpatched pinned release.
+
+Remaining custom pieces are deliberate boundaries, not substitutes for the query
+engine: bounded shape acquisition/coalescing, failure classification and retry
+policy, coherence admission and SWR, and renderer presentation/DOM application.
+Subset failure attribution is still conservative across simultaneously loading
+views of the same source. Optimistic-write and developer-pose access to private
+collection state is outside this renderer-lifecycle cleanup.
+
 ## The fold seat
+
+A mutation region may declare `data-mutation-writes="archive_page,export_row"`.
+The declaration bounds every update returned by its mutation fold, including refusal callbacks and
+updates that omit `entity` and therefore target the region's own table. An empty
+attribute declares no writes; an absent attribute leaves outputs unknown. The
+runtime validates the complete result before applying updates. Declared folds
+currently return updates only: effects and continuations are rejected. The
+markup projection includes these output tables among its writes.
+
+This is an output contract, not permission to stream the region early. It does
+not prove complete read dependencies, indirect derived-view dependencies or
+response-metadata stability. The default SSR settlement barrier and the restricted
+internal prefix experiment are described in [[renderer-lifecycle]].
 
 After every refresh of a region, first paint included, its `data-on-mutation`
 reduce is called with `{type: "mutation", visit: boolean}` and, as `context.items`, the rows the
@@ -132,11 +304,19 @@ fires it. Handlers also receive the current route's decoded parameters as a
 copy in `context.params`, so exact route identities can be resolved against
 the declared rows without turning a route value into a query pattern. `visit` is true for the first ready fold after a screen mounts or resumes, and false for later refreshes in that visit.
 
-**What wakes a fold is its region's own read.** A table named only in
-`data-reads` reaches the reduce as `context.rows` and is never listened to. A fold
-that must hear several tables is mounted on a region per table with the same
-`data-reads`, as `apps/chess`'s board mounts `referee` on `tick`, `game`,
-`square`, `piece` and `move`.
+**The region's own read and its declared auxiliary reads wake its fold.**
+`data-reads` supplies whole tables as `context.rows`; `data-read-*` supplies
+named, bound queries. Their source tables participate in the region's
+subscription. An auxiliary change widens the notification: its keys belong to
+another collection and cannot be applied as row deltas to this region. A
+`server` source retains its request/settlement contract; this does not establish
+a subscription to external server writes.
+
+One fold region can therefore react to several declared sources. Do not add a
+hidden region per source solely to wake the same fold. Keep distinct regions
+when they provide different `context.items`, fallback seeds, bound read scopes,
+acquisition needs or presentation. A fold's reads are current at each step;
+subscription coverage does not make separate query results transactionally atomic.
 
 **One seat per handler and declared world**, screen-wide: regions naming the
 same handler, `data-reads` and `data-read-*` never run it concurrently, because
@@ -290,3 +470,8 @@ column, and every skew with a symptom produces a 4xx.
   check to read it.
 - **Reloading on skew.** Discards what the reader typed; the terminal says, the
   reader decides.
+
+On-demand acquisition uses Mecha's pure wave reducer and `stepWave` driver.
+Native receipts own in-memory coverage; persisted loads delegate retention and
+restoration to TanStack. See
+[[../../../libraries/mecha/docs/acquisition|the acquisition contract]].

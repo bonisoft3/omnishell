@@ -37,6 +37,38 @@ describe("the reads a render makes", () => {
     expect(html).not.toContain("Bearer")
   })
 
+  it("carries maintained query answers without retaining collection metadata or crossing renders", async () => {
+    const reads = recordReads(DOOR, () => { throw new Error("no HTTP read is needed") }, url => readKey(url))
+    const url = `${DOOR}/crud/team?select=*&slug=eq.chosen`
+    reads.capture(url)?.([{ id: "before" }])
+    reads.start()
+    const row = { id: "t1", txid: "9007199254740993", $key: "engine-key", payload: { $key: "user-data" } }
+    reads.capture(url)?.([row])
+    row.id = "later"
+    const made = await reads.stop()
+    expect(JSON.parse(made.get(readKey(url))!)).toEqual([{ id: "t1", txid: "9007199254740993", payload: { $key: "user-data" } }])
+    reads.capture(url)?.([{ id: "outside" }])
+    reads.start()
+    expect(await reads.stop()).toEqual(new Map())
+  })
+
+  it("does not capture a late query or HTTP response into the next render", async () => {
+    const gate = Promise.withResolvers<Response>()
+    const reads = recordReads(DOOR, () => gate.promise, url => readKey(url))
+    const url = `${DOOR}/crud/team?select=*`
+    reads.start()
+    const lateQuery = reads.capture(url)!
+    const lateHTTP = reads.fetch(url)
+    expect(await reads.stop()).toEqual(new Map())
+    reads.start()
+    lateQuery([{ id: "old-render" }])
+    gate.resolve(Response.json([{ id: "old-HTTP" }]))
+    await lateHTTP
+    const current = `${url}&id=eq.current`
+    reads.capture(current)?.([{ id: "current-render" }])
+    expect(await reads.stop()).toEqual(new Map([[readKey(current), '[{"id":"current-render"}]']]))
+  })
+
   it("survive the parser whatever their rows hold", () => {
     const body = JSON.stringify([{ name: "</script><script>alert(1)</script>", note: "a b" }])
     const html = carryReads("<!doctype html><html><body><main></main></body></html>", new Map([["/crud/team", body]]), servedReadsScript)
@@ -100,6 +132,60 @@ describe("a document carrying its reads", () => {
       localStorage.removeItem("pronto-token")
     }
   }
+
+  it("hands a maintained answer through SSR markup to hydration, preserves it across local controls, and retires it on remote change", async () => {
+    await inDocument(async (asked) => {
+      const fields = cfg.schema.team.fields
+      const backing = createStore("", {
+        tables: [], carriers: FIXTURE_CARRIERS, local: { team: "tab" },
+        schema: { team: { durability: "tab", fields } },
+      })
+      await backing.add("team", [{ id: "t1", slug: "flamengo", name: "served" }])
+      const collections = () => (globalThis as unknown as { __mechaClient: { collections: Record<string, unknown> } }).__mechaClient.collections
+      const team = collections().team
+      const reads = recordReads(DOOR, () => { throw new Error("maintained SSR must not use REST") }, url => readKey(url))
+      const shared = { ...cfg, tables: ["team"], schema: { team: { durability: "live", fields } } }
+      const server = createStore(DOOR, { ...shared, keepReads: false, captureRead: reads.capture })
+      collections().team = team
+      const opts = { filter: "slug=eq.flamengo" }
+      const stopServer = server.subscribe("team", () => {}, opts)
+      let browser: ReturnType<typeof createStore> | undefined
+      let stopLocal = () => {}
+      let stopRemote = () => {}
+      try {
+        reads.start()
+        expect((await server.query("team", null, opts))[0].name).toBe("served")
+        const captured = await reads.stop()
+        expect(captured.has(read)).toBe(true)
+        stopServer()
+        const html = carryReads("<!doctype html><html><body></body></html>", captured, servedReadsScript)
+        globalThis.document = parseHTML(html).document
+        browser = createStore("", { ...shared, local: { cursor: "tab" } })
+        collections().team = team
+        let localWakes = 0
+        stopLocal = browser.subscribe("cursor", () => { localWakes++ })
+        await browser.add("cursor", [{ id: "page", page: 2 }])
+        await new Promise(r => setTimeout(r, 20))
+        expect(localWakes).toBeGreaterThan(0)
+        let remoteWakes = 0
+        stopRemote = browser.subscribe("team", () => { remoteWakes++ }, opts)
+        expect((await browser.query("team", null, opts))[0].name).toBe("served")
+        expect(document.getElementById("pronto-reads")).toBe(null)
+        await new Promise(r => setTimeout(r, 20))
+        const beforeChange = remoteWakes
+        await backing.write("team", [{ key: "t1", row: { id: "t1", slug: "flamengo", name: "changed" } }])
+        await new Promise(r => setTimeout(r, 20))
+        expect(remoteWakes).toBe(beforeChange + 1)
+        expect((await browser.query("team", null, opts))[0].name).toBe("changed")
+        expect(asked).toEqual([])
+      } finally {
+        stopLocal(); stopRemote(); stopServer()
+        await browser?.close()
+        await server.close()
+        await backing.close()
+      }
+    })
+  })
 
   // A screen drawn again waited out its request-only reads every time, and
   // drew itself empty until they landed: the tab now answers them from what it
@@ -647,6 +733,20 @@ describe("a document carrying its reads", () => {
       } finally {
         await store.close()
         await new Promise((r) => setTimeout(r, 50))
+      }
+    })
+  })
+
+  it("retires an unread document seed when its adopting guest is replaced", async () => {
+    await inDocument(async (asked) => {
+      const store = createStore("", cfg)
+      try {
+        localStorage.setItem("pronto-token", JSON.stringify({ token: "replacement", user: { id: "g2", guest: true } }))
+        expect(await store.query("team", null, { filter: "slug=eq.flamengo", current: true })).toEqual([{ id: "t1", name: "network" }])
+        expect(asked).toEqual([read])
+        expect(document.getElementById("pronto-reads")).toBe(null)
+      } finally {
+        await store.close()
       }
     })
   })

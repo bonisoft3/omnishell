@@ -76,7 +76,7 @@ describe("type order", () => {
       watermark: "counted_txid", retracted: "deleted_at",
       pair: { table: "favorite_count", counted: "mine_counted", total: "total_at_read", asOf: "as_of_txid" },
     }
-    const mine = { article_id: "a1", txid: "9", deleted_at: null, $synced: true }
+    const mine = { article_id: "a1", txid: "9", deleted_at: null, $hasPendingWrites: false }
     // As strings "10" >= "9" is false, and the reader would be counted twice.
     expect(othersFor(fold, { article_id: "a1", favorite_count: 7, counted_txid: "10" }, mine, undefined, compareTxid)).toBe(6)
   })

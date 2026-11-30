@@ -355,7 +355,7 @@ struct SnapcardsNativeHostTests {
                 // Seed cold pronto-kept entry + stale cache
                 const oldCache = await caches.open('legacy-workbox');
                 await oldCache.put('https://snapcards.fun/stale', new Response('old'));
-                const entryCache = await caches.open('pronto-entries-v1');
+                const entryCache = await caches.open('pronto-entries-v2');
                 await entryCache.put('https://snapcards.fun/', new Response('<head><meta name="pronto-kept"></head><body>v1</body>'));
 
                 handlers.activate({ waitUntil: p => bg.push(p) });

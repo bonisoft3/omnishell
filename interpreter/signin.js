@@ -174,6 +174,7 @@ export async function upgradeEarlierGuest(cfg) {
 export async function adoptGuest(cfg, s) {
   if (!cfg.auth?.service) return;
   const res = await fetch(`${cfg.auth.service}/session/adopt`, { method: "POST", credentials: "same-origin", headers: { Authorization: `Bearer ${s.token}` } });
+  await res.text();
   if (!res.ok && res.status !== 409) throw new Error(`${res.status} POST ${cfg.auth.service}/session/adopt`);
 }
 

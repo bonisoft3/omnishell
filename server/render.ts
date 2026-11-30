@@ -17,13 +17,15 @@
 // before the document is held means it is answered and not held. Nothing
 // guesses a lifetime. A 404 is not held: a row that does not exist yet will.
 //
-// The interpreter reads one ambient document, so documents are rendered one
-// at a time, and a request for one already being rendered waits for that one.
+// Independent documents render concurrently; requests for the same address
+// share one job. Each job owns its dependency ticket and captured reads.
 //
 // Its absolute links are spelled against the deployment's origin (ORIGIN),
 // never the request's: the door answers any Host, and a document anyone may
 // keep must not spell what a stranger asked for.
 
+import { withSignal } from "../interpreter/abort.js";
+import { RenderCapacity, renderQueue } from "./render-queue.ts";
 import { parseHTML } from "linkedom";
 import { controlProperties } from "./linkedom-controls.ts";
 import { publicSSR } from "./render-eligibility.ts";
@@ -34,8 +36,13 @@ type Store = {
 };
 type Route = { screen: string; path: string; states?: string[]; ssr?: string; access?: string };
 type Found = { route: Route; params: Record<string, unknown>; locale?: string; written?: string };
-type Drawn = { html: string; gone: boolean };
+type Rendered = { html: string; gone: boolean };
+type Drawn = Rendered & { admitted: boolean };
+type Stream = { onHead: (info: { status: number; gone: boolean }) => void; onChunk: (chunk: string) => void };
 /** One render's listening: what it heard, and how to stop hearing. */
+export class RenderTimeout extends Error {}
+export type RenderTrace = { id: number; screen: string; event: string; elapsedMs: number; waitMs: number; readers: number; pending: Record<string, number>; table?: string; readMs?: number };
+type Job = { id: number; abort: AbortController; readers: number; done: boolean; created: number; started?: number; pending: Record<string, number>; interrupted?: Record<string, number>; promise: Promise<Drawn> };
 type Ticket = { stale: boolean; cacheable: boolean; stops: (() => void)[]; key?: string };
 
 export type Renderer = {
@@ -78,8 +85,8 @@ const ALL = Symbol("all");
  * The renderer over a store and an app. `render` draws one route's document
  * at an address; it is injected so the cache, the eviction and the answer can
  * be held to their contract without a cluster. `queue` bounds the renders
- * waiting their turn: past it a request is answered 503 rather than made to
- * wait behind every address anyone has asked for.
+ * active or waiting: past it a request is answered 503. `concurrency` bounds
+ * active documents independently of same-address followers.
  */
 export function createRenderer({
   store,
@@ -88,6 +95,9 @@ export function createRenderer({
   render,
   capacity,
   queue,
+  concurrency = 4,
+  deadlineMs = 40_000,
+  trace = () => {},
   cacheableRead = () => true,
   retain = true,
   authRequired = false,
@@ -97,30 +107,42 @@ export function createRenderer({
   origin: string;
   /** What an address says, or null where it names no screen. */
   route: (pathname: string, search: string) => Found | null;
-  render: (found: Found, store: Store, base: URL) => Promise<{ html: string; gone: boolean }>;
+  render: (found: Found, store: Store, base: URL, stream: Stream, signal: AbortSignal) => Promise<{ html: string; gone: boolean }>;
   capacity: number;
   queue: number;
+  concurrency?: number;
+  deadlineMs?: number;
+  trace?: (event: RenderTrace) => void;
   /** Whether changes to this read can invalidate a retained document. */
   cacheableRead?: (table: string) => boolean;
   retain?: boolean;
   authRequired?: boolean;
 }): Renderer {
-  // The render in progress. Each read it makes is listened to at once, beside
-  // the region that made it and on the same view: a change landing anywhere
-  // between that read and the document's last request is heard, where a
-  // listener opened once the render is over would hear only what came after.
-  let current: Ticket | null = null;
-  const watched: Store = new Proxy(store, {
+  if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 2_147_483_647) throw new Error("invalid render deadline");
+  let serial = 0;
+  const expire = (job: Job) => {
+    if (performance.now() - job.created >= deadlineMs) job.abort.abort(new RenderTimeout("render deadline exceeded"));
+  };
+  const watch = (ticket: Ticket, job: Job, screen: string): Store => new Proxy(store, {
     get(target, name, receiver) {
-      if (name === "query") return (table: string, ...args: unknown[]) => {
-        if (current === null) throw new Error(`a read of ${table} outside any render`);
-        current.cacheable &&= cacheableRead(table);
-        return target.query(table, ...args);
+      if (name === "query") return async (table: string, order: unknown, opts: unknown) => {
+        job.abort.signal.throwIfAborted();
+        ticket.cacheable &&= cacheableRead(table);
+        job.pending[table] = (job.pending[table] ?? 0) + 1;
+        const started = performance.now();
+        let event = "read-failed";
+        try {
+          const rows = await withSignal(target.query(table, order, opts, job.abort.signal), job.abort.signal);
+          event = "read-completed";
+          return rows;
+        } finally {
+          report(job, screen, event, { table, readMs: Math.round(performance.now() - started) });
+          if (--job.pending[table] === 0) delete job.pending[table];
+        }
       };
       if (name !== "subscribe") return Reflect.get(target, name, receiver);
       return (table: string, fn: () => void, opts?: unknown) => {
-        const ticket = current;
-        if (ticket === null) throw new Error(`a read of ${table} outside any render`);
+        job.abort.signal.throwIfAborted();
         if (!cacheableRead(table)) ticket.cacheable = false;
         else {
           ticket.stops.push(target.subscribe(table, () => {
@@ -143,19 +165,16 @@ export function createRenderer({
     held.delete(key);
     stopAll(entry.ticket);
   };
-  const drawing = new Map<string, Promise<Drawn>>();
-  let turn: Promise<unknown> = Promise.resolve();
-  const serially = <T>(fn: () => Promise<T>): Promise<T> => {
-    const next = turn.then(fn);
-    turn = next.catch(() => {});
-    return next;
-  };
+  const drawing = new Map<string, Job>();
+  const schedule = renderQueue(queue, concurrency);
 
   // A document depends on its path and on the query keys its screen reads, so
   // those are its address; any other key rides along without making another
   // document. Which keys a screen reads is learnt from its renders, and until
   // one has run every key counts.
   const reads = new Map<string, Set<string> | typeof ALL>();
+  // Screens reading non-retained tables cannot be admitted on revalidation.
+  const uncacheable = new Set<string>();
   const addressOf = (url: URL, screen: string) => {
     const known = reads.get(screen);
     const kept = [...new URLSearchParams(url.search)]
@@ -184,47 +203,60 @@ export function createRenderer({
     return { found: { ...found, params }, note };
   };
 
-  const draw = (found: Found, base: URL, url: URL): Promise<Drawn> =>
-    serially(async () => {
+  const report = (job: Job, screen: string, event: string, read: Pick<RenderTrace, "table" | "readMs"> = {}) => trace({
+    id: job.id, screen, event, elapsedMs: Math.round(performance.now() - job.created),
+    waitMs: Math.round((job.started ?? performance.now()) - job.created), readers: job.readers,
+    pending: { ...(job.interrupted ?? job.pending) }, ...read,
+  });
+  const draw = (found: Found, base: URL, url: URL, stream: Stream, job: Job): Promise<Drawn> =>
+    schedule(async () => {
+      expire(job);
+      job.abort.signal.throwIfAborted();
+      job.started = performance.now();
+      report(job, found.route.screen, "started");
       const ticket: Ticket = { stale: false, cacheable: retain, stops: [] };
       const { found: asked, note } = noting(found);
-      current = ticket;
-      let html: string, gone: boolean;
+      const watched = watch(ticket, job, found.route.screen);
       try {
-        ({ html, gone } = await render(asked, watched, base));
-      } catch (err) {
-        stopAll(ticket);
-        throw err;
+        const { html, gone } = await render(asked, watched, base, stream, job.abort.signal);
+        expire(job);
+        job.abort.signal.throwIfAborted();
+        note(found.route.screen, url);
+        const key = addressOf(url, found.route.screen).href;
+        // Admission transfers the render's subscriptions to the retained entry.
+        const admitted = !gone && ticket.cacheable && !ticket.stale && key === base.href;
+        if (retain && !ticket.cacheable) {
+          uncacheable.delete(key);
+          uncacheable.add(key);
+          while (uncacheable.size > capacity) uncacheable.delete(uncacheable.values().next().value!);
+        } else if (admitted) {
+          uncacheable.delete(key);
+        }
+        if (admitted) {
+          drop(key);
+          held.set(key, { html, gone, admitted, ticket });
+          ticket.key = key;
+          while (held.size > capacity) drop(held.keys().next().value!);
+        }
+        return { html, gone, admitted };
       } finally {
-        current = null;
+        if (ticket.key === undefined) stopAll(ticket);
       }
-      note(found.route.screen, url);
-      const key = addressOf(url, found.route.screen).href;
-      // A document a read moved under, or one drawn for an address its screen
-      // turned out not to read all of, is answered once and not held.
-      if (gone || !ticket.cacheable || ticket.stale || key !== base.href) {
-        stopAll(ticket);
-        return { html, gone };
-      }
-      drop(key);
-      ticket.key = key;
-      held.set(key, { html, gone, ticket });
-      while (held.size > capacity) drop(held.keys().next().value!);
-      return { html, gone };
-    });
+    }, job.abort.signal);
 
-  const answer = async ({ html, gone }: Drawn, req: Request) => {
-    const etag = await etagOf(html);
+  const answer = async ({ html, gone, admitted }: Drawn, req: Request) => {
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
       // Anyone may keep it, nobody may serve it unasked: the next change to
       // a read that drew it is not a time anyone downstream can know.
-      "Cache-Control": retain ? "public, no-cache" : "no-store",
-      ETag: etag,
+      "Cache-Control": admitted ? "public, no-cache" : "no-store",
     });
-    if (gone) return new Response(html, { status: 404, headers });
-    if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
-    return new Response(html, { status: 200, headers });
+    if (admitted) {
+      const etag = await etagOf(html);
+      headers.set("ETag", etag);
+      if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    }
+    return new Response(html, { status: gone ? 404 : 200, headers });
   };
 
   return {
@@ -243,15 +275,94 @@ export function createRenderer({
         held.set(key, hit);
         return answer(hit, req);
       }
-      let pending = drawing.get(key);
-      if (pending === undefined) {
-        if (drawing.size >= queue) {
-          return new Response("too many documents waiting to be rendered\n", { status: 503, headers: { "Retry-After": "1" } });
-        }
-        pending = draw(found, base, url).finally(() => drawing.delete(key));
-        drawing.set(key, pending);
+      req.signal.throwIfAborted();
+      let job = drawing.get(key);
+      const leader = job === undefined;
+      if (leader && drawing.size >= queue) {
+        return new Response("too many documents waiting to be rendered\n", { status: 503, headers: { "Retry-After": "1", "Cache-Control": "no-store" } });
       }
-      return answer(await pending, req);
+      const buffered = req.headers.get("Pronto-Render") === "buffered";
+      const early = Promise.withResolvers<Response>();
+      let streamed: Response | undefined;
+      let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+      const encoder = new TextEncoder();
+      if (!job) {
+        job = { id: ++serial, abort: new AbortController(), readers: 0, done: false,
+          created: performance.now(), pending: {}, promise: undefined! };
+        drawing.set(key, job);
+      }
+      const current = job;
+      let attached = true;
+      current.readers++;
+      const detach = () => {
+        if (!attached) return;
+        attached = false;
+        req.signal.removeEventListener("abort", disconnected);
+        if (--current.readers === 0 && !current.done) current.abort.abort(new DOMException("render has no readers", "AbortError"));
+      };
+      const disconnected = () => {
+        controller?.error(req.signal.reason);
+        controller = null;
+        detach();
+      };
+      req.signal.addEventListener("abort", disconnected, { once: true });
+      if (leader) {
+        current.abort.signal.addEventListener("abort", () => {
+          current.interrupted = { ...current.pending };
+          report(current, found.route.screen, current.abort.signal.reason instanceof RenderTimeout ? "timeout-requested" : "cancel-requested");
+          if (drawing.get(key) === current) drawing.delete(key);
+        }, { once: true });
+        const timer = setTimeout(() => current.abort.abort(new RenderTimeout("render deadline exceeded")), deadlineMs);
+        current.promise = Promise.resolve().then(() => draw(found, base, url, {
+          onHead({ status }) {
+            expire(current);
+            if (buffered || !attached || current.abort.signal.aborted) return;
+            const body = new ReadableStream<Uint8Array>({
+              start(c) { controller = c; },
+              cancel() { controller = null; detach(); },
+            });
+            const headers: Record<string, string> = {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+            };
+            if (retain && !uncacheable.has(key)) headers["Pronto-Render"] = "streamed";
+            streamed = new Response(body, { status, headers });
+            early.resolve(streamed);
+          },
+          onChunk(chunk) {
+            expire(current);
+            if (!current.abort.signal.aborted) controller?.enqueue(encoder.encode(chunk));
+          },
+        }, current)).then(result => {
+          report(current, found.route.screen, "completed");
+          return result;
+        }, error => {
+          report(current, found.route.screen, current.abort.signal.aborted
+            ? current.abort.signal.reason instanceof RenderTimeout ? "timed-out" : "cancelled" : "failed");
+          throw error;
+        }).finally(() => {
+          current.done = true;
+          clearTimeout(timer);
+          if (drawing.get(key) === current) drawing.delete(key);
+        });
+        report(current, found.route.screen, "queued");
+      }
+      const delivered = withSignal(current.promise, req.signal).then(async (drawn: Drawn) => {
+        controller?.close();
+        controller = null;
+        return streamed ?? await answer(drawn, req);
+      }, (error: unknown) => {
+        controller?.error(error);
+        controller = null;
+        if (!streamed && error instanceof RenderCapacity) return new Response("too many documents waiting to be rendered\n", {
+          status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" },
+        });
+        if (!streamed && error instanceof RenderTimeout) return new Response("render deadline exceeded\n", {
+          status: 504, headers: { "Cache-Control": "no-store" },
+        });
+        throw error;
+      }).finally(detach);
+      return leader ? Promise.race([early.promise, delivered]) : delivered;
     },
   };
 }
@@ -267,6 +378,17 @@ export function boundedFetch(fetch: typeof globalThis.fetch, ms: number): typeof
     const own = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     return fetch(input, { ...init, signal: own ? AbortSignal.any([own, limit]) : limit });
   };
+}
+
+/** Attach one render's read capture explicitly to every store query it makes. */
+export function scopeStoreReads(store: Store, captureRead: ReturnType<typeof recordReads>["capture"]): Store {
+  return new Proxy(store, {
+    get(target, name, receiver) {
+      if (name === "query") return (table: string, order?: unknown, opts?: Record<string, unknown>, signal?: AbortSignal) =>
+        target.query(table, order, { ...opts, captureRead }, signal);
+      return Reflect.get(target, name, receiver);
+    },
+  });
 }
 
 /**
@@ -295,35 +417,89 @@ export async function untilAnswered(read: () => Promise<Response>, by: number, p
 }
 
 /**
- * The request-only reads a render makes, recorded as the store makes them: the
- * body of each GET the door's /crud answers with success, under its path and
- * query, and nothing of how it was asked. The renderer reads as a guest, so a
- * body is what any guest reads (interpreter/data-sync.js).
+ * Remote answers used by a render: completed store queries, plus successful
+ * /crud GETs made by nested store operations. A maintained query need not make
+ * an HTTP request. Both use the same address, with no request credentials.
+ * The renderer reads as a guest (interpreter/data-sync.js).
  */
 export function recordReads(door: string, fetch: typeof globalThis.fetch, readKey: (url: string) => string) {
   const crud = `${door}/crud/`;
   let made: Promise<[string, string]>[] | null = null;
   const recorded: typeof globalThis.fetch = async (input, init) => {
+    const owner = made;
     const res = await fetch(input, init);
     const url = input instanceof Request ? input.url : String(input);
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    if (made !== null && method === "GET" && url.startsWith(crud) && res.status === 200) {
+    if (owner !== null && made === owner && method === "GET" && url.startsWith(crud) && res.status === 200) {
       made.push(res.clone().text().then((body): [string, string] => [readKey(url), body]));
     }
     return res;
   };
   return {
     fetch: recorded,
+    capture(url: string) {
+      const owner = made;
+      if (owner === null) return undefined;
+      return (rows: Record<string, unknown>[]) => {
+        if (made !== owner) return;
+        // Collection metadata is not a row column. JSON-valued columns retain
+        // their own keys, including keys that happen to begin with "$".
+        const body = JSON.stringify(rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("$")))));
+        owner.push(Promise.resolve([readKey(url), body]));
+      };
+    },
     start() {
       made = [];
     },
     /** What the render read, in the order it read it. */
     async stop(): Promise<Map<string, string>> {
-      const reads = await Promise.all(made ?? []);
+      const pending = made ?? [];
       made = null;
-      return new Map(reads);
+      return new Map(await Promise.all(pending));
     },
   };
+}
+
+export async function renderWithReads(
+  reads: { start(): void; stop(): Promise<Map<string, string>> },
+  stream: Stream,
+  render: (callbacks: { onHead: Stream["onHead"]; onChunk: (chunk: string, meta?: { beforeBodyClose?: boolean }) => void }) => Promise<Rendered & { handle: { stop(): void } }>,
+  carryReads: (html: string, reads: Map<string, string>, script: (reads: Map<string, string>) => string) => string,
+  servedReadsScript: (reads: Map<string, string>) => string,
+  signal?: AbortSignal,
+): Promise<Rendered> {
+  reads.start();
+  let drawn: (Rendered & { handle: { stop(): void } }) | undefined;
+  let output: Promise<void> | undefined;
+  let made: Map<string, string> | undefined;
+  try {
+    drawn = await render({
+      onHead: stream.onHead,
+      onChunk: (chunk, meta) => {
+        if (meta?.beforeBodyClose) {
+          output = (async () => {
+            made = await withSignal(reads.stop(), signal);
+            if (made.size > 0) stream.onChunk(servedReadsScript(made));
+          })();
+        } else if (output) {
+          output = output.then(() => stream.onChunk(chunk));
+        } else {
+          stream.onChunk(chunk);
+        }
+      },
+    });
+    await withSignal(output, signal);
+    made ??= await withSignal(reads.stop(), signal);
+    signal?.throwIfAborted();
+    return { html: drawn.gone ? drawn.html : carryReads(drawn.html, made, servedReadsScript), gone: drawn.gone };
+  } finally {
+    try {
+      await withSignal(output, signal);
+    } finally {
+      drawn?.handle.stop();
+      if (made === undefined) await withSignal(reads.stop(), signal);
+    }
+  }
 }
 
 const parse = (html: string) => (parseHTML(html) as unknown as { document: unknown }).document;
@@ -356,12 +532,31 @@ if (import.meta.main) await serve().catch((err) => {
 });
 
 export async function serve(env: (name: string) => string | undefined = (name) => Deno.env.get(name)) {
+  let server: Deno.HttpServer<Deno.NetAddr> | undefined;
+  let handler: ((req: Request) => Promise<Response> | Response) | undefined;
+  try {
+    handler = await createRenderServer(env, () => {
+      server = Deno.serve({ port: Number(env("PORT") ?? "8090"), hostname: env("SAYT_PLATFORM") === "host" ? "127.0.0.1" : "0.0.0.0", onListen: () => {} }, (req) => {
+        if (handler) return handler(req);
+        const health = new URL(req.url).pathname === "/health";
+        return new Response(health ? "syncing\n" : "starting\n", { status: 503, headers: { "Retry-After": "1" } });
+      });
+    });
+    return server!;
+  } catch (error) {
+    await server?.shutdown();
+    throw error;
+  }
+}
+
+export async function createRenderServer(env: (name: string) => string | undefined = (name) => Deno.env.get(name), onStarting?: () => void) {
   const door = env("DOOR");
   if (door === undefined) throw new Error("DOOR names no door: the renderer reads the app through the cluster's proxy");
   const origin = admittedOrigin(env("ORIGIN"));
   const capacity = Number(env("RENDER_CAPACITY") ?? "512");
   const queue = Number(env("RENDER_QUEUE") ?? "64");
-  const port = Number(env("PORT") ?? "8090");
+  const concurrency = Number(env("RENDER_CONCURRENCY") ?? "4");
+  const deadlineMs = Number(env("RENDER_TIMEOUT_MS") ?? "40000");
   const doorTimeout = Number(env("DOOR_TIMEOUT_MS"));
   if (!(doorTimeout > 0)) throw new Error(`DOOR_TIMEOUT_MS is ${env("DOOR_TIMEOUT_MS")}: the renderer bounds every read through its door`);
   const doorStart = Number(env("DOOR_START_MS"));
@@ -399,21 +594,13 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   const { carryReads, createStore, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
 
-  let ready = false;
-  let handle: ((req: Request) => Promise<Response>) | undefined;
-  Deno.serve({ port, hostname: Deno.env.get("SAYT_PLATFORM") === "host" ? "127.0.0.1" : "0.0.0.0", onListen: () => {} }, (req) => {
-    if (new URL(req.url).pathname === "/health") {
-      return new Response(ready ? "ok\n" : "syncing\n", { status: ready ? 200 : 503 });
-    }
-    if (handle === undefined) return new Response("starting\n", { status: 503, headers: { "Retry-After": "1" } });
-    return handle(req);
-  });
+  onStarting?.();
 
   const cfg = await (await read("/shell/shell.json")).json();
   // The entry is the one file read off the image rather than through the
   // door: the door answers its own address with a redirect to the app's root,
   // which is a document already rendered.
-  const entryPath = Deno.env.get("ENTRY");
+  const entryPath = env("ENTRY");
   if (entryPath === undefined) throw new Error("ENTRY names no entry page to render documents from");
   const livePresentation = !!env("PRONTO_PRESENTATION_WATCH");
   const entry = await Deno.readTextFile(entryPath);
@@ -432,62 +619,57 @@ export async function serve(env: (name: string) => string | undefined = (name) =
   }), startBy);
   if (!minted.ok) throw new Error(`${minted.status} minting a guest through ${door}: ${await minted.text()}`);
   localStorage.setItem("pronto-token", JSON.stringify(await minted.json()));
-  // What a render reads through the door's /crud, carried in its document.
-  const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
-  globalThis.fetch = reads.fetch;
   const appBase = new URL(`${door}/`);
-  // Every render asks the door for its reads, which its document carries.
-  const store = createStore(door, { ...cfg, appBase, keepReads: false }, {
-    refreshUrl: `${door}/auth/refresh`,
-  });
+  // Carry the answers the renderer used, including answers maintained locally.
+  const store = createStore(door, { ...cfg, appBase, keepReads: false }, { refreshUrl: `${door}/auth/refresh` });
   const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
 
+  const worker = crypto.randomUUID();
   const renderer = createRenderer({
     store,
     origin,
     capacity,
     queue,
+    concurrency,
+    deadlineMs,
+    trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
     cacheableRead,
     retain: !livePresentation,
     authRequired: cfg.auth?.required,
     // The door has already chosen the language: an unprefixed address reaching
     // here is the default's, so no preference is consulted.
     route: (pathname, search) => routeAt(cfg, pathname, search, []) as Found | null,
-    async render(found, watched, base) {
-      reads.start();
-      let drawn;
-      try {
-        drawn = await renderDocument({
-          entry: livePresentation ? await Deno.readTextFile(entryPath) : entry,
-          parse,
-          cfg,
-          appBase,
-          // The internal door may include a sidecar invocation path; hints are browser requests.
-          preloadBase: new URL("/", origin),
-          route: found.route,
-          params: found.params,
-          locale: found.locale,
-          written: found.written,
-          store: watched,
-          messages,
-          rows: true,
-          origin: base.origin,
-          here: base.pathname,
-        });
-      } finally {
-        drawn?.handle.stop();
-      }
-      const made = await reads.stop();
-      return { html: drawn.gone ? drawn.html : carryReads(drawn.html, made, servedReadsScript), gone: drawn.gone };
+    async render(found, watched, base, stream, signal) {
+      const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
+      const scoped = scopeStoreReads(watched, reads.capture);
+      return await renderWithReads(reads, stream, async (callbacks) => await renderDocument({
+        entry: livePresentation ? await Deno.readTextFile(entryPath) : entry,
+        parse,
+        cfg,
+        appBase,
+        preloadBase: new URL("/", origin),
+        route: found.route,
+        params: found.params,
+        locale: found.locale,
+        written: found.written,
+        store: scoped,
+        messages,
+        rows: true,
+        origin: base.origin,
+        here: base.pathname,
+        ...callbacks,
+        signal,
+      }), carryReads, servedReadsScript, signal);
     },
   });
 
-  handle = (req) => renderer.handle(req);
   // Each retained document's subscriptions hold its lazy views.
   await warmEagerTables(store, cfg);
   const cols = (globalThis as unknown as { __mechaClient?: { collections?: Record<string, { subscribeChanges?: (fn: () => void) => unknown }> } }).__mechaClient?.collections;
   for (const t of cfg.tables.filter((t: string) => cfg.schema?.[t]?.durability !== "server" && cfg.read?.[t] !== "lazy")) {
     cols?.[t]?.subscribeChanges?.(() => {});
   }
-  ready = true;
+  return (req: Request) => new URL(req.url).pathname === "/health"
+    ? new Response("ok\n")
+    : renderer.handle(req);
 }

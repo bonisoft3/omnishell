@@ -39,7 +39,7 @@ say:
           - do: "mise tool-stub ../sayt/task.toml -t .bayt/Taskfile.yml bayt:bundle"
       types:
         cmds:
-          - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts"
+          - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts server/prepare.ts"
   test:
     rulemap:
       bundle:

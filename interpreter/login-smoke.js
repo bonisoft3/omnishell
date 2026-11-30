@@ -87,7 +87,6 @@ function boot({ config = CONFIG_YAML, catalogue = null, guestFails = false, cook
   });
   sessionStorage.clear();
   localStorage.clear();
-  localStorage.clear();
   globalThis.fetch = (url, init) => {
     const u = String(url);
     asked.push(`${init?.method ?? "GET"} ${u}`);
@@ -107,7 +106,7 @@ function boot({ config = CONFIG_YAML, catalogue = null, guestFails = false, cook
     if (u.endsWith("/auth/guest")) {
       if (guestFails) return Promise.resolve(new Response("the door is bolted", { status: 500 }));
       return Promise.resolve(
-        new Response(JSON.stringify({ token: "t", user: { id: "u1", handle: "sunlit-fox-01" } }), {
+        new Response(JSON.stringify({ token: "t", user: { id: "u1", handle: "sunlit-fox-01", guest: true } }), {
           headers: { "Content-Type": "application/json" },
         }),
       );
@@ -469,8 +468,7 @@ Deno.test({
       // No passkeys and no provider: nothing to offer, so not even Sign in.
       delete globalThis.PublicKeyCredential;
       const { document: doc, mount } = boot({ config: GUEST_YAML });
-      createShell({ config: "./shell.yaml", mount });
-      await settle(150);
+      await createShell({ config: "./shell.yaml", mount });
       if (doc.querySelector("nav .shell-signin:not([hidden]), nav .shell-passkey:not([hidden])")) {
         throw new Error(`smoke failed: a way in the browser cannot take\n${doc.querySelector("nav")?.outerHTML}`);
       }
@@ -480,8 +478,7 @@ Deno.test({
       for (const cred of [class {}, class { static getClientCapabilities() { return Promise.resolve({ immediateGet: false }); } }]) {
         globalThis.PublicKeyCredential = cred;
         const { document: doc2, mount: mount2 } = boot({ config: GUEST_YAML });
-        createShell({ config: "./shell.yaml", mount: mount2 });
-        await settle(150);
+        await createShell({ config: "./shell.yaml", mount: mount2 });
         if (!doc2.querySelector('nav .shell-signin:not([hidden])') || !doc2.querySelector('nav .shell-passkey[data-auth-action="accounts"]:not([hidden])')) {
           throw new Error(`smoke failed: My device where the browser has passkeys\n${doc2.querySelector("nav")?.outerHTML}`);
         }
@@ -502,8 +499,7 @@ Deno.test({
       const { mount, asked } = boot({ config, cookie: "mecha_session_hint=1", expiredToken: token });
       localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "u-google" } }));
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(200);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       assert(!mount.querySelector(".shell-login"), "the provider renews without a login gate");
       assert(mount.querySelector('[data-screen="home"]'), "the screen is up");
@@ -1342,18 +1338,20 @@ Deno.test({
     try {
       const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
       const prevFetch = globalThis.fetch;
+      let answerChallenge;
       globalThis.fetch = (url, init) => {
         if (String(url).endsWith(".html")) return Promise.resolve(new Response(`<section class="screen" data-screen="home"><button type="button" id="keep" data-auth-action="device">Sign in</button></section>`));
         if (String(url).endsWith("/auth/login/start")) {
-          return new Promise((resolve) => setTimeout(() => resolve(new Response(JSON.stringify({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))), 300));
+          return new Promise((resolve) => { answerChallenge = () => resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" })); });
         }
         return prevFetch(url, init);
       };
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(100);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
+      const answerPendingChallenge = answerChallenge;
       mount.querySelector("#keep").dispatchEvent(new Event("click", { bubbles: true }));
+      answerPendingChallenge();
       await settle(500);
       assert(askedWith.join() === "default", `a challenge on its way is waited for and the device asked as usual, got ${askedWith}`);
     } finally {
@@ -1464,8 +1462,7 @@ Deno.test({
       };
       localStorage.setItem("pronto-device-accounts", JSON.stringify([{ id: "ana", handle: "Ana-3fa2", credential: b64u("cred-ana") }]));
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(200);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
       const openPasskey = async () => {
@@ -1618,8 +1615,7 @@ Deno.test({
       served.append(older);
       mount.before(served);
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(300);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       assert(!doc.querySelector('nav [data-auth-action="device"]'), "the older box is gone");
       doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
@@ -1668,8 +1664,7 @@ Deno.test({
       globalThis.fetch = (url, init) =>
         String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(300);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       const wrap = doc.querySelector('nav .shell-provider-wrap[data-provider="google"]');
       const link = wrap?.querySelector('a.shell-provider[data-provider="google"]');
@@ -1682,7 +1677,7 @@ Deno.test({
       assert(frame.getAttribute("allow") === "identity-credentials-get", "which may ask FedCM");
       assert(frame.hasAttribute("data-pending"), "and waits for ready before intercepting clicks");
       assert(!doc.querySelector('script[src*="accounts.google.com"]'), "and the terminal loads no Google script itself");
-      doc.querySelector("nav .shell-signin-close").dispatchEvent(new Event("click", { bubbles: true }));
+      wrap.closest(".shell-signin-panel").querySelector(".shell-signin-close").dispatchEvent(new Event("click", { bubbles: true }));
       assert(!wrap.querySelector("iframe"), "closing the panel removes the FedCM frame");
     } finally {
       globalThis.IdentityCredential = origIdentity;
@@ -1696,8 +1691,7 @@ Deno.test({
       globalThis.fetch = (url, init) =>
         String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(300);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
       assert(!doc.querySelector("nav .shell-provider-wrap"), "without FedCM no overlay wrap is added");
@@ -1727,8 +1721,7 @@ Deno.test({
         globalThis.fetch = (url, init) =>
           String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
         const { createShell } = await import("./shell.js");
-        createShell({ config: "./shell.yaml", mount });
-        await settle(300);
+        await createShell({ config: "./shell.yaml", mount });
         const assert = check(mount);
         const ev = new Event("pointerdown", { bubbles: true });
         Object.defineProperty(ev, "isTrusted", { value: true });
@@ -1741,8 +1734,7 @@ Deno.test({
       globalThis.fetch = (url, init) =>
         String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(300);
+      await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
       const prompt = () => doc.querySelector("body > iframe.shell-provider-prompt");
       // A crawler or a visit no one touches pays nothing of Google's.
@@ -2069,6 +2061,26 @@ Deno.test("a late guest recovery cannot overwrite a newer stored sign-in and ado
       try { await adoptDeviceSession({ auth: { service: "/auth" } }); } catch (error) { failure = error; }
       assert(failure?.message === "503 POST /auth/session/adopt", `wrong adoption failure: ${failure}`);
     }
+  }
+});
+
+Deno.test("guest adoption drains successful, raced and refused responses", async () => {
+  const { adoptGuest } = await import("./signin.js");
+  const previous = globalThis.fetch;
+  try {
+    for (const status of [200, 409, 503]) {
+      const response = Response.json({ message: "adoption" }, { status });
+      globalThis.fetch = () => Promise.resolve(response);
+      let failure;
+      try { await adoptGuest({ auth: { service: "/auth" } }, { token: "guest" }); }
+      catch (error) { failure = error; }
+      if (!response.bodyUsed) throw new Error(`undrained ${status} adoption response`);
+      if (status === 503 ? failure?.message !== "503 POST /auth/session/adopt" : failure !== undefined) {
+        throw new Error(`unexpected adoption outcome: ${failure}`);
+      }
+    }
+  } finally {
+    globalThis.fetch = previous;
   }
 });
 
