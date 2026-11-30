@@ -2072,6 +2072,11 @@ export function createStore(base = "", cfg = {}, {
     for (const wake of queued) wake();
     return queued.length;
   }
+  /** Subscription wakes posted and not yet run: a write has landed and a
+   * reader it moves has not been told. */
+  function wakes() {
+    return notifications.size;
+  }
 
   /**
    * One wake per burst, carrying what the burst named.
@@ -2945,6 +2950,7 @@ export function createStore(base = "", cfg = {}, {
     answer,
     answers,
     syncing,
+    wakes,
     orderOf,
     seedReads,
     readAhead,

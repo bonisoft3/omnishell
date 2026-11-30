@@ -320,8 +320,34 @@ let held = 0;
 // (`__prontoPose`) is not counted, its snapshot in or not, so a driver that
 // poses rows cannot read `syncing` as holding the server's. A provisional
 // session's collections count as local from the start, empty as they are.
-let busy = 0;
-globalThis.__prontoBusy = () => ({ regions: busy, waits: pending.size, syncing: globalThis.__prontoStore?.syncing?.() ?? 0 });
+//
+// `regions` counts every piece of a shown screen's present work (its
+// `track`): refreshes and fold runs, and a form's write and a gesture's
+// handler too. Counting only refreshes left the report idle from a submit
+// until the write it started landed and woke its folds — tens of milliseconds
+// in a browser — so a driver that typed the next field there wrote over a slot
+// the fold had not read yet. It also counts the store's posted wakes
+// (data-sync.js `wakes`): a write can settle before the regions it moves are
+// told, and a wake already posted is a refresh already decided.
+//
+// Each mount keeps its own count, and only a shown one is reported: a screen
+// held for a back press is not what the driver is looking at, and a stopped
+// one leaves the set, so a request it never finished holds no one busy. A
+// screen out of the document counts for no one either: the shell discards a
+// screen still loading by removing it, before there is a handle to stop. The
+// clock's reset still refuses over any mount's work in the document, shown or
+// held.
+const mounts = new Set();
+const busyOf = (shown) => {
+  let n = 0;
+  for (const mount of mounts) if (mount.attached() && (!shown || mount.shown())) n += mount.count;
+  return n;
+};
+globalThis.__prontoBusy = () => ({
+  regions: busyOf(true) + (globalThis.__prontoStore?.wakes?.() ?? 0),
+  waits: pending.size,
+  syncing: globalThis.__prontoStore?.syncing?.() ?? 0,
+});
 // The seed's generators, declared ahead of the clock because a held clock can
 // rewind them: a replay is the same seed from the same start, and `reset` is
 // what puts the start back. Each actor draws from a stream of its own, seeded
@@ -359,6 +385,7 @@ if (MANUAL) {
     // rewinding under it would fire that wait at a time it was never armed
     // for, so a dirty queue is refused, not cleared.
     reset() {
+      const busy = busyOf(false);
       if (pending.size > 0 || busy > 0) {
         throw new Error(`reset over ${pending.size} waits, ${busy} regions`);
       }
@@ -2078,10 +2105,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const failed = (err) => {
     failure ??= err;
   };
+  // This mount's present work, as __prontoBusy reports it (see `mounts`);
+  // registered once its screen element exists.
+  const share = { count: 0, shown: () => held === "shown", attached: () => false };
   const track = (promise) => {
+    share.count += 1;
     const done = () => {
       work.delete(tracked);
       inFlight.set(store, inFlight.get(store) - 1);
+      share.count -= 1;
     };
     const tracked = promise.then((value) => {
       done();
@@ -2101,9 +2133,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     let pause;
     const waiting = new Promise((resolve) => (pause = resolve));
     const running = run(pause);
-    busy += 1;
     const action = track(Promise.race([running, waiting]).finally(() => {
-      busy -= 1;
       actions.delete(action);
     }));
     actions.add(action);
@@ -2268,6 +2298,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const cas = templateHash(html);
   let links = skeletonRoutes(html);
   const screen = served?.screen ?? markup;
+  share.attached = () => screen.isConnected !== false;
+  mounts.add(share);
   pendingForms(screen);
   // Inert blocks people, but requestSubmit() also needs the readiness guard.
   const refuseUnreadySubmit = (event) => {
@@ -4962,8 +4994,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         queued = true;
         return false;
       }
+      // Counted by the tracked pass that calls it, queued passes included.
       running = true;
-      busy += 1;
       try {
         do {
           queued = false;
@@ -4975,7 +5007,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         } while (queued);
       } finally {
         running = false;
-        busy -= 1;
       }
       return true;
     };
@@ -5254,6 +5285,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // waiting on the newer template's modules meets either when it resumes.
   const stopScreen = () => {
     held = "stopped";
+    mounts.delete(share);
     releaseNamedReads();
     const errors = [];
     for (const stop of [...regions.map(r => () => r.stop()), ...cleanups.splice(0)]) {
