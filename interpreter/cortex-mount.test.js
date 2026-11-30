@@ -234,7 +234,7 @@ for (const changedIdentity of [true, false]) Deno.test({
 
 // A chart observing a row that stands at `asking`, mounted on the state that
 // invokes the observation. `told` counts the signal arrows the chart took.
-async function observing(states, run, inner = "", root = {}, form = [{ id: "draft", status: "waiting", ask: "q1", flag: "on" }]) {
+async function observing(states, run, inner = "", root = {}, form = [{ id: "draft", status: "waiting", ask: "q1", flag: "on" }], identity) {
   await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
   const { interpretScreen } = await import("./screen.js");
   const { document, Event } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
@@ -281,6 +281,7 @@ async function observing(states, run, inner = "", root = {}, form = [{ id: "draf
   try {
     screen = await interpretScreen(document.getElementById("shell"), "http://localhost/", { screen: "home", files: { html: "home.html", css: "home.css", handlers: ["row-is.js"] }, states: ["populated"] }, batched(base), {}, {
       schema: Object.fromEntries(Object.keys(rows).map((table) => [table, { fields: [{ name: "id", type: "string", pk: true }] }])),
+      identity,
       actors: { quote: { via: "observe", table: "quote", field: "status", match: { id: "ask" }, event: "signal:quote." } },
     });
     await run({
@@ -742,7 +743,7 @@ Deno.test({
     try {
       screen = await interpretScreen(document.getElementById("shell"), "http://localhost/", { screen: "home", files: { html: "home.html", css: "home.css", handlers: [] }, states: ["populated"] }, store, {}, {
         schema: Object.fromEntries(Object.keys(rows).map((table) => [table, { fields: [{ name: "id", type: "string", pk: true }] }])),
-        actors: { quote: { via: "observe", table: "quote", field: "status", match: { id: "ask" }, event: "signal:quote." } },
+      actors: { quote: { via: "observe", table: "quote", field: "status", match: { id: "ask" }, event: "signal:quote." } },
       });
       await screen.settle();
       document.getElementById("seat").dispatchEvent(new Event("click"));
@@ -992,4 +993,23 @@ Deno.test({
     await screen.settle();
     assert.equal(rows.form.find((row) => row.id === "other").status, "pending");
   }, "<template data-item><span></span></template>"),
+});
+
+for (const refused of [false, true]) Deno.test({
+  name: `identity answers the issuing chart with ${refused ? "refused" : "identified"}`,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () => observing({
+    waiting: { on: { click: { target: "confirming", effect: { op: "identity", stepup: { level: "strong", maxAge: "5m" }, token: "erase" } } } },
+    confirming: { on: { identified: "confirmed", refused: "cancelled" } },
+    confirmed: {}, cancelled: {},
+  }, async ({ screen, rows, fire }) => {
+    await screen.settle();
+    fire("click");
+    await screen.settle();
+    assert.equal(rows.form[0].status, refused ? "cancelled" : "confirmed");
+  }, "", {}, undefined, async (policy) => {
+    assert.deepEqual(policy, { level: "strong", maxAge: "5m" });
+    if (refused) throw new DOMException("cancelled", "NotAllowedError");
+  }),
 });

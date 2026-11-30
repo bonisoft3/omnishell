@@ -44,6 +44,11 @@
 // cancel the terminal makes already belongs to.
 package terminal
 
+#StepUp: close({
+	level: "recent" | "strong"
+	maxAge: *"10m" | =~"^[1-9][0-9]*(s|m)$"
+})
+
 #Invoke: close({
 	src: string
 	id?: string
@@ -81,6 +86,10 @@ package terminal
 // Closed and pure: never arbitrary code, never touches DOM directly. The
 // four ops the store performs.
 #Effect: close({
+	op: "identity"
+	stepup: #StepUp
+	token?: string
+}) | close({
 	op:      #Machine.#MutationOp & ("create" | "update" | "delete" | "upsert")
 	entity?: string
 	token?:  string

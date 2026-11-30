@@ -306,7 +306,7 @@ async function tryRefreshSession(requestUrl, held, refreshUrl) {
   return inflightRefresh;
 }
 
-async function send(url, init, refreshUrl, retriedRefresh = false) {
+async function send(url, init, refreshUrl, retriedRefresh = false, identity, steppedUp = false) {
   if (init?.signal?.aborted) {
     throw init.signal.reason ?? new DOMException("aborted", "AbortError");
   }
@@ -333,6 +333,24 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
     if (!conflicted || sent >= CONFLICT_SENDS) break;
     await new Promise((resolve) => setTimeout(resolve, CONFLICT_FIRST_MS * 2 ** (sent - 1)));
   }
+  const denied = res.status === 401 && res.headers.get("content-type")?.includes("application/json")
+    ? await res.clone().json() : null;
+  if (denied?.code === "PT401" && denied.message === "insufficient_user_authentication") {
+    // PT401 is raised before the effect is claimed; this transaction made no
+    // change. Authentication failure and a lost response are not this retry.
+    if (!identity || steppedUp || electric || (sentBearer && sentBearer !== bearer)) return { res, conflicted };
+    const sameAccount = () => (currentSession()?.user?.id ?? null) === (sender?.user?.id ?? null);
+    if (!sameAccount()) throw new DOMException("the session changed while the request was out", "AbortError");
+    try {
+      await identity(JSON.parse(denied.details));
+    } catch (error) {
+      if (["NotAllowedError", "AbortError"].includes(error?.name) || [401, 403, 409].includes(error?.status)) return { res, conflicted };
+      throw error;
+    }
+    if (!sameAccount()) throw new DOMException("the session changed during step-up", "AbortError");
+    headers.set("Authorization", `Bearer ${token()}`);
+    return send(url, { ...init, headers }, refreshUrl, retriedRefresh, identity, true);
+  }
   // PostgREST answers a row security refusal (42501) with 401 too, and that
   // is the write's refusal, not the session's end. Electric's /v1/shape
   // answers an expired shape token with 401 so the stream re-mints at /auth/shape.
@@ -357,7 +375,7 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
       if (refreshed instanceof Response) return { res: refreshed.clone(), conflicted: false };
       if (refreshed) {
         headers.set("Authorization", `Bearer ${refreshed}`);
-        return send(url, { ...init, headers }, refreshUrl, true);
+        return send(url, { ...init, headers }, refreshUrl, true, identity, steppedUp);
       }
     }
     // Expired/invalid token: re-gate through the login screen. The reload
@@ -377,7 +395,7 @@ async function send(url, init, refreshUrl, retriedRefresh = false) {
   return { res, conflicted };
 }
 
-export async function http(url, init, refreshUrl = /** @type {string | undefined} */ (undefined)) {
+export async function http(url, init, refreshUrl = /** @type {string | undefined} */ (undefined), identity) {
   if ((init?.method ?? "GET") === "GET" && init?.cache !== "no-store") {
     const body = takeServedBody(url);
     if (body !== undefined) {
@@ -388,7 +406,7 @@ export async function http(url, init, refreshUrl = /** @type {string | undefined
   const headers = { ...init?.headers };
   const t = token();
   if (t) headers.Authorization = `Bearer ${t}`;
-  const { res, conflicted } = await send(url, { ...init, headers }, refreshUrl);
+  const { res, conflicted } = await send(url, { ...init, headers }, refreshUrl, false, identity);
   if (!res.ok) {
     const method = init?.method ?? "GET";
     const detail = await res.text();
@@ -564,7 +582,7 @@ export function refetchOnControl(container, urls, fetcher) {
 
 export function createStore(base = "", cfg = {}, {
   refreshUrl = /** @type {string | undefined} */ (undefined),
-  request = (url, init) => http(url, init, refreshUrl),
+  request = (url, init) => http(url, init, refreshUrl, cfg.identity),
   schedule: enqueue = later,
 } = {}) {
   servedToReader = cfg.mintedGuest === true;
@@ -619,7 +637,7 @@ export function createStore(base = "", cfg = {}, {
     electricUrl: `${base || globalThis.location?.origin || ""}/electric`,
     crudUrl: `${base}/crud`,
     authUrl: `${base}/auth`,
-    fetcher: (url, init) => send(url, init, refreshUrl).then(({ res }) => res),
+    fetcher: (url, init) => send(url, init, refreshUrl, false, cfg.identity).then(({ res }) => res),
     token,
     subject: userId,
     ...(sql ? { sql } : {}),

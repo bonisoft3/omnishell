@@ -35,7 +35,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, postJson, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -580,6 +580,20 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (!res.ok) throw new Error(`${res.status} POST ${cfg.auth.service}/signout`);
       },
     });
+    const refreshedProof = (next) => {
+      if (sessionOwner(next) !== sessionOwner(session)) throw new Error("step-up changed the account");
+      session = { ...session, ...next };
+      localStorage.setItem("pronto-token", JSON.stringify(session));
+      sessionLifecycle.setSession(session);
+    };
+    let identifying = null;
+    const identity = async (policy) => {
+      if (!cfg.auth?.service) throw new Error("identity needs the app's auth service");
+      while (identifying) await identifying;
+      const work = requireIdentity(cfg.auth.service, policy, refreshedProof);
+      identifying = work;
+      try { await work; } finally { identifying = null; }
+    };
     if (guestSession) {
       guestSession = guestSession.then((s) => {
         if (session === s) sessionLifecycle.setSession(s);
@@ -599,7 +613,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       session = s;
       localStorage.setItem("pronto-token", JSON.stringify(s));
       const box = nav?.querySelector(":scope > .shell-me");
-      if (box && offersSignin(cfg)) box.replaceWith(renderSession(s, cfg, store, chrome));
+      if (box && offersSignin(cfg)) box.replaceWith(renderSession(s, cfg, store, chrome, null, refreshedProof));
       syncAuthDOM(nav, s, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       localizeCurrentStrip?.();
       return s;
@@ -628,6 +642,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // reached, so another session gets a new one (becomeSession).
     const makeStore = () => createStore("", {
       ...cfg,
+      identity,
       appBase,
       mintedGuest,
       ensureSession: guestSession ? () => guestSession : null,
@@ -782,7 +797,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       const box = nav?.querySelector(":scope > .shell-me");
       if (box) {
         box.querySelector("[data-step]")?._release?.();
-        box.replaceWith(person ? renderSession(next, cfg, store, chrome)
+        box.replaceWith(person ? renderSession(next, cfg, store, chrome, null, refreshedProof)
           : offersSignin(cfg) ? renderSignin(cfg) : Object.assign(document.createElement("span"), { className: "shell-me" }));
       }
       localizeCurrentStrip();
@@ -831,7 +846,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       // A strip drawn for Privacy choices alone carries no account.
       if (cfg.nav === "none") servedBox?.remove();
       else if (session) {
-        const box = renderSession(session, cfg, store, chrome, servedBox);
+        const box = renderSession(session, cfg, store, chrome, servedBox, refreshedProof);
         if (box !== servedBox) {
           servedBox?.remove();
           nav.append(box);
@@ -966,7 +981,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (nav && cfg.nav !== "none") {
         const oldBox = nav.querySelector(":scope > .shell-me");
         oldBox?.querySelector("[data-step]")?._release?.();
-        const nextBox = renderSession(next, cfg, store, chrome);
+        const nextBox = renderSession(next, cfg, store, chrome, null, refreshedProof);
         if (oldBox) oldBox.replaceWith(nextBox);
         else nav.append(nextBox);
         localizeCurrentStrip();
@@ -1223,7 +1238,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           sessionLifecycle.setSession(next);
           signalName(next, nameOf(next.user.handle));
           renameAccount(next.user.id, next.user.handle);
-          box.replaceWith(renderSession(next, cfg, store, chrome));
+          box.replaceWith(renderSession(next, cfg, store, chrome, null, refreshedProof));
           localizeCurrentStrip();
           syncAuthDOM(nav, next, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
           nav.querySelector(":scope > .shell-me > :is(.shell-signin, .shell-person)")?.focus();
@@ -1583,6 +1598,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           ensureMessages,
           rowAttachments,
           locale,
+          identity,
           navigate: (href, options) => {
             const target = new URL(href, location.href);
             if (!fresh.committed && (target.origin !== location.origin || target.pathname !== location.pathname || target.search !== (location.search ?? ""))) fresh.navigating = true;

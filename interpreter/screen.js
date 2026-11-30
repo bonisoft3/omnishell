@@ -3132,6 +3132,22 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const applyEffects = async (effects, deliver, active, acknowledge) => {
       for (const eff of effects) {
         if (active && !active()) return false;
+        if (eff.op === "identity") {
+          if (!screenOpts.identity) throw new Error("identity needs the terminal's authentication");
+          let error;
+          try {
+            await screenOpts.identity(eff.stepup);
+          } catch (failure) {
+            if (![401, 403, 409].includes(failure?.status) && !["NotAllowedError", "AbortError"].includes(failure?.name)) throw failure;
+            error = failure;
+          }
+          if (active && !active()) return false;
+          const answer = { type: error ? "refused" : "identified", token: eff.token };
+          if (acknowledge) acknowledge(answer);
+          else for (const hear of machineAck) hear(answer);
+          if (error) return false;
+          continue;
+        }
         const entity = eff.entity ?? region.dataset.live;
         const id = eff.values?.id;
         if (!["upsert", "create", "update", "delete"].includes(eff.op)) {
@@ -3592,6 +3608,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         return {
           level: eff.level ?? 2,
           op: eff.op,
+          ...(eff.stepup ? { stepup: eff.stepup } : {}),
           entity: eff.entity ?? region.dataset.live,
           token,
           filter,
