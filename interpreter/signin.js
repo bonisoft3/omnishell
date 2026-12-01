@@ -296,6 +296,12 @@ export async function registerCeremony(service, token, name) {
   return session;
 }
 
+export async function enrollPasskey(service) {
+  const { state, ...options } = await postJson(`${service}/ways/passkey`, {});
+  const { response } = await createPasskey(options);
+  return postJson(`${service}/ways/passkey/verify`, { state, response });
+}
+
 /** A passkey the authenticator makes from a start's options, and the answer
  * its verify takes. */
 async function createPasskey(options) {
@@ -940,9 +946,7 @@ function waysSection(cfg, chrome, show, upgraded) {
       const passkey = said("button", "shell-way-passkey", "chrome_device");
       passkey.type = "button";
       passkey.addEventListener("click", () => change(async () => {
-        const { state, ...start } = await postJson(`${service}/ways/passkey`, {});
-        const { response } = await createPasskey(start);
-        await postJson(`${service}/ways/passkey/verify`, { state, response });
+        await enrollPasskey(service);
       }));
       options.push(passkey);
     }
