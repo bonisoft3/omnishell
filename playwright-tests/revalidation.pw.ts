@@ -1,4 +1,4 @@
-import { expect as browserExpect } from "npm:@playwright/test@1.61.1"
+import { expect as browserExpect } from "npm:@playwright/test@1.65.1"
 import { describe, expect, it, withPage } from "./harness.ts"
 import { createRenderer } from "../server/render.ts"
 

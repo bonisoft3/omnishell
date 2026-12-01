@@ -1,2 +1,2 @@
 "use strict";
-import "npm:ses@1.15.0";
+import "npm:ses@2.3.0";

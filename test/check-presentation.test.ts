@@ -1,5 +1,5 @@
 import { analyzeScreen } from "../check-presentation.ts";
-import { assertEquals } from "jsr:@std/assert@1.0.13";
+import { assertEquals } from "jsr:@std/assert@1.0.19";
 
 const html = `<div id="job" class="job" data-live="job" data-machine='{"field":"status","initial":"idle","states":{"idle":{"on":{"click@go":"running"}},"running":{"on":{"click@fail":"failed"}},"failed":{"on":{"click@go":"running"}}}}' data-status="{status}"><button id="go">Go</button><button id="fail">Fail</button></div>`;
 const styles = { "job.css": `.job[data-status="idle"] { color: black } .job[data-status="running"] { color: blue } .job[data-status="failed"] { color: red }` };

@@ -102,7 +102,7 @@ say:
           # workers read their own policy differently (a module worker's
           # imports answer to worker-src there). The probes paint with WebGL,
           # so a build without WebGPU still runs them; `pnpm dlx
-          # playwright@1.61.1 install firefox webkit` puts both engines where
+          # playwright@1.65.1 install firefox webkit` puts both engines where
           # harness.ts finds them. WebKit runs on macOS only: Playwright's
           # Linux WebKit is the GTK port, which gives a worker's OffscreenCanvas
           # no WebGL and an element no currentCSSZoom, and so is not the

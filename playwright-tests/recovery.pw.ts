@@ -3,8 +3,8 @@ import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { describe, expect, it, type Page, withPage } from "./harness.ts"
 import { addressRelease } from "../server/release-addresses.ts"
 import { posix } from "node:path"
-import { parse } from "npm:acorn@8.14.0"
-import { simple } from "npm:acorn-walk@8.3.4"
+import { parse } from "npm:acorn@8.19.0"
+import { simple } from "npm:acorn-walk@8.3.5"
 
 async function importClosure(roots: string[]): Promise<string[]> {
   const seen = new Set<string>()

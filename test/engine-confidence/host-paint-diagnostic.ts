@@ -1,4 +1,4 @@
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 import { localOrigin } from "./readiness.ts";
 const origin = localOrigin(Deno.args[0]);
 const b = await chromium.launch({ args: ["--ignore-certificate-errors"] });

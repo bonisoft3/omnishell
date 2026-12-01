@@ -1,6 +1,6 @@
 import { analyzeScreen, checkApp } from "../check-presentation.ts";
 import { resolveMachineMarkup } from "../interpreter/lint.ts";
-import { assertEquals } from "jsr:@std/assert@1.0.13";
+import { assertEquals } from "jsr:@std/assert@1.0.19";
 
 Deno.test("a synthetic selector on the Snapcards tree leaves removal unchecked", async () => {
   const root = new URL("../../../apps/snapcards/", import.meta.url);

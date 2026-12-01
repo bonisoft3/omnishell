@@ -5,7 +5,7 @@ import { ProgramError } from "./fragment.js";
 // contentWindow: linkedom has no
 // browsing context, and the bridge reads contentWindow per message precisely
 // so a navigated (or stubbed) frame is the one that gets answered.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const UNIT = { isolation: "realm", ports: { reads: ["article"], raises: { answer: { type: "object", fields: { uci: { type: "string", maxLength: 128 } } }, select: { type: "object", fields: { id: { type: "string", maxLength: 128 } } } } }, src: "shell/units/embed.html", note: "oEmbed host" };
 

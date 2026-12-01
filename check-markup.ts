@@ -30,7 +30,7 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any finding is reported.
 
-import { DOMParser } from "npm:linkedom@0.18.4";
+import { DOMParser } from "npm:linkedom@0.18.15";
 import { parseMarkup } from "./interpreter/markup.js";
 import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import {

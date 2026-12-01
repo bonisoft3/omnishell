@@ -16,7 +16,7 @@
 // advisory design findings at major/minor — tap targets below the AAA size,
 // focus-order nits — and a gate that fails on advice is muted within a week,
 // taking the criticals with it.
-import { parse as parseYaml } from "jsr:@std/yaml@1.0.5"
+import { parse as parseYaml } from "jsr:@std/yaml@1.3.0"
 
 import { optionalSegment } from "./interpreter/fragment.js"
 import { checkInteractiveOverlap } from "./src/lint/playwright/checks/interactive-overlap.ts"
@@ -814,7 +814,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
   // --self-test must stay runnable with no permissions.
-  const { chromium } = await import("npm:playwright@1.61.1")
+  const { chromium } = await import("npm:playwright@1.65.1")
   const base = await baseUrl(appDir)
   const shell = shellDoc(await Deno.readTextFile(`${appDir}/shell/shell.yaml`))
   const routes = routesFrom(shell)

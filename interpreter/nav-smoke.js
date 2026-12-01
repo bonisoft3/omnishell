@@ -3,7 +3,7 @@
 // decides whether a held screen resumes its scroll; without it the terminal
 // takes the click itself. Screens here carry no live regions, so no store
 // query runs and the cases stay about navigation.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { forgetFiles, templateHash } from "./screen.js";
 
 const CONFIG_YAML = `

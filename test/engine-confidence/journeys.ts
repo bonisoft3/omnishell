@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { chromium, type Page } from "npm:playwright@1.61.1";
+import { chromium, type Page } from "npm:playwright@1.65.1";
 const [app, base, label, out, runsText = "1"] = Deno.args;
 if (!["realworld", "truco"].includes(app) || !base || !label || !out) {
 	throw Error("app base label output [runs] required");

@@ -9,7 +9,7 @@ export const noUnconstrainedPosition: Rule.RuleModule = {
     docs: { description: "Disallow fixed/sticky positioning outside layout components" },
   },
   create(context) {
-    const filename = context.filename ?? context.getFilename()
+    const filename = context.filename
     if (matchesFilePattern(filename, LAYOUT_FILE_PATTERNS)) {
       return {}
     }

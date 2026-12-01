@@ -3,7 +3,7 @@ import { batched } from "./batched-store.js";
 // by the terminal through the same step() path as a Jessie reduce, against a
 // linkedom screen and a fake store. The colour-cycling button is the whole
 // idiom: markup alone, no handler module, no data-empty-row.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const MACHINE =
   '{"field":"hue","initial":"warm","states":{"warm":{"on":{"click":"cool"}},"cool":{"on":{"click":"sun"}},"sun":{"on":{"click":"warm"}}}}';
@@ -106,7 +106,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, calls } = boot(screenHtml(MACHINE));
     const { interpretScreen } = await import("./screen.js");
 
@@ -136,7 +136,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const stuck =
       '{"field":"hue","initial":"warm","states":{"warm":{"on":{"click":"cool"}},"cool":{"on":{}},"sun":{"on":{}}}}';
     const { document, Event, store, calls } = boot(screenHtml(stuck));
@@ -160,7 +160,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, calls } = boot(screenHtml(MACHINE));
     const { interpretScreen } = await import("./screen.js");
 
@@ -187,7 +187,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const html = screenHtml(MACHINE).replace(
       'data-filter="id=eq.the"',
       'data-filter="id=eq.m1&amp;game_id=eq.g1"',
@@ -220,7 +220,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const html = screenHtml(MACHINE, ' data-empty-row=\'{"id":"the","hue":"warm","label":"lamp"}\'');
     const { document, Event, store, calls } = boot(html);
     const { interpretScreen } = await import("./screen.js");
@@ -250,7 +250,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const html = screenHtml(MACHINE, ' data-empty-row=\'{"id":"the","hue":"warm","label":"lamp"}\'');
     const { document, Event, store, calls, rows } = boot(html);
     const { interpretScreen } = await import("./screen.js");
@@ -275,7 +275,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const html = screenHtml(MACHINE).replace('data-filter="id=eq.the"', 'data-filter="status=eq.on"');
     const { document, store } = boot(html);
     const { interpretScreen } = await import("./screen.js");
@@ -296,7 +296,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const html = screenHtml(MACHINE, ' data-on-mutation="log"').replace(
       "</section>",
       "</section>",
@@ -341,7 +341,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, calls } = boot(
       screenHtml(MACHINE, ' data-on-mutation="log"'),
       `const reduce = ({ context, event }) => event.type === "refused"
@@ -380,7 +380,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, calls } = boot(
       screenHtml(MACHINE, ' data-on-mutation="log"'),
       `const reduce = ({ context, event }) => event.type === "refused"
@@ -423,7 +423,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const machine =
       '{"field":"hue","initial":"warm","states":{"warm":{"on":{"refused":"sun"}},"sun":{"on":{}}}}';
     const html = `<section class="screen" data-screen="demo">
@@ -474,7 +474,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const timed = '{"field":"hue","initial":"warm","states":{"warm":{"after":{"60":"cool"}},"cool":{"on":{}}}}';
     const { document, store, calls } = boot(screenHtml(timed));
     const { interpretScreen } = await import("./screen.js");
@@ -495,7 +495,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const timed = '{"field":"hue","initial":"warm","states":{"warm":{"after":{"60":"cool"}},"cool":{"on":{}}}}';
     const { document, store, calls } = boot(screenHtml(timed));
     const { interpretScreen } = await import("./screen.js");

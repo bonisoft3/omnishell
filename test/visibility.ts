@@ -24,7 +24,7 @@
 // author rule may key on an enclosing popover's open state
 // (`.a:popover-open .b`): an ancestor is opened before its descendants are
 // asked whether they are shut, so opening it opens them too.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import type { Route } from "./screen-harness.ts";
 
 /** The element surface this module reads, structurally: test/deno.json carries

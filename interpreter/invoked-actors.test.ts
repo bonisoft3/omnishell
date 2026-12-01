@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createActor, createMachine, fromCallback } from "npm:xstate@5.32.6";
+import { createActor, createMachine, fromCallback } from "npm:xstate@5.33.4";
 import { canonical } from "../test/canonical.ts";
 import { invokedActors, invocationSpecs } from "./invoked-actors.js";
 import { machineEngine } from "./machine-engine.js";

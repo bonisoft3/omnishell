@@ -11,8 +11,8 @@
 // Nothing here knows an app. The app dir is an argument, and what a screen
 // means is the caller's.
 
-import { parseHTML } from "npm:linkedom@0.18.4";
-import "npm:fake-indexeddb@6.2.5/auto";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import "npm:fake-indexeddb@6.2.8/auto";
 import { load as parseYaml } from "../interpreter/vendor/js-yaml.js";
 import { screenEnv } from "../interpreter/fragment.js";
 import { type Call, fakeDataSync, type FakeDataSync } from "./data-sync-fake.ts";

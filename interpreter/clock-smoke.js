@@ -5,7 +5,7 @@
 // arrow that raises its way out reading as not; and a reset over a queue some
 // screen still owns is refused.
 import { batched } from "./batched-store.js";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 // The knobs screen.js reads once, at evaluation.
 globalThis.location = new URL("http://screen.test/?clock=manual&seed=7");
@@ -258,7 +258,7 @@ const DRAWERS_HTML = `<section class="screen" data-screen="draws">
 
 // Mounts the two drawers and clicks them in `order`; what each drew.
 async function drawnIn(order, source = DRAWER) {
-  await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+  await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
   const { document, Event } = parseHTML(
     "<!doctype html><html><head></head><body><div id=shell></div></body></html>",
   );

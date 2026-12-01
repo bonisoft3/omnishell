@@ -14,7 +14,7 @@ const BANNED_IMPORTS: Record<string, string> = {
 export const noFetchInComponents: Rule.RuleModule = {
   meta: { type: "problem", docs: { description: "Ban fetch, useEffect with deps, and state libraries in components" } },
   create(context) {
-    const filename = context.filename ?? context.getFilename()
+    const filename = context.filename
     if (!matchesFilePattern(filename, COMPONENT_PATTERNS)) return {}
     if (matchesFilePattern(filename, UI_PRIMITIVE_PATTERNS)) return {}
     return {

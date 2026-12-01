@@ -10,11 +10,11 @@
 // resolve against the source's base; nothing is combined, rewritten or
 // minified but a stylesheet's references to its siblings.
 import * as path from 'node:path'
-import { parseHTML } from 'npm:linkedom@0.18.4'
-import { parse } from 'npm:acorn@8.14.0'
-import { simple } from 'npm:acorn-walk@8.3.4'
-// @ts-types="npm:@types/css-tree@2.3.10"
-import * as cssTree from 'npm:css-tree@3.1.0'
+import { parseHTML } from 'npm:linkedom@0.18.15'
+import { parse } from 'npm:acorn@8.19.0'
+import { simple } from 'npm:acorn-walk@8.3.5'
+// @ts-types="npm:@types/css-tree@3.2.0"
+import * as cssTree from 'npm:css-tree@3.2.1'
 
 import { skeletonRoutes } from '../interpreter/preloads.js'
 import { hasStrip, stripRoutes } from '../interpreter/chrome.js'

@@ -12,7 +12,7 @@
 // timers alone carry it to `end`, unless one was taken from the state that
 // owned it.
 import assert from "node:assert/strict";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { batched } from "./batched-store.js";
 
 // screen.js reads its clock once, at evaluation.
@@ -147,7 +147,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const previousDocument = globalThis.document, previousFetch = globalThis.fetch;
     try {
       // SEED and STEPS replay one sequence a failure named; SEEDS widens the draw.

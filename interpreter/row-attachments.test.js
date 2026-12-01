@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { createRowAttachments } from "./row-attachments.js";
 import { batched } from "./batched-store.js";
 

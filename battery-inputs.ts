@@ -1,4 +1,4 @@
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 
 export type PropertyFor<T> = (predicate: (input: T) => boolean) => fc.IProperty<[T]>;
 
@@ -29,7 +29,7 @@ export function sharedInputs<T>(inputs: fc.Arbitrary<T>): PropertyFor<T> {
       shrink: (value) => property.shrink(value.context instanceof DeferredShrink
         ? property.generate(value.context.random.clone(), value.context.runId)
         : value),
-      run: (value, withoutHooks) => property.run(value, withoutHooks),
+      run: (value) => property.run(value),
       runBeforeEach: () => property.runBeforeEach?.(),
       runAfterEach: () => property.runAfterEach?.(),
     };

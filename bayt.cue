@@ -218,7 +218,7 @@ _omnishell: bayt.#project & {
 		"generate": sayt.generate & {deps: [":bundle"], cmd: "builtin": do: "nu -c \"null\""}
 
 		// The raster terminal (server/raster.ts): one seat's frame drawn in
-		// the Chromium Playwright 1.61.1 pins, by the deno the toolchain pins.
+		// the Chromium Playwright 1.65.1 pins, by the deno the toolchain pins.
 		"raster-image": {
 			visibility: "public"
 			cmd: "builtin": null
@@ -238,7 +238,7 @@ _omnishell: bayt.#project & {
 					test: ["CMD", "deno", "eval", "const r = await fetch('http://127.0.0.1:\(_rasterPort)/health'); Deno.exit(r.ok ? 0 : 1)"]
 					interval: "5s", timeout: "3s", retries: 6, start_period: "10s"
 				}
-				entrypoint: ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-net", "--allow-env", "--allow-read", "--allow-write=/tmp", "--allow-run", "--allow-sys", "server/raster.ts"]
+				entrypoint: ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-all", "server/raster.ts"]
 			}
 			compose: {
 				manual: true
@@ -293,7 +293,7 @@ project: _omnishell
 
 // The image the raster terminal runs in: Playwright's, at the version the
 // browser suites pin, so the Chromium it draws with is the one they test.
-_playwright: "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48"
+_playwright: "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579"
 _rasterPort: 8091
 // terminal.cue's #Render.image: the deno the toolchain pins.
 _deno: "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432"

@@ -45,7 +45,7 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any finding above the advisory band is reported.
 
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 import { sharedInputs, type PropertyFor } from "./battery-inputs.ts";
 import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import { buildEndowments, ensureSes, evaluateCaged, SAFE_ENDOWMENTS } from "./interpreter/jessie.js";

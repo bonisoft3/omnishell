@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { batched } from "./batched-store.js";
 
 Deno.test({
@@ -7,7 +7,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document, Event } = parseHTML("<!doctype html><html><head></head><body><div id='shell'></div></body></html>");
     const previousDocument = globalThis.document;
@@ -145,7 +145,7 @@ for (const initialState of [undefined, ""]) Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
     const previousDocument = globalThis.document;
@@ -184,7 +184,7 @@ for (const changedIdentity of [true, false]) Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
     const previousDocument = globalThis.document, previousFetch = globalThis.fetch;
@@ -235,7 +235,7 @@ for (const changedIdentity of [true, false]) Deno.test({
 // A chart observing a row that stands at `asking`, mounted on the state that
 // invokes the observation. `told` counts the signal arrows the chart took.
 async function observing(states, run, inner = "", root = {}, form = [{ id: "draft", status: "waiting", ask: "q1", flag: "on" }], identity) {
-  await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+  await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
   const { interpretScreen } = await import("./screen.js");
   const { document, Event } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
   const previousDocument = globalThis.document, previousFetch = globalThis.fetch;
@@ -417,7 +417,7 @@ for (const [shape, inner] of [["slot", '<button id="go">Go</button>'], ["list", 
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document, Event } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
     const previousDocument = globalThis.document, previousFetch = globalThis.fetch;
@@ -713,7 +713,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document, Event } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
     const previousDocument = globalThis.document, previousFetch = globalThis.fetch;
@@ -931,7 +931,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const { document } = parseHTML("<html><head></head><body><main id='shell'></main></body></html>");
     const previousDocument = globalThis.document, previousFetch = globalThis.fetch;

@@ -1,4 +1,4 @@
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FuelMeter } from "./fuel-meter.ts";

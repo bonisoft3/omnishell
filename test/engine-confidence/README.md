@@ -160,7 +160,7 @@ mise x -- deno run -A --no-config \
 ```
 
 The server serves app assets from the supplied app directory and all extensionless
-routes from the package document. Bindings stay on loopback. Playwright 1.61.1
+routes from the package document. Bindings stay on loopback. Playwright 1.65.1
 and its Chromium must be installed. Replace `realworld` with `truco` for the game
 journey. Do not suppress its failed presence request to manufacture a passing run.
 

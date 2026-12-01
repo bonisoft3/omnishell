@@ -7,7 +7,7 @@ import { batched } from "./batched-store.js";
 // from one authored shape, terminating when a leaf's child read returns no
 // rows. A data-template naming nothing throws at hydrate, before any region
 // reads.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const THREAD_HTML = `<section class="screen" data-screen="thread">
   <ul class="thread" data-live="comment" data-filter="parent_id=eq.root">

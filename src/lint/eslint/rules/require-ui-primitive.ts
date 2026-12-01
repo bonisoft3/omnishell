@@ -16,7 +16,7 @@ const BANNED_ATTRIBUTES: Record<string, { attr: string; message: string }[]> = {
 export const requireUiPrimitive: Rule.RuleModule = {
   meta: { type: "problem", docs: { description: "Require shadcn/ui primitives instead of raw HTML interactive elements" } },
   create(context) {
-    const filename = context.filename ?? context.getFilename()
+    const filename = context.filename
     if (matchesFilePattern(filename, UI_PRIMITIVE_PATTERNS)) return {}
     return {
       JSXOpeningElement(node: any) {

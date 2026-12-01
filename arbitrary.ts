@@ -11,7 +11,7 @@
 // column's arbitrary is built from its supported field domain. Cross-field
 // invariants and producer preconditions require relational witnesses.
 
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 
 /** A column's value domain, as shell.yaml states it. */
 export type FieldBounds = {
@@ -102,11 +102,11 @@ export function arbitraryField(field: FieldDef, bounds: FieldBounds): fc.Arbitra
   }
 
   if (field.type === "timestamptz") {
-    return fc.date().map((d) => d.toISOString());
+    return fc.date({ noInvalidDate: true }).map((d) => d.toISOString());
   }
 
   if (field.type === "timestamp") {
-    return fc.date({ min: new Date("0001-01-01"), max: new Date("9999-12-31") })
+    return fc.date({ min: new Date("0001-01-01"), max: new Date("9999-12-31"), noInvalidDate: true })
       .map((d) => d.toISOString().replace("Z", "000Z"));
   }
   if (field.type === "double") return fc.double({ noNaN: true, noDefaultInfinity: true });
@@ -137,7 +137,7 @@ export function arbitraryField(field: FieldDef, bounds: FieldBounds): fc.Arbitra
     });
   }
   if (field.type === "date") {
-    return fc.date({ min: new Date("1970-01-01"), max: new Date("2099-12-31") }).map((d) => d.toISOString().slice(0, 10));
+    return fc.date({ min: new Date("1970-01-01"), max: new Date("2099-12-31"), noInvalidDate: true }).map((d) => d.toISOString().slice(0, 10));
   }
 
   if (field.type === "bool") {

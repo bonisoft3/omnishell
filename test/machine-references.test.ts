@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import assert from "node:assert/strict";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { resolveMachineReferences } from "../interpreter/row-attachments.js";
 import { resolveMachineMarkup, machineRegions } from "../interpreter/lint.ts";
 import { projectApp, projectScreen } from "../read-markup.ts";

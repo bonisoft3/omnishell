@@ -3,7 +3,7 @@
 // in SES receives an AST for anything that binds and the unescaped text for
 // anything that does not — one apostrophe rule for both.
 
-import { parse, TYPE } from "npm:@formatjs/icu-messageformat-parser@3.5.20";
+import { parse, TYPE } from "npm:@formatjs/icu-messageformat-parser@3.5.23";
 
 export type LiteralNode = { type: 0; value: string };
 export type ArgumentNode = { type: 1; value: string };

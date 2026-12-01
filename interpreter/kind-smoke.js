@@ -6,7 +6,7 @@ import { batched } from "./batched-store.js";
 // holds no fallback shape. A surviving row whose matched template changes
 // re-stamps its node from the new template, and DOM-private state goes with
 // the old node.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const SCREEN_HTML = `<section class="screen" data-screen="feed">
   <ul class="feed" data-live="entry">

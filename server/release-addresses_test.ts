@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 import assert from 'node:assert/strict'
 import * as path from 'node:path'
-import { parseHTML } from 'npm:linkedom@0.18.4'
+import { parseHTML } from 'npm:linkedom@0.18.15'
 import { addressRelease, parseIceServers } from './release-addresses.ts'
 import { compileCatalog } from '../interpreter/vendor/messages.js'
 

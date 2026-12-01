@@ -1,4 +1,4 @@
-import "npm:fake-indexeddb@6.2.5/auto"
+import "npm:fake-indexeddb@6.2.8/auto"
 
 // Deno backs localStorage with one shared SQLite file across --parallel workers, causing lock contention and cross-test token races.
 const backing = new Map<string, string>()

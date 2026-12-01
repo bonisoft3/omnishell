@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 import { arbitraryField, type FieldDef } from "../arbitrary.ts";
 import { boundTypes } from "./type-table.ts";
 

@@ -3,7 +3,7 @@
 // :params and never spells a path — which is the only way one app serves
 // /regras and /es/reglas from one screen.
 import { describe, expect, it } from "@test/harness"
-import { parseHTML } from "npm:linkedom@0.18.4"
+import { parseHTML } from "npm:linkedom@0.18.15"
 import { requiredParams, routeAt, routeHref, routePattern } from "../interpreter/fragment.js"
 import { drawStrip, localizeStrip, stripRoutes } from "../interpreter/chrome.js"
 import { formParams, routeParams } from "../interpreter/screen.js"

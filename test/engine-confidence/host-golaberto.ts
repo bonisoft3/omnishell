@@ -1,4 +1,4 @@
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 import assert from "node:assert/strict";
 import { localhostDoor } from "../localhost-door.ts";
 import {

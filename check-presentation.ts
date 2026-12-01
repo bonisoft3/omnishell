@@ -3,7 +3,7 @@
 import { resolveMachineMarkup } from "./interpreter/lint.ts";
 import { checkAria, type AriaObligation } from "./check-aria.ts";
 import { expandTemplates } from "./expand-templates.ts";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 

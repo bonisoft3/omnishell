@@ -7,7 +7,7 @@
 // converts, the fixture host adapter — which evaluates no module — binds the
 // column's text, and a screen naming a module its route does not carry fails,
 // because that is a broken declaration rather than a host that evaluates none.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { batched } from "./batched-store.js";
 
 const SCREEN_HTML = `<section class="screen" data-screen="edit">

@@ -8,7 +8,7 @@ import { batched } from "./batched-store.js";
 // The test states that behaviourally rather than by counting calls: it writes
 // into a rendered node by hand and asserts the write survives a refresh that
 // did not name that row — and does not survive one that did.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const SCREEN_HTML = `<section class="screen" data-screen="wall">
   <ul class="cards" data-live="note" data-order="created_at.desc">

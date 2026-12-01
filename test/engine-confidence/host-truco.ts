@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { localOrigin, presented, prontoReady } from "./readiness.ts";
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 const base = localOrigin(Deno.args[0]),
 	out = Deno.args[1] ?? await Deno.makeTempDir({ prefix: "truco-host-" });
 await Deno.mkdir(out, { recursive: true });

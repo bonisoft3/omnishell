@@ -3,7 +3,7 @@
 // The WebAuthn ceremony is not exercised —
 // the guest door needs no authenticator, which is what makes this drivable
 // here, as in login-smoke.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 import { FIXTURE_CARRIERS } from "./fixture-types.js";
 

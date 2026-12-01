@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@test/harness";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { CONSENT_DISMISSED_KEY, CONSENT_KEY, CONSENT_SHOW_DELAY_MS, signalsOf, startConsent } from "../interpreter/consent.js";
 import { chromeText } from "../interpreter/chrome.js";
 

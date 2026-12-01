@@ -5,7 +5,7 @@ import { batched } from "./batched-store.js";
 // untouched while the description is unchanged. A renderer is a pure
 // (value) => nodes function, so everything a renderer could get wrong is
 // decided here and asserted here.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const assert = (cond, msg) => {
   if (!cond) throw new Error(`smoke failed: ${msg}`);

@@ -3,7 +3,7 @@
 // exercised — deno has no authenticator,
 // and the ceremony belongs to the auth service's own tests; the guest door
 // needs none, which is what makes the second case drivable here.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const CONFIG_YAML = `
 app: smoke

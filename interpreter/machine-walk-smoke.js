@@ -3,7 +3,7 @@ import { batched } from "./batched-store.js";
 // leaves — every arrow of the fib specimen fires, including the guard's
 // numeric branch (driven to, not solved), the after arrow, and the root
 // refused arrow. The specimen's cap is small so the drive converges fast.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { walkMachine } from "../test/walker.ts";
 
 const MACHINE = {
@@ -64,7 +64,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event } = parseHTML(
       "<!doctype html><html><head></head><body><div id=shell></div></body></html>",
     );

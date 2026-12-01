@@ -55,7 +55,7 @@
 // the run exits 1 having printed nothing: a partial projection would be read
 // as an app whose screens say less than they do.
 
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { markupViolations } from "./interpreter/markup.js";
 import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
 import { machineShape, parseFilterSpec } from "./interpreter/fragment.js";

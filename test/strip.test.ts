@@ -3,7 +3,7 @@
 // counting only some ways in once took the strip, and the only way to sign in,
 // from an app whose one route signs in through Google.
 import { describe, expect, it } from "@test/harness";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { CHROME_ICONS, drawStrip, hasStrip, localizeStrip } from "../interpreter/chrome.js";
 import { checkChrome } from "../check-i18n.ts";
 

@@ -3,7 +3,7 @@
 // an image, its text and the controls drawn on it.
 //
 //   PORT=8091 deno run --frozen --cached-only --config server/deno.json \
-//     --allow-net --allow-env --allow-read --allow-write --allow-run --allow-sys server/raster.ts
+//     --allow-all server/raster.ts
 //
 // POST /raster {html, viewport: {width, height, scale}, selector} answers
 // {png, description, controls}: the PNG (base64) and innerText of the one

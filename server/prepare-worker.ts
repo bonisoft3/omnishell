@@ -1,4 +1,4 @@
-import { parse } from 'npm:acorn@8.14.0'
+import { parse } from 'npm:acorn@8.19.0'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 

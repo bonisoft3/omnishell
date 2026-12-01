@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 import { sharedInputs } from "../battery-inputs.ts";
 import { callSites, checkApp, exercise } from "../check-battery.ts";
 

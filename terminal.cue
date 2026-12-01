@@ -78,13 +78,13 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 // The raster terminal (server/raster.ts): one seat's projection drawn in
 // Chromium as a frame — an image, its text and the controls drawn on it.
 #Raster: {
-	playwright: "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48"
+	playwright: "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579"
 	deno:       #Render.image
 	home:       #Render.home
 	workdir:    "/raster"
 	port:       8091
 	cache:      "deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts"
-	command:    ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-net", "--allow-env", "--allow-read", "--allow-write=/tmp", "--allow-run", "--allow-sys", "server/raster.ts"]
+	command:    ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-all", "server/raster.ts"]
 	health:     "http://127.0.0.1:8091/health"
 }
 

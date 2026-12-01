@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 
 Deno.test("early contenteditable edits survive adoption without repeating editing keys", async () => {
 	const browser = await chromium.launch();

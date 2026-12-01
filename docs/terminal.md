@@ -318,7 +318,7 @@ Raster writes no row and reads none: it is level 0
 ([`raster.pw.ts`](../playwright-tests/raster.pw.ts)).
 
 Its image is bayt's `raster-image` target (and `terminal.cue` `#Raster`):
-Playwright 1.61.1's image, pinned by digest, with the toolchain's deno copied
+Playwright 1.65.1's image, pinned by digest, with the toolchain's deno copied
 in, run as `pwuser` on port 8091 with a health check.
 
 ## Rejected

@@ -1,5 +1,5 @@
-import { parseHTML } from "npm:linkedom@0.18.4";
-import { assert, assertRejects, assertThrows } from "jsr:@std/assert";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import { assert, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import "./vendor/ses.umd.min.js";
 import { createReadOnlyMembrane } from "./membrane.js";
 

@@ -1,4 +1,4 @@
-import { chromium, type Page } from "npm:playwright@1.61.1";
+import { chromium, type Page } from "npm:playwright@1.65.1";
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import {

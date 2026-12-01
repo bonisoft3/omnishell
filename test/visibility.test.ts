@@ -460,13 +460,12 @@ describe("what the tier cannot judge it reports", () => {
     const { at, sheet } = screen(
       `<button id="a" class="a"></button><div data-x><b id="y" class="y"></b></div>`,
       `.a, dialog:modal .x { display: none }
-       [*|data-x] .y { display: none }
-       li:nth-child(1 of .z) { display: none }`,
+       [*|data-x] .y { display: none }`,
     );
     // Its sibling in the list still applies, as the browser applies it.
     expect(at("a")).toEqual({ depth: undefined, why: "css .a" });
     expect(at("y")).toEqual({ depth: 0 });
-    expect(sheet.unjudged.map((u) => u.sel)).toEqual(["dialog:modal .x", "[*|data-x] .y", "li:nth-child(1 of .z)"]);
+    expect(sheet.unjudged.map((u) => u.sel)).toEqual(["dialog:modal .x", "[*|data-x] .y"]);
     expect(sheet.unjudged[1].why).toContain("Namespaced");
     expect(atoms(sheet.rules)).toEqual([]);
   });

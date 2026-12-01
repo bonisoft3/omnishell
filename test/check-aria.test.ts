@@ -1,5 +1,5 @@
-import { parseHTML } from "npm:linkedom@0.18.4";
-import { assertEquals } from "jsr:@std/assert@1.0.13";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import { assertEquals } from "jsr:@std/assert@1.0.19";
 import { checkAria } from "../check-aria.ts";
 
 const check = (html: string, completeDocument = false) => checkAria(parseHTML(html).document, { path: "test.html", phase: "declaration", completeDocument });

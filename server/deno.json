@@ -1,7 +1,7 @@
 {
   "imports": {
-    "linkedom": "npm:linkedom@0.18.4",
-    "playwright": "npm:playwright@1.61.1"
+    "linkedom": "npm:linkedom@0.18.15",
+    "playwright": "npm:playwright@1.65.1"
   },
   "nodeModulesDir": "none"
 }

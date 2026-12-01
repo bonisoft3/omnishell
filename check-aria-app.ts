@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { checkAria, type AriaObligation } from "./check-aria.ts";
 
 export async function checkApp(appDir: string): Promise<{ obligations: AriaObligation[]; checked: number }> {

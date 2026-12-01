@@ -1,6 +1,6 @@
 // Exercise the delivered SES bundle, lockdown and cage evaluation in the
 // headless DOM, which cannot execute page scripts.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { parseFilter } from "./fragment.js";
 import { batched } from "./batched-store.js";
 

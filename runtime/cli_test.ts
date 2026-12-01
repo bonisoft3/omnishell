@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expandGlob } from "jsr:@std/fs@1.0.19/expand-glob";
+import { expandGlob } from "jsr:@std/fs@1.0.24/expand-glob";
 
 const decoder = new TextDecoder();
 
