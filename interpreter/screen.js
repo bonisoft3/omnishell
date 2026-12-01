@@ -1794,7 +1794,7 @@ function bindingPlan(root) {
   const walk = (el, path, bindable, owned) => {
     const step = {
       path,
-      attr: bindable && (hasBoundAttribute(el) || el.hasAttribute("data-image-src")),
+      attr: bindable && (hasBoundAttribute(el) || el.hasAttribute("data-image-src") || (el.hasAttribute("data-route") && el.localName !== "form")),
       text: bindable && el.hasAttribute("data-text"),
       event: owned && onAttrs(el).length > 0,
       open: owned && (el.hasAttribute("data-text-format") || el.hasAttribute("data-hatch")),
@@ -1856,115 +1856,114 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
   // (singletons) re-bind on every refresh, so originals are stashed.
   let stash = el._prontoAttrs;
   const attrs = el.attributes ?? [];
-  if (stash === undefined) {
-    if (!hasBoundAttribute(el)) return;
-    stash = el._prontoAttrs = {};
-  }
-  // The names to consider are the element's attributes AND every name already
-  // stashed. A binding that resolved to nothing had its attribute removed —
-  // an empty boolean is absent, an empty href is not a URL — and iterating
-  // only what is present would never visit it again, leaving it dead at the
-  // first empty value it ever took.
-  const names = new Set([...attrs].map((a) => a.name));
-  for (const name of Object.keys(stash)) names.add(name);
-  for (const name of names) {
-    if (regionAttr(name)) continue;
-    const template = stash[name] ?? el.getAttribute(name);
-    if (template === null || !PLACEHOLDER.test(template)) continue;
-    stash[name] = template;
-    const attr = { name, value: template };
-    // The fixture adapter: an interpolated img src would fire a real request
-    // the moment it is set; a transparent pixel keeps the layout box instead.
-    if (ctx.inert && el.localName === "img" && (attr.name === "src" || attr.name === "data-image-src")) {
-      el.setAttribute("src", BLANK_PIXEL);
-      continue;
-    }
-    if (attr.name === "data-value") {
-      if (el.type === "hidden") continue; // resolved at submit (resolveHidden)
-      // Unsent edits are not the store's to overwrite. Regions re-bind on
-      // any change to their table, so pinning a note elsewhere on the
-      // screen would otherwise wipe an unsaved body — and waiting for focus
-      // is not enough, because the wipe lands just as happily on text the
-      // user typed and then clicked away from. The control stays untouched
-      // until its form submits or resets, which is what clears the mark.
-      // Checkboxes are exempt: their value IS the state, and a refused
-      // toggle has to roll back where the user can see it. So is any control
-      // whose form submits on change, for the same reason: the reader's pick
-      // was the write, there is no unsent edit to protect, and a focused
-      // select left un-bound goes on showing a value the row no longer holds.
-      // A machine's control is the other exception: its arrows write every
-      // keystroke into the row, so the row is what the reader typed, and a
-      // machine that clears the column must clear the control. Only focus
-      // holds it, so a rebind never moves the caret under the reader.
-      const machined = el.closest("[data-machine]") !== null;
-      if (machined && el === document.activeElement) continue;
-      if (!machined && el.type !== "checkbox" && !submitsOnChange(el.closest("form"))) {
-        if (el._prontoDirty || el === document.activeElement) continue;
-        guardEdits(el);
-      }
-      if (el.type === "checkbox") {
-        el.checked = Boolean(lookup(template.slice(1, -1), ctx));
+  if (stash !== undefined || hasBoundAttribute(el)) {
+    stash ??= (el._prontoAttrs = {});
+    // The names to consider are the element's attributes AND every name already
+    // stashed. A binding that resolved to nothing had its attribute removed —
+    // an empty boolean is absent, an empty href is not a URL — and iterating
+    // only what is present would never visit it again, leaving it dead at the
+    // first empty value it ever took.
+    const names = new Set([...attrs].map((a) => a.name));
+    for (const name of Object.keys(stash)) names.add(name);
+    for (const name of names) {
+      if (regionAttr(name)) continue;
+      const template = stash[name] ?? el.getAttribute(name);
+      if (template === null || !PLACEHOLDER.test(template)) continue;
+      stash[name] = template;
+      const attr = { name, value: template };
+      // The fixture adapter: an interpolated img src would fire a real request
+      // the moment it is set; a transparent pixel keeps the layout box instead.
+      if (ctx.inert && el.localName === "img" && (attr.name === "src" || attr.name === "data-image-src")) {
+        el.setAttribute("src", BLANK_PIXEL);
         continue;
       }
-      // The inverse of what values() reads back: a group's members share one
-      // name and the checked one carries the column, so binding checks the
-      // member whose value the column already holds and a round trip is a
-      // fixed point.
-      if (el.type === "radio") {
-        el.checked = String(lookup(template.slice(1, -1), ctx) ?? "") === el.value;
+      if (attr.name === "data-value") {
+        if (el.type === "hidden") continue; // resolved at submit (resolveHidden)
+        // Unsent edits are not the store's to overwrite. Regions re-bind on
+        // any change to their table, so pinning a note elsewhere on the
+        // screen would otherwise wipe an unsaved body — and waiting for focus
+        // is not enough, because the wipe lands just as happily on text the
+        // user typed and then clicked away from. The control stays untouched
+        // until its form submits or resets, which is what clears the mark.
+        // Checkboxes are exempt: their value IS the state, and a refused
+        // toggle has to roll back where the user can see it. So is any control
+        // whose form submits on change, for the same reason: the reader's pick
+        // was the write, there is no unsent edit to protect, and a focused
+        // select left un-bound goes on showing a value the row no longer holds.
+        // A machine's control is the other exception: its arrows write every
+        // keystroke into the row, so the row is what the reader typed, and a
+        // machine that clears the column must clear the control. Only focus
+        // holds it, so a rebind never moves the caret under the reader.
+        const machined = el.closest("[data-machine]") !== null;
+        if (machined && el === document.activeElement) continue;
+        if (!machined && el.type !== "checkbox" && !submitsOnChange(el.closest("form"))) {
+          if (el._prontoDirty || el === document.activeElement) continue;
+          guardEdits(el);
+        }
+        if (el.type === "checkbox") {
+          el.checked = Boolean(lookup(template.slice(1, -1), ctx));
+          continue;
+        }
+        // The inverse of what values() reads back: a group's members share one
+        // name and the checked one carries the column, so binding checks the
+        // member whose value the column already holds and a round trip is a
+        // fixed point.
+        if (el.type === "radio") {
+          el.checked = String(lookup(template.slice(1, -1), ctx) ?? "") === el.value;
+          continue;
+        }
+        // A control's value is the control's own spelling and a column's is its
+        // canonical type; data-value-adapter names the module that maps between them,
+        // and a control naming none binds the column's text unchanged
+        // (plugins/omnishell/REFERENCE.md#adapters).
+        const adapter = adapterOf(el, ctx);
+        if (adapter !== undefined) {
+          const value = adapter.format(interpolate(template, ctx), { zone: ctx.timeZone, locale: localeOf(ctx) });
+          el.value = value;
+          if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
+          continue;
+        }
+        // The property, not the attribute: once a reader has typed, the
+        // attribute no longer moves what the control shows.
+        if (el.localName === "textarea" || el.localName === "select" || el.localName === "input") {
+          const value = interpolate(template, ctx);
+          el.value = value;
+          // A select's options may be a list still to arrive; it re-applies this.
+          if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
+          continue;
+        }
+      }
+      const value = interpolate(template, ctx);
+      if (attr.name === "data-image-src") {
+        bindImageSrc(el, value);
         continue;
       }
-      // A control's value is the control's own spelling and a column's is its
-      // canonical type; data-value-adapter names the module that maps between them,
-      // and a control naming none binds the column's text unchanged
-      // (plugins/omnishell/REFERENCE.md#adapters).
-      const adapter = adapterOf(el, ctx);
-      if (adapter !== undefined) {
-        const value = adapter.format(interpolate(template, ctx), { zone: ctx.timeZone, locale: localeOf(ctx) });
-        el.value = value;
-        if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
+      if (BOOL_ATTRS.has(attr.name)) {
+        const present = value !== "" && value !== "false";
+        if (present) el.setAttribute(attr.name, value);
+        else el.removeAttribute(attr.name);
+        if (
+          attr.name === "checked" && el.localName === "input" &&
+          (el.type === "checkbox" || el.type === "radio")
+        ) el.checked = present;
         continue;
       }
-      // The property, not the attribute: once a reader has typed, the
-      // attribute no longer moves what the control shows.
-      if (el.localName === "textarea" || el.localName === "select" || el.localName === "input") {
-        const value = interpolate(template, ctx);
-        el.value = value;
-        // A select's options may be a list still to arrive; it re-applies this.
-        if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
+      // A URL attribute that resolves to nothing must not stay empty: the
+      // empty string is a valid relative URL meaning "this document", so
+      // `src=""` fetches the page and paints it as a broken image.
+      if (value === "" && URL_ATTRS.has(attr.name)) {
+        // An <img> is sized by CSS whether or not it has a source, and a
+        // sized <img> with no src at all still gets the engine's missing-image
+        // glyph — so the screen's own treatment for the unset case (a filled
+        // circle, a hairline) is drawn over rather than revealed. The
+        // transparent pixel is how markup says "this image is deliberately
+        // blank": no request, no glyph, the element's own background shows.
+        if (el.localName === "img" && attr.name === "src") el.setAttribute("src", BLANK_PIXEL);
+        else el.removeAttribute(attr.name);
         continue;
       }
+      el.setAttribute(attr.name, value);
     }
-    const value = interpolate(template, ctx);
-    if (attr.name === "data-image-src") {
-      bindImageSrc(el, value);
-      continue;
-    }
-    if (BOOL_ATTRS.has(attr.name)) {
-      const present = value !== "" && value !== "false";
-      if (present) el.setAttribute(attr.name, value);
-      else el.removeAttribute(attr.name);
-      if (
-        attr.name === "checked" && el.localName === "input" &&
-        (el.type === "checkbox" || el.type === "radio")
-      ) el.checked = present;
-      continue;
-    }
-    // A URL attribute that resolves to nothing must not stay empty: the
-    // empty string is a valid relative URL meaning "this document", so
-    // `src=""` fetches the page and paints it as a broken image.
-    if (value === "" && URL_ATTRS.has(attr.name)) {
-      // An <img> is sized by CSS whether or not it has a source, and a
-      // sized <img> with no src at all still gets the engine's missing-image
-      // glyph — so the screen's own treatment for the unset case (a filled
-      // circle, a hairline) is drawn over rather than revealed. The
-      // transparent pixel is how markup says "this image is deliberately
-      // blank": no request, no glyph, the element's own background shows.
-      if (el.localName === "img" && attr.name === "src") el.setAttribute("src", BLANK_PIXEL);
-      else el.removeAttribute(attr.name);
-      continue;
-    }
-    el.setAttribute(attr.name, value);
   }
   // Last, because the params it reads are the ones the loop above just
   // resolved. A row-bound link therefore re-addresses itself whenever its
