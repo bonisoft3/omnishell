@@ -59,4 +59,56 @@ describe("plain numbers and decimals are formatted without built-in money specia
       await m.stop()
     }
   })
+
+  it("formats fixed-decimal money via an Intl-endowed app renderer without dropping trailing zeros", async () => {
+    const moneyRoute = {
+      screen: "ledger",
+      files: { html: "ledger.html", css: "ledger.css", handlers: [], renderers: ["shell/renderers/money.js"] },
+    }
+    const moneyFiles = {
+      "ledger.html": `<section class="screen" data-screen="ledger">
+        <ul data-live="expense">
+          <template data-item><li>
+            <span class="amount" data-text="{amount}" data-text-format="money"></span>
+          </li></template>
+        </ul>
+      </section>`,
+      "ledger.css": "",
+      "shell/renderers/money.js": `
+        const brl = new Intl.NumberFormat("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        export default (value) => value == null || value === "" ? [] : [brl.format(String(value).trim())];
+      `,
+    }
+    const decimalSchema = {
+      expense: {
+        fields: [
+          { name: "id", type: "text" },
+          { name: "amount", type: "decimal" },
+        ],
+      },
+    }
+    const expected = new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format("143072.7")
+    const m = await mountScreen({
+      route: moneyRoute,
+      files: moneyFiles,
+      tables: { expense: [{ id: "e1", amount: "143072.7" }] },
+      seed: 1,
+      schema: decimalSchema,
+      locale: "pt-BR",
+      endowments: { "shell/renderers/money.js": ["Intl"] },
+    })
+    await m.settle()
+    expect(textOf(m.one(".amount"))).toBe(expected)
+    await m.stop()
+  })
 })

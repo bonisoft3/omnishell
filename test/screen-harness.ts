@@ -104,10 +104,9 @@ export type Route = {
 export type I18n = { default: string; locales: Record<string, { path: string }> };
 
 /** shell.yaml's `schema:`, keyed by table, in the one shape a mount reads out
- * of it: the columns, what an integer counts where it counts money, and the
- * table a foreign key refers to. */
+ * of it: the columns and the table a foreign key refers to. */
 export type Schema = Record<string, {
-  fields: { name: string; type: string; default?: string | number | boolean | null; money?: { currency: string; minorUnits: number }; ref?: string }[];
+  fields: { name: string; type: string; default?: string | number | boolean | null; ref?: string }[];
 }>;
 
 /** A catalogue per locale. A value is a sentence or a compile-time AST. */
@@ -388,10 +387,7 @@ export type MountSpec = {
    * spec states the routes its markup names. */
   routes?: Route[];
   i18n?: I18n;
-  /** The emitted entity projection, which a value format resolves a column's
-   * declaration in — data-text-format="money" reads its currency and its
-   * minor-unit scale off the column. mountApp reads it from the app's own
-   * shell.yaml. */
+  /** The emitted entity projection; mountApp reads it from the app's own shell.yaml. */
   schema?: Schema;
   cortex?: { actors?: Record<string, unknown> };
   endowments?: Record<string, string[]>;
@@ -885,8 +881,7 @@ export async function appEndowments(appDir: URL): Promise<Record<string, string[
   return shell.endowments;
 }
 
-/** The entity projection an app emits (shell.yaml `schema:`), which is what a
- * money binding resolves its column's currency and scale against. */
+/** The entity projection an app emits (shell.yaml `schema:`). */
 export async function appSchema(appDir: URL): Promise<Schema | undefined> {
   const shell = await appShell(appDir) as {
     schema?: Schema;

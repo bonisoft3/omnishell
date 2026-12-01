@@ -703,8 +703,6 @@ export async function checkMemoryApp(
             // carrying one renders only where the storybook holds it.
             routes: shell.routes,
             i18n: shell.i18n,
-            // A money binding resolves its currency and its scale off the bound
-            // column, so a screen carrying one renders only where the schema does.
             schema: shell.schema,
             cortex: shell.cortex,
             hostDom: shell.hostDom,

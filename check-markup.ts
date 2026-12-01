@@ -89,7 +89,6 @@ type SchemaField = {
   default?: string | number | boolean | null;
   defaulted?: boolean;
   enum?: string[];
-  money?: { currency: string; minorUnits: number };
   secret?: boolean;
   outputOnly?: boolean;
   immutable?: boolean;
@@ -422,11 +421,8 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'behavior.html: form "ledger": "code" is immutable, so no update form writes it',
     'columns.html: data-filter="colour=eq.blue" names colour — not fields of "note"',
     "control.html: <button class=\"act\"> is wired to nothing",
-    'format.html: data-text-format="money" reads {msg.total} outside every data-live region',
     'format.html: data-text-format="number" reads {title}, which is text on "note"',
-    'format.html: data-text-format="money" reads {step}, which declares no money: on "note"',
-    'format.html: data-text-format="money" reads {category.budget}, which is not a column of "note"',
-    'format.html: data-text-format="money" reads {amount}, which is not a column of "detail"',
+    'format.html: data-text-format="number" reads {body}, which is text on "detail"',
     'hatch.html: data-hatch="ghost" names no unit in shell.yaml',
     'hatch.html: data-hatch="oracle" is fed the row of "note", which its ports do not read (reads: detail)',
     'hatch.html: data-hatch="oracle" handles "echo", which its ports do not raise (raises: answer, verdict)',

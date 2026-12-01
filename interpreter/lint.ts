@@ -31,8 +31,6 @@ export type Entity = {
     unique?: boolean;
     default?: string | number | boolean | null;
     defaulted?: boolean;
-    /** What the integer counts, where it counts money (schema.cue #Field). */
-    money?: { currency: string; minorUnits: number };
   }[];
   uniques?: Unique[];
   access?: { mode: string; owner?: string; shared?: unknown };
@@ -707,32 +705,16 @@ export function formatBindings(html: string): FormatBinding[] {
 
 /** Why a formatted binding cannot resolve what it renders, or null.
  *
- * `money` is the format that needs a declaration: the code and the minor-unit
- * scale ride the column (schema.cue #Field.money), so a binding whose column
- * this cannot find has no currency to render and would show cents as reais.
- * `number` needs nothing but the value, so it is held only to what IS
- * declared — a derived column (data-project's index, count, lanes) is a number
- * the schema never mentions, and refusing it would be a rule about the wrong
- * layer. datetime, plain and an app's own renderer resolve nothing here. */
+ * `number` is held only to numeric columns when the schema declares one — a
+ * derived column (`data-project`'s index, count, lanes) is a number the schema
+ * never mentions, and refusing it would be a rule about the wrong layer.
+ * `datetime`, `date`, `date-medium`, `time`, `language`, `plain`, and app
+ * renderers (such as `money`) resolve no `#Field` constraint here. */
 export function formatLint(b: FormatBinding, entity: Entity | undefined): string | null {
-  if (b.format !== "number" && b.format !== "money") return null;
+  if (b.format !== "number") return null;
   const column = /^\w+$/.test(b.expr) ? entity?.fields.find((f) => f.name === b.expr) : undefined;
-  if (b.format === "number") {
-    if (column === undefined || ["int", "bigint", "int32", "int64", "double", "decimal"].includes(column.type)) return null;
-    return `data-text-format="number" reads {${b.expr}}, which is ${column.type} on "${b.table}"`;
-  }
-  if (b.table === undefined) {
-    return `data-text-format="money" reads {${b.expr}} outside every data-live region: no row, so no column to read a currency off`;
-  }
-  if (entity === undefined) return null;
-  if (column === undefined) {
-    return `data-text-format="money" reads {${b.expr}}, which is not a column of "${b.table}": ` +
-      "money is declared on the column it counts, so an embedded join, a route param or a message cannot carry one";
-  }
-  if (column.money === undefined) {
-    return `data-text-format="money" reads {${b.expr}}, which declares no money: on "${b.table}"`;
-  }
-  return null;
+  if (column === undefined || ["int", "bigint", "int32", "int64", "double", "decimal"].includes(column.type)) return null;
+  return `data-text-format="number" reads {${b.expr}}, which is ${column.type} on "${b.table}"`;
 }
 
 export type KindedRegion = { table: string; whens: (string | undefined)[]; projects?: string[] };

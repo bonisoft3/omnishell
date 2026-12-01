@@ -637,7 +637,7 @@ const withTemplates = (screen) => {
 };
 
 // data-text-format names one of two things. plain, datetime, date, date-medium,
-// time, number, language and money are value formatting — text in, text out, no
+// time, number and language are value formatting — text in, text out, no
 // DOM. Any other name is a renderer: a Jessie module the app declared in
 // files.renderers, resolved by basename exactly as a handler is.
 const TEXT_FORMATS = new Set(["plain", "datetime", "date", "date-medium", "time", "number", "language"]);
@@ -1089,16 +1089,9 @@ export function localDate(value, ctx) {
   return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
 }
 
-// The reader's own digits behind data-text-format="number" and "money" — a
+// The reader's own digits behind data-text-format="number" — a
 // group separator is "." to a Brazilian and "," to an American, and a column's
 // ASCII spelling is neither.
-//
-// A money column is an INTEGER count of minor units and says so on the column
-// (schema.cue #Field.money), never in the markup: the integer alone does not
-// say what it counts — whole reais are valid where the ordinary convention
-// is cents — and a scale spelled into an attribute is a second place to look
-// for the same fact. check-markup grades every such binding against the
-// emitted schema for exactly that reason.
 //
 // Built once per locale: this runs per binding per refresh.
 const NUMBERS = new Map();
