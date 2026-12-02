@@ -140,26 +140,14 @@ try {
 	await page.locator("body > nav .shell-signin.shell-guest").click();
 	await page.locator("body > nav .shell-guest-signout").click();
 	await page.waitForFunction(
-		(previous) => {
-			const session = JSON.parse(
-				localStorage.getItem("pronto-token") ?? "null",
-			);
-			return session && session.user.guest && !session.committed &&
-				session.user.id !== previous;
-		},
-		guestBefore,
+		() => localStorage.getItem("pronto-token") === null,
+		null,
 		{ timeout: 15000 },
 	);
-	assert.notEqual(
-		await page.evaluate(() =>
-			JSON.parse(localStorage.getItem("pronto-token")!).user.id
-		),
-		guestBefore,
-	);
-	await page.waitForFunction(prontoReady, null, { timeout: 60000 });
 	await page.locator(
 		`.card-set-item[data-id="${cardId}"] .fav-arm.when-unset .btn-fav`,
 	).waitFor();
+	await page.waitForFunction(prontoReady, null, { timeout: 60000 });
 	results.guestSignoutIdentity = {
 		priorIdentityForgotten: true,
 		priorFavoriteAbsent: true,
@@ -176,6 +164,18 @@ try {
 		second.on("pageerror", (error) => errors.push(error.message));
 		await second.goto(base + "/", { waitUntil: "domcontentloaded" });
 		await second.waitForFunction(prontoReady, null, { timeout: 60000 });
+		assert.equal(
+			await second.evaluate(() => localStorage.getItem("pronto-token")),
+			null,
+		);
+		const secondUnset = second.locator(
+			`.card-set-item[data-id="${cardId}"] .fav-arm.when-unset .btn-fav`,
+		);
+		await secondUnset.waitFor();
+		await secondUnset.click();
+		await second.locator(
+			`.card-set-item[data-id="${cardId}"] .fav-arm.when-set .btn-fav`,
+		).waitFor();
 		await second.waitForFunction(() =>
 			Boolean(localStorage.getItem("pronto-token"))
 		);
@@ -183,9 +183,6 @@ try {
 			JSON.parse(localStorage.getItem("pronto-token")!).user.id
 		);
 		assert.notEqual(otherId, guestBefore);
-		await second.locator(
-			`.card-set-item[data-id="${cardId}"] .fav-arm.when-unset .btn-fav`,
-		).waitFor();
 		results.otherDevice = { differentGuest: true, priorFavoriteAbsent: true };
 	} finally {
 		await other.close();

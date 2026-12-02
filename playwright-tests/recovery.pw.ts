@@ -267,6 +267,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     if (path === "auth/guest") return Response.json({ token: "userB", user: { id: "B", handle: "User B", guest: true } })
     // The device's session: a guest adopted, and every sign-out clearing it.
     if (path === "auth/session/adopt" || path === "auth/signout") return new Response(null, { status: 204 })
+    if (path === "crud/unused" && req.method === "POST") return new Response("[]", { status: 201, headers: { "Content-Type": "application/json" } })
     if (!path || path === "other" || (mutationDrain && (path === "english" || path === "hebrew")) || (retarget && path.startsWith("deck/"))) return new Response(transition.acquisition && path === "other" ? entry.replace(screen("home"), files.get("shell/screens/other.html")!) : entry, { headers: { "Content-Type": "text/html", "Cache-Control": "no-cache" } })
     if (path.endsWith("-other.html")) {
       await transition.gate
@@ -611,6 +612,9 @@ describe("release draft recovery", () => {
         release()
         await ready(page, "A")
         expect(await page.locator('input[name="draft"]').inputValue()).toBe("guest draft")
+        expect(await page.evaluate(() => localStorage.getItem("pronto-token"))).toBe(null)
+        await page.evaluate(() => (window as any).__prontoStore.http("/crud/unused", { method: "POST" }))
+        expect(await page.locator('input[name="draft"]').inputValue()).toBe("guest draft")
         expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pronto-token")!).user.id)).toBe("B")
       })
     } finally { await server.close() }
@@ -633,7 +637,7 @@ describe("release draft recovery", () => {
         await page.evaluate(() => localStorage.setItem("pronto-token", "{malformed"))
         await page.reload()
         await ready(page, "B")
-        expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pronto-token")!).user.guest)).toBe(true)
+        expect(await page.evaluate(() => localStorage.getItem("pronto-token"))).toBe(null)
         expect(await page.evaluate(() => sessionStorage.getItem("pronto-release-recovery"))).toBe(null)
         await page.evaluate(() => (window as any).navigate("/").finished)
         expect(await page.locator('[data-screen="home"] input[name="draft"]').inputValue()).toBe("")

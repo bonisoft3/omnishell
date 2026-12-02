@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@test/harness";
-import { createRecorder, landingClicks, RECORDED_KEY } from "../interpreter/attribution.js";
+import { createRecorder, landingClicks, LANDING_CLICKS_KEY, persistLandingClicks, RECORDED_KEY } from "../interpreter/attribution.js";
 import { CONSENT_KEY } from "../interpreter/consent.js";
 
 const NOW = Date.UTC(2026, 10, 26);
@@ -279,6 +279,70 @@ describe("attribution", () => {
     expect(sent).toEqual([
       "record_consent person", "record_attribution person",
       "record_consent guest", "record_attribution guest", "record_attribution guest",
+    ]);
+  });
+
+  it("defers posting while owner returns null until sessionOpened fires with a real session", async () => {
+    const storage = device({ advertising: "granted", version: "1", at: "t1" });
+    let who: string | null = null;
+    const { calls, http } = fake();
+    const recorder = createRecorder({ http, clicks: clicksOf("?gclid=a"), owner: async () => who as any, storage });
+    await recorder.choice({ advertising: "granted", version: "1", at: "t1" }, "bar");
+    expect(rpcs(calls)).toEqual([]);
+    who = "minted-guest";
+    await recorder.sessionOpened();
+    expect(rpcs(calls)).toEqual(["record_consent", "record_attribution"]);
+  });
+
+  it("persistLandingClicks keeps ad clicks across queryless navigations and merges repeated kinds", async () => {
+    const tabStorage = device();
+    const consentStorage = device({ advertising: "granted", version: "1", at: "t1" });
+    const landed = persistLandingClicks(new URL("https://shop.example/kids?gclid=TEST-GCLID&fbclid=AbC"), NOW, tabStorage);
+    expect(landed.map(c => ({ kind: c.kind, click_id: c.click_id, landing: c.landing }))).toEqual([
+      { kind: "gclid", click_id: "TEST-GCLID", landing: "https://shop.example/kids" },
+      { kind: "fbclid", click_id: "AbC", landing: "https://shop.example/kids" },
+    ]);
+    expect(tabStorage.map.has(LANDING_CLICKS_KEY)).toBe(true);
+
+    // Navigating to /print drops URL params; persistLandingClicks recovers the prior clicks intact.
+    const nextPage = persistLandingClicks(new URL("https://shop.example/print"), NOW + 1000, tabStorage);
+    expect(nextPage).toEqual(landed);
+
+    // Later landing with a new gclid replaces gclid while preserving fbclid from /kids.
+    const updated = persistLandingClicks(new URL("https://shop.example/en?gclid=NEW-GCLID"), NOW + 2000, tabStorage);
+    expect(updated.map(c => ({ kind: c.kind, click_id: c.click_id, landing: c.landing }))).toEqual([
+      { kind: "gclid", click_id: "NEW-GCLID", landing: "https://shop.example/en" },
+      { kind: "fbclid", click_id: "AbC", landing: "https://shop.example/kids" },
+    ]);
+
+    // Flushing after a late first write sends record_consent then record_attribution with preserved landing & case.
+    let who: string | null = null;
+    const { calls, http } = fake();
+    const recorder = createRecorder({ http, clicks: nextPage, owner: async () => who as any, storage: consentStorage });
+    await recorder.choice({ advertising: "granted", version: "1", at: "t1" }, "bar");
+    expect(calls).toEqual([]);
+    who = "late-guest";
+    await recorder.sessionOpened();
+    expect(calls.map(c => ({ rpc: c.url.split("/").pop(), kind: c.body.kind, click_id: c.body.click_id, landing: c.body.landing }))).toEqual([
+      { rpc: "record_consent", kind: undefined, click_id: undefined, landing: undefined },
+      { rpc: "record_attribution", kind: "gclid", click_id: "TEST-GCLID", landing: "https://shop.example/kids" },
+      { rpc: "record_attribution", kind: "fbclid", click_id: "AbC", landing: "https://shop.example/kids" },
+    ]);
+  });
+
+  it("record_consent keeps the landing page captured at choice() even if sessionOpened() runs after navigation", async () => {
+    const storage = device({ advertising: "granted", version: "1", at: "t1" });
+    let who: string | null = null;
+    let page = "https://shop.example/kids";
+    const { calls, http } = fake();
+    const recorder = createRecorder({ http, clicks: [], owner: async () => who as any, storage, context: () => ({ user_agent: "Mozilla/5.0 test", page }) });
+    await recorder.choice({ advertising: "granted", version: "1", at: "t1" }, "bar");
+    expect(calls).toEqual([]);
+    page = "https://shop.example/";
+    who = "late-guest";
+    await recorder.sessionOpened();
+    expect(calls.map(c => c.body)).toEqual([
+      { advertising: "granted", version: "1", source: "bar", chosen_at: "t1", user_agent: "Mozilla/5.0 test", page: "https://shop.example/kids" },
     ]);
   });
 });

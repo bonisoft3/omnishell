@@ -10,6 +10,7 @@
 import { storedChoice } from "./consent.js";
 
 export const RECORDED_KEY = "pronto-consent-recorded";
+export const LANDING_CLICKS_KEY = "pronto-landing-clicks";
 
 const CLICK_KINDS = ["gclid", "gbraid", "wbraid", "fbclid"];
 // What pronto's record_attribution takes.
@@ -28,6 +29,26 @@ export const landingClicks = (url, now) =>
     landing: url.origin + url.pathname,
     clicked_at: new Date(now).toISOString(),
   }));
+
+/** Persist ad clicks across client/document navigations until the first write
+ *  mints a guest session and flushes them.
+ * @param {URL} url
+ * @param {number} now
+ * @param {{ getItem?(k: string): string | null, setItem?(k: string, v: string): void } | null} [storage]
+ * @returns {ReturnType<typeof landingClicks>}
+ */
+export const persistLandingClicks = (url, now, storage = null) => {
+  const raw = storage?.getItem?.(LANDING_CLICKS_KEY);
+  /** @type {ReturnType<typeof landingClicks>} */
+  const previous = raw ? JSON.parse(raw) : [];
+  const incoming = landingClicks(url, now);
+  if (incoming.length === 0) return previous;
+  const byKind = new Map(previous.map(c => [c.kind, c]));
+  for (const click of incoming) byKind.set(click.kind, click);
+  const merged = [...byKind.values()];
+  storage?.setItem?.(LANDING_CLICKS_KEY, JSON.stringify(merged));
+  return merged;
+};
 
 const memory = () => {
   const map = new Map();
@@ -61,10 +82,11 @@ export function createRecorder({ http, clicks, owner = async () => "session", st
   const flush = async () => {
     if (held === null) return;
     const who = await owner();
+    if (who == null) return;
     // Another tab may have answered since this one heard a choice: what the
     // device stores now is what is recorded. Mode none's statement is no answer.
     const stored = held.source === "none" ? null : storedChoice(storage, held.record.version);
-    if (stored !== null) held = { record: stored, source: "bar" };
+    if (stored !== null) held = { record: stored, source: "bar", context: held.context };
     // gpc, renewal and none are no answer: each load stamps a new time, which
     // is no new choice. The server orders choices as they arrive.
     const identity = {
@@ -75,7 +97,7 @@ export function createRecorder({ http, clicks, owner = async () => "session", st
       at: held.source === "bar" ? held.record.at : null,
     };
     if (storage.getItem(RECORDED_KEY) !== JSON.stringify(identity)) {
-      await post("record_consent", { advertising: identity.advertising, version: identity.version, source: identity.source, chosen_at: held.record.at, ...context() });
+      await post("record_consent", { advertising: identity.advertising, version: identity.version, source: identity.source, chosen_at: held.record.at, ...(held.context ?? context()) });
       storage.setItem(RECORDED_KEY, JSON.stringify(identity));
     }
     // This run's clicks follow this run's choice: a grant heard meanwhile
@@ -110,7 +132,7 @@ export function createRecorder({ http, clicks, owner = async () => "session", st
   };
   return {
     choice(record, source) {
-      held = { record, source };
+      held = { record, source, context: context() };
       return queued();
     },
     sessionOpened: queued,

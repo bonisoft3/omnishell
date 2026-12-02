@@ -302,9 +302,9 @@ served strip naming the strip's routes is kept, its words and addresses
 rewritten in place, and its guest box bound; one naming others is another
 deploy's and is drawn again. A kept document that names no template, or draws a
 screen its address no longer maps to, is a deploy the shell is not, and gives
-way to a fresh mount. A tab opened offline holds no session, since one lives in
-the tab: the document stays the page, unbound, until a guest session can be
-minted ([`nav-smoke.js`](../interpreter/nav-smoke.js)).
+way to a fresh mount. A tab opened without a session renders public content as a
+subjectless visitor (`anon`), holding no guest identity until a remote write
+mints one ([`nav-smoke.js`](../interpreter/nav-smoke.js)).
 
 Forms with `data-action` are inert and marked busy before the screen or a new
 row is connected. A screen-level form becomes usable once its handlers are

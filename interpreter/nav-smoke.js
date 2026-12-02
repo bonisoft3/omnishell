@@ -813,14 +813,13 @@ Deno.test({
     while (servedScreen.hasAttribute("data-served") && performance.now() < paintDeadline) await settle(10);
     assert(app.mount.querySelector("pre") === null, `a banner: ${app.mount.querySelector("pre")?.textContent}`);
     assert(app.mount.querySelector(".shell-screen") === servedScreen && !servedScreen.hidden, "the served screen was taken down");
-    assert(!servedScreen.hasAttribute("data-served"), "the served screen hydrated before POST /auth/guest settled");
-    assert(app.minted.length === 1, `${app.minted.length} mints`);
+    assert(!servedScreen.hasAttribute("data-served"), "the served screen hydrated without POST /auth/guest");
+    assert(app.minted.length === 0, `expected 0 guest mints on passive boot, got ${app.minted.length}`);
     app.online();
-    await app.waitForRetry();
-    assert(app.minted.length === 2, `the mint was not asked again online: ${app.minted.length}`);
+    await booting;
+    assert(app.minted.length === 0, `expected 0 guest mints online without write, got ${app.minted.length}`);
     assert(app.mount.querySelector(".shell-screen") === servedScreen, "the served screen was taken down");
     app.restoreNetwork();
-    await booting;
     await afterFrames();
   },
 });

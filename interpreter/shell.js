@@ -22,7 +22,7 @@ import { renderBudget } from "./render.js";
 
 import { chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes, supportsPasskeys } from "./chrome.js";
 import { startConsent } from "./consent.js";
-import { createRecorder, landingClicks } from "./attribution.js";
+import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
 import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
 import { startConversions } from "./conversions.js";
 import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered } from "./fragment.js";
@@ -177,7 +177,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   const budget = renderBudget();
   revalidateFirstNavigation();
   installModalInert(document);
-  const landedClicks = landingClicks(new URL(location.href), Date.now());
+  const landedClicks = (() => {
+    try {
+      return persistLandingClicks(new URL(location.href), Date.now(), sessionStorage);
+    } catch (err) {
+      if ((typeof DOMException !== "undefined" && err instanceof DOMException) || err instanceof ReferenceError) {
+        return landingClicks(new URL(location.href), Date.now());
+      }
+      throw err;
+    }
+  })();
   let initialDraftOwner = storedSessionOwner();
   const editedFields = new WeakSet();
   const morphDrafts = new Map();
@@ -416,6 +425,21 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     let store = null;
     let openStore = null;
     const storeOpened = new Promise((resolve) => { openStore = resolve; });
+    let fallbackVisitorId = null;
+    const visitorId = () => {
+      try {
+        const existing = sessionStorage?.getItem?.("pronto-visitor-id");
+        if (existing) return existing;
+        const created = JSON.stringify(["visitor", crypto.randomUUID()]);
+        sessionStorage?.setItem?.("pronto-visitor-id", created);
+        return created;
+      } catch (err) {
+        if ((typeof DOMException !== "undefined" && err instanceof DOMException) || err instanceof ReferenceError) {
+          return (fallbackVisitorId ??= JSON.stringify(["visitor", crypto.randomUUID()]));
+        }
+        throw err;
+      }
+    };
     const recorder = cfg.consent && (cfg.auth?.required || (cfg.tables?.length ?? 0) > 0)
       ? createRecorder({
         clicks: landedClicks,
@@ -424,21 +448,20 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         http: async (url, init) => (await storeOpened, store).http(url, init),
         owner: async () => {
           await storeOpened;
-          const s = session ?? await guestSession;
-          return sessionOwner(session ?? s);
+          return session ? sessionOwner(session) : null;
         },
       })
       : null;
     // The app's own measurement, for an app that declares meta.events: the
-    // session's owner is who an event is from, once it has one. A failed send
-    // is the sender's to count (events.js).
+    // session's owner is who an event is from, or an ephemeral visitor id
+    // before any write mints a guest (events.js).
     const events = cfg.events
       ? createEventSender({
         post: async (batch) => {
           const res = await fetch("/e", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch }), keepalive: true });
           if (!res.ok) throw new Error(`/e answered ${res.status}`);
         },
-        owner: () => ownerOf({ session, pending: guestSession, opened: storeOpened, current: async () => session ?? await guestSession, idOf: sessionOwner }),
+        owner: () => ownerOf({ session, pending: guestSession, opened: storeOpened, current: async () => session ?? (guestSession ? await guestSession : null), idOf: sessionOwner, visitorId }),
         now: Date.now,
         uuid: () => crypto.randomUUID(),
         beacon: (url, body) => navigator.sendBeacon(url, body),
@@ -505,15 +528,33 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const hadInitialOwner = initialDraftOwner !== null;
     dropAhead();
     if (cfg.auth) learnDeviceAlone();
+    let sessionLifecycle = null;
     // One account per device: a tab whose account another tab changed — a
     // sign-in, a sign-out — is that account's page no longer. A token renewed
-    // keeps its account; a tab still minting its guest takes the one stored.
+    // keeps its account; a visitor tab adopts a guest session in place so
+    // unsaved form input stays intact.
     addEventListener("storage", (e) => {
       if (e.key !== "pronto-token" || (session === null && guestSession !== null)) return;
+      if (session === null && !cfg.auth?.required && e.newValue !== null) {
+        const next = JSON.parse(e.newValue);
+        if (next?.user?.guest) {
+          session = next;
+          if (!hadInitialOwner) initialDraftOwner = sessionOwner(next);
+          if (recovery && recovery.owner === null && !hadInitialOwner) {
+            recovery.owner = sessionOwner(next);
+            retainRecovery();
+          }
+          sessionLifecycle?.setSession?.(next);
+          store?.sessionAvailable?.();
+          recorder?.sessionOpened();
+          return;
+        }
+      }
       if (sessionOwner(e.newValue === null ? null : JSON.parse(e.newValue)) !== sessionOwner(session)) location.reload();
     });
     if (cfg.auth) await upgradeEarlierGuest(cfg);
     const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    let clearedBadSession = false;
     if (offered !== null) Object.assign(cfg.auth, await offered);
     if (cfg.auth?.required) {
       const stored = localStorage.getItem("pronto-token");
@@ -551,45 +592,69 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           if (!(await accountLives(JSON.parse(stored)))) {
             forgetSession();
             stored = null;
+            clearedBadSession = true;
           }
-        } catch {
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
           forgetSession();
           stored = null;
+          clearedBadSession = true;
         }
       }
       if (stored) {
         session = JSON.parse(stored);
       } else {
+        // Stay in visitor mode until an admitted write or passkey registration
+        // needs a guest account on the server.
         mintedGuest = true;
-        // Minted ahead of the reader, so without the device's cookie: a sign-in
-        // that finishes first keeps it, and a guest kept is adopted after.
-        guestSession = mintGuest(cfg, served !== null, false).then(async (minted) => {
-          if (signedIn) return minted;
-          // Another of this device's tabs kept its guest first: that one is
-          // this device's, and this tab's is left unused.
-          const kept = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
-          const s = kept ?? minted;
-          if (kept === null) await adoptGuest(cfg, s);
-          if (signedIn) return s;
-          session = s;
-          if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
-          localStorage.setItem("pronto-token", JSON.stringify(s));
-          if (recovery && recovery.owner === null && !hadInitialOwner) {
-            recovery.owner = sessionOwner(s);
-            retainRecovery();
-          }
-          return s;
-        });
       }
     }
 
     let nav = null;
     let signOut = null;
     let localizeCurrentStrip = null;
-    const sessionLifecycle = createSessionLifecycle({
+    const ensureWriteSession = () => {
+      if (session !== null) return Promise.resolve(session);
+      if (guestSession !== null) return guestSession;
+      guestSession = (async () => {
+        const currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        if (currentStored !== null) {
+          session = currentStored;
+          sessionLifecycle.setSession(currentStored);
+          store?.sessionAvailable?.();
+          if (booted) await recorder?.sessionOpened();
+          else recorder?.sessionOpened();
+          return currentStored;
+        }
+        const minted = await mintGuest(cfg, false, false);
+        if (signedIn) return minted;
+        // Another of this device's tabs kept its guest first: that one is
+        // this device's, and this tab's is left unused.
+        const kept = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        const s = kept ?? minted;
+        if (kept === null) await adoptGuest(cfg, s);
+        if (signedIn) return s;
+        session = s;
+        if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
+        localStorage.setItem("pronto-token", JSON.stringify(s));
+        if (recovery && recovery.owner === null && !hadInitialOwner) {
+          recovery.owner = sessionOwner(s);
+          retainRecovery();
+        }
+        sessionLifecycle.setSession(s);
+        store?.sessionAvailable?.();
+        if (booted) await recorder?.sessionOpened();
+        else recorder?.sessionOpened();
+        return s;
+      })().finally(() => {
+        guestSession = null;
+      });
+      return guestSession;
+    };
+    sessionLifecycle = createSessionLifecycle({
       session,
       required: Boolean(cfg.auth?.required),
-      ensureSession: () => session ?? (guestSession ? guestSession : Promise.resolve(null)),
+      ensureSession: () => session ?? (mintsGuests(cfg) && !cfg.auth?.required ? ensureWriteSession() : Promise.resolve(null)),
       // A guest with work signs in with its token, so another account's
       // passkey is offered rather than switched to; one that wrote nothing
       // has nothing to lose, and is switched from silently.
@@ -614,14 +679,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       identifying = work;
       try { await work; } finally { identifying = null; }
     };
-    if (guestSession) {
-      guestSession = guestSession.then((s) => {
-        if (session === s) sessionLifecycle.setSession(s);
-        return s;
-      });
-    }
-    // Once the session the owner reads exists: what an earlier load kept goes
-    // out now (events.js).
+    // Once the session or visitor id exists: what an earlier load kept goes out now (events.js).
     events?.start();
     const commitGuest = async () => {
       const before = session;
@@ -667,7 +725,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       identity,
       appBase,
       mintedGuest,
-      ensureSession: guestSession ? () => guestSession : null,
+      ensureSession: null,
+      ensureWriteSession: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSession : null,
       onRemoteWrite: () => { if (gesture > 0) commitGuest(); },
     });
     store = makeStore();
@@ -678,7 +737,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     recovery = JSON.parse(sessionStorage.getItem(recoveryKey) ?? "null");
     const owner = session === null ? storedSessionOwner() : sessionOwner(session);
     if (initialDraftOwner !== owner) initialFields = null;
-    const ownsRecovery = owner !== undefined && (recovery?.owner === owner ||
+    const ownsRecovery = !clearedBadSession && initialDraftOwner !== undefined && owner !== undefined && (recovery?.owner === owner ||
       (recovery?.owner === null && (initialDraftOwner === owner || (mintedGuest && !hadInitialOwner)) &&
         recovery.initial && !recovery.screens && !recovery.tabs));
     if (recovery && ownsRecovery && running !== null && recovery.expected === releaseKey(running)) {
@@ -816,7 +875,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (next !== null) localStorage.setItem("pronto-token", JSON.stringify(next));
       session = next;
       signedIn = person;
-      mintedGuest = next !== null && !person;
+      mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
       guestSession = null;
       sessionLifecycle.setSession(next);
       await store.close();
@@ -834,7 +893,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       await show("replace");
     };
-    const becomeVisitor = async () => await become(mintsGuests(cfg) ? await mintGuest(cfg, false) : null);
+    const becomeVisitor = async () => await become(null);
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
@@ -2072,7 +2131,6 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     document.addEventListener("change", retry);
 
     await show();
-    if (guestSession) await guestSession;
     booted = true;
     // The recorder's sends wait for the first screen, so a failed one degrades
     // that screen rather than being the boot's failure.

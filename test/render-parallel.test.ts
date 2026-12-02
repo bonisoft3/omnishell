@@ -6,7 +6,7 @@ for (const parallel of [false, true]) Deno.test(`${parallel ? "parallel" : "sing
 		entry,
 		'<html><head><title>Probe</title></head><body><main id="app"></main><script type="module" src="/boot.js"></script></body></html>',
 	);
-	let active = 0, peak = 0, minted = 0;
+	let active = 0, peak = 0, boots = 0, minted = 0;
 	const starting = Promise.withResolvers<void>();
 	let sawStarting = false;
 	const routes = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => ({
@@ -21,6 +21,7 @@ for (const parallel of [false, true]) Deno.test(`${parallel ? "parallel" : "sing
 		async (req) => {
 			const url = new URL(req.url);
 			if (url.pathname === "/shell/shell.json") {
+				boots++;
 				await starting.promise;
 				return Response.json({
 					app: "Probe",
@@ -111,7 +112,10 @@ for (const parallel of [false, true]) Deno.test(`${parallel ? "parallel" : "sing
 			return r.path;
 		}));
 
-		if (minted !== (parallel ? 2 : 1) || peak < 2) {
+		if (minted !== 0) {
+			throw new Error(`Expected 0 /auth/guest calls on SSR startup, got ${minted}`);
+		}
+		if (boots !== (parallel ? 2 : 1) || peak < 2) {
 			throw new Error("Parallel serving not demonstrated");
 		}
 	} finally {

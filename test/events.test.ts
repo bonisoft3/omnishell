@@ -197,6 +197,25 @@ describe("events", () => {
     expect(posted[0][0]).toMatchObject({ anonymous_id: "g", user_id: null });
   });
 
+  it("uses visitorId when unminted visitor, and throws if visitorId is omitted", async () => {
+    const withVisitor = await ownerOf({
+      session: null,
+      pending: null,
+      opened: Promise.resolve(),
+      current: async () => null,
+      idOf: (s: { id: string } | null) => s?.id ?? null,
+      visitorId: () => '["visitor","v1"]',
+    });
+    expect(withVisitor).toEqual({ anonymous_id: '["visitor","v1"]', user_id: null });
+    await expect(ownerOf({
+      session: null,
+      pending: null,
+      opened: Promise.resolve(),
+      current: async () => null,
+      idOf: (s: { id: string } | null) => s?.id ?? null,
+    })).rejects.toThrow("an event needs a session to name its owner");
+  });
+
   // A guest was minted only for an app syncing a table, so an app measuring
   // itself with auth alone, or with server entities its browser never reads,
   // left a visitor no session, and every event threw for want of an owner.

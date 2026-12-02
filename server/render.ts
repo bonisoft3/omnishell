@@ -608,20 +608,12 @@ export async function createRenderServer(env: (name: string) => string | undefin
   for (const tag of Object.keys(cfg.i18n?.locales ?? {})) {
     messages[tag] = compileCatalog(JSON.parse(await (await read(`/messages/${tag}.json`)).text()));
   }
-  // A guest is who a document is rendered for, minted the way a reader's tab
-  // mints one. Its token is the store's, through localStorage as in a tab —
-  // Deno's own would write it to disk, so the process's lives in memory.
+  // The renderer's store runs subjectlessly: public reads arrive as anon
+  // through the door, while localStorage lives in memory for linkedom/DOM code.
   Object.defineProperty(globalThis, "localStorage", { value: sessionStorage, configurable: true });
-  const minted = await untilAnswered(() => fetch(`${door}/auth/guest`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh: true, cookie: false }),
-  }), startBy);
-  if (!minted.ok) throw new Error(`${minted.status} minting a guest through ${door}: ${await minted.text()}`);
-  localStorage.setItem("pronto-token", JSON.stringify(await minted.json()));
   const appBase = new URL(`${door}/`);
   // Carry the answers the renderer used, including answers maintained locally.
-  const store = createStore(door, { ...cfg, appBase, keepReads: false }, { refreshUrl: `${door}/auth/refresh` });
+  const store = createStore(door, { ...cfg, appBase, keepReads: false, visitor: true }, { refreshUrl: `${door}/auth/refresh` });
   const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
 
   const worker = crypto.randomUUID();

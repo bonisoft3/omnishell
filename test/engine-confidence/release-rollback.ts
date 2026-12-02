@@ -365,12 +365,13 @@ try {
 	});
 	await ready(oldTab);
 	assert(["h2", "h3"].includes(await oldTab.evaluate(navigationTransport)));
-	const oldMap = await manifest(oldTab), user = await session(oldTab);
+	const oldMap = await manifest(oldTab);
 	const id = await oldTab.locator(".card-set-item").first().getAttribute(
 		"data-id",
 	);
 	assert(id);
 	await favorite(oldTab, id, true);
+	const user = await session(oldTab);
 	await count(oldTab, id, 1);
 	(result.phases as unknown[]).push({
 		phase: "before",

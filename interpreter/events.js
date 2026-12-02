@@ -173,16 +173,28 @@ export const intentTrack = (type, params, pattern) => ({
 });
 
 /** Who an event is from, taken at this call: the session held now, or the
- * guest then pending; with neither yet, the one the store opens with. */
-export function ownerOf({ session, pending, opened, current, idOf }) {
+ * guest then pending; with neither yet, wait for store open and fall back to
+ * `visitorId()` when the browser is still an unminted visitor.
+ * @param {object} opts
+ * @param {any} opts.session
+ * @param {Promise<any> | null} opts.pending
+ * @param {Promise<any>} opts.opened
+ * @param {() => Promise<any>} opts.current
+ * @param {(s: any) => string | null} opts.idOf
+ * @param {() => string} [opts.visitorId]
+ */
+export function ownerOf({ session, pending, opened, current, idOf, visitorId = undefined }) {
   return (async () => {
     let held = session ?? (pending ? await pending : null);
     if (held === null) {
       await opened;
       held = await current();
     }
-    const id = idOf(held);
-    if (id === null) throw new Error("an event needs a session to name its owner");
+    const id = held === null ? null : idOf(held);
+    if (id === null) {
+      if (typeof visitorId === "function") return { anonymous_id: visitorId(), user_id: null };
+      throw new Error("an event needs a session to name its owner");
+    }
     return { anonymous_id: id, user_id: held.user?.guest ? null : id };
   })();
 }

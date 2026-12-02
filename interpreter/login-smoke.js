@@ -327,7 +327,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "signing out forgets the account in place: no reload, the screens drawn again for a new guest, the nav a visitor's",
+  name: "signing out forgets the account in place: no reload, the screens drawn again, the nav a visitor's without minting a guest",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
@@ -357,13 +357,14 @@ Deno.test({
     doc.querySelector("nav .shell-signout").dispatchEvent(new Event("click", { bubbles: true }));
     await settle(200);
     assert(asked.includes("POST /auth/signout"), `the device's cookie is cleared, asked ${asked}`);
+    assert(!asked.includes("POST /auth/guest"), `signing out mints no guest, asked ${asked}`);
     assert(reloads.length === 0, "nothing reloads");
     // The screen the person saw is gone, and the address drawn again.
     const after = mount.querySelector('[data-screen="home"]');
     assert(after && after !== before && !before.isConnected, "the screen is drawn again, not kept");
     assert(sessionStorage.getItem("pronto-release-recovery") === null, "the person's drafts are not the visitor's");
-    assert(JSON.parse(localStorage.getItem("pronto-token")).token === "tok-next", "the next guest is the device's");
-    assert(doc.body.dataset.auth !== "user", `the page is a visitor's, got ${doc.body.dataset.auth}`);
+    assert(localStorage.getItem("pronto-token") === null, "no guest token minted on sign-out");
+    assert(doc.body.dataset.auth === "anonymous", `the page is a visitor's, got ${doc.body.dataset.auth}`);
     assert(!doc.querySelector("nav .shell-person") && doc.querySelector("nav .shell-signin"), "the nav offers Sign in");
   },
 });
@@ -444,16 +445,21 @@ consent:
 `;
 
 Deno.test({
-  name: "consent with no tag boots without a bridge and records the choice",
+  name: "consent with no tag boots without a bridge, defers for passive visitors, and records once a session opens",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     if (typeof globalThis.gtag === "function") throw new Error("a test left a gtag behind");
     const { mount, asked } = boot({ config: GUEST_YAML + META_ONLY_YAML });
     const { createShell } = await import("./shell.js");
-    createShell({ config: "./shell.yaml", mount });
-    await settle(300);
-    if (!asked.includes("POST /crud/rpc/record_consent")) throw new Error(`smoke failed: the choice is recorded, asked ${asked}`);
+    const shell = await createShell({ config: "./shell.yaml", mount });
+    await settle(200);
+    if (asked.includes("POST /auth/guest") || asked.includes("POST /crud/rpc/record_consent")) {
+      throw new Error(`smoke failed: passive visitor must not mint or record consent, asked ${asked}`);
+    }
+    await shell.sessionLifecycle.commitGuest();
+    await settle(200);
+    if (!asked.includes("POST /crud/rpc/record_consent")) throw new Error(`smoke failed: the choice is recorded once a session opens, asked ${asked}`);
   },
 });
 
@@ -842,15 +848,16 @@ Deno.test({
       // its challenge, before asking the device, spending the click's
       // activation immediate mode needs live.
       assert(askedWith.join() === "immediate", `the device asked alone at once, without waiting on a guest or a challenge, got ${askedWith}`);
+      assert(mint === undefined, "signing in on visitor state mints no guest upfront");
       assert(created.length === 0, "nothing is made before the guest it is made for");
       // Asked alone, the device's refusal is its emptiness: the name is asked
       // beside the way in, and no phone is offered.
       const named = mount.querySelector(".keep > .shell-name-form");
       assert(named, "the name is asked beside the way in");
-      mint(Response.json({ token: "tok-guest", user: { id: "u1", handle: "sunlit-fox-01", guest: true } }));
-      await settle(50);
       named.querySelector("input").value = "Ada";
       named.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle(30);
+      mint(Response.json({ token: "tok-guest", user: { id: "u1", handle: "sunlit-fox-01", guest: true } }));
       await settle(200);
       // Continue makes the account there, for the guest, under the name.
       assert(created.length === 1, `the device made the account, got ${created.length}`);
@@ -1290,15 +1297,20 @@ Deno.test({
         return prevFetch(url, init);
       };
       const { createShell } = await import("./shell.js");
-      createShell({ config: "./shell.yaml", mount });
-      await settle(200);
+      const shell = await createShell({ config: "./shell.yaml", mount });
+      await settle(100);
       const assert = check(mount);
+      // A slow guest mint started by a write, while the reader signs in via passkey.
+      const pendingCommit = shell.sessionLifecycle.commitGuest();
+      await settle(20);
+      assert(typeof releaseGuest === "function", "lazy mint started when commit requested");
       // The passkey is picked in the field's autofill.
       doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
       await settle(100);
       assert(JSON.parse(localStorage.getItem("pronto-token")).user.id === "p1", "the person's session is the tab's");
       assert(reloads.length === 0 && doc.body.dataset.auth === "user", "another owner's sign-in is the page's in place");
       releaseGuest();
+      await pendingCommit.catch(() => {});
       await settle(100);
       assert(JSON.parse(localStorage.getItem("pronto-token")).user.id === "p1", "the late guest took the person's place");
     } finally {
@@ -1557,6 +1569,7 @@ Deno.test({
       const { document: doc, Event, mount, reloads } = boot({ config: GUEST_YAML });
       const verifiedWith = [];
       const prevFetch = globalThis.fetch;
+      let guestMints = 0;
       globalThis.fetch = (url, init) => {
         const u = String(url);
         if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
@@ -1564,7 +1577,10 @@ Deno.test({
           verifiedWith.push(init.headers.Authorization ?? "no token");
           return Promise.resolve(Response.json({ token: "tok-owner", user: { id: "u9", handle: "amber-otter-77aa" }, passkey: { rpId: "localhost", userId: "dTk" } }));
         }
-        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-guest", user: { id: "g1", handle: "sunlit-fox-01", guest: true } }));
+        if (u.endsWith("/auth/guest")) {
+          guestMints++;
+          return Promise.resolve(Response.json({ token: "tok-guest", user: { id: "g1", handle: "sunlit-fox-01", guest: true } }));
+        }
         if (u.includes("/crud/app_user")) return Promise.resolve(Response.json([{ id: "x" }]));
         return prevFetch(url, init);
       };
@@ -1574,14 +1590,10 @@ Deno.test({
       const assert = check(mount);
       const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
       click(doc.querySelector("nav .shell-signin"));
-      const chip = doc.querySelector("nav .shell-me > .shell-signin.shell-guest");
       const panel = doc.querySelector("nav .shell-signin-panel");
-      assert(chip?.querySelector(".handle")?.textContent === "Guest" && !panel.hidden, "Sign in asked nothing: the reader is the guest, its panel open");
-      assert(panel.querySelector(".shell-signin-title")?.textContent === "Signed in as guest", "signed in as guest");
-      assert(JSON.parse(localStorage.getItem("pronto-token")).shown === true, "and the device remembers it");
+      assert(!panel.hidden && guestMints === 0 && localStorage.getItem("pronto-token") === null, "Sign in opens without minting a guest");
 
-      // The guest wrote nothing: a passkey of an account already made
-      // switches to it with no question, the guest's token not sent.
+      // A passkey sign-in authenticates directly with no guest token carried along.
       click(panel.querySelector(".shell-passkey"));
       await settle(60);
       browser.pick(b64u("cred-owner"));
@@ -1893,12 +1905,16 @@ Deno.test({
       for (const fn of onStorage) fn({ key: "pronto-token", newValue });
     };
     const { createShell } = await import("./shell.js");
-    createShell({ config: "./shell.yaml", mount });
+    const shell = await createShell({ config: "./shell.yaml", mount });
     await settle(100);
     const assert = check(mount);
+    assert(answerMint === undefined, "no guest is minted before a write");
+    const pendingCommit = shell.sessionLifecycle.commitGuest();
+    await settle(50);
     const theirs = { token: "tok-theirs", user: { id: "g-theirs", handle: "amber-otter-02", guest: true } };
     stored(theirs);
     answerMint();
+    await pendingCommit;
     await settle(200);
     assert(reloads.length === 0, `a tab still minting reloads for no guest kept first, got ${reloads.length}`);
     assert(JSON.parse(localStorage.getItem("pronto-token")).user.id === "g-theirs" && adopted.length === 0, `the guest kept first is this tab's too, and its own is not adopted, got ${localStorage.getItem("pronto-token")} / ${adopted}`);
@@ -1909,6 +1925,33 @@ Deno.test({
     await settle(20);
     assert(reloads.length === 1, `an account changed elsewhere reloads the tab, got ${reloads.length}`);
     globalThis.addEventListener = prevListen;
+  },
+});
+
+Deno.test({
+  name: "A visitor tab adopts another tab's newly stored guest session in place without reloading",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const { mount, reloads } = boot({ config: GUEST_YAML });
+    const onStorage = [];
+    const prevListen = globalThis.addEventListener;
+    globalThis.addEventListener = (type, fn, opts) => type === "storage" ? onStorage.push(fn) : prevListen.call(globalThis, type, fn, opts);
+    try {
+      const { createShell } = await import("./shell.js");
+      const shell = await createShell({ config: "./shell.yaml", mount });
+      await settle(100);
+      const guest = { token: "tok-first", user: { id: "g-first", handle: "amber-otter-01", guest: true } };
+      const newValue = JSON.stringify(guest);
+      localStorage.setItem("pronto-token", newValue);
+      for (const fn of onStorage) fn({ key: "pronto-token", newValue });
+      await settle(20);
+      const assert = check(mount);
+      assert(reloads.length === 0, `visitor tab adopts guest storage event without reload, got ${reloads.length}`);
+      assert(shell.sessionLifecycle.session()?.user?.id === "g-first", "visitor tab adopted guest session from storage");
+    } finally {
+      globalThis.addEventListener = prevListen;
+    }
   },
 });
 
@@ -2121,6 +2164,7 @@ Deno.test({
     globalThis.gtag = () => {};
     try {
       const { mount } = boot({ config: GUEST_YAML + CONVERSION_YAML });
+      localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-guest", user: { id: "g1", handle: "sunlit-fox-01", guest: true } }));
       const prevFetch = globalThis.fetch;
       const screenUp = [];
       globalThis.fetch = (url, init) => {

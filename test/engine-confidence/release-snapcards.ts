@@ -74,13 +74,10 @@ try {
 	await selected.locator(".fav-arm.when-set .btn-fav").waitFor();
 	await page.locator("body > nav .shell-signout").first().click();
 	await page.waitForFunction(() =>
-		JSON.parse(localStorage.getItem("pronto-token") ?? "{}").user?.guest ===
-			true
+		localStorage.getItem("pronto-token") === null
 	);
-	await ready();
-	const nextGuest = await session();
-	assert.notEqual(nextGuest.id, member.id);
 	await selected.locator(".fav-arm.when-unset .btn-fav").waitFor();
+	await ready();
 	await signIn();
 	assert.deepEqual(await session(), member);
 	await selected.locator(".fav-arm.when-set .btn-fav").waitFor();

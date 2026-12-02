@@ -329,6 +329,7 @@ function createTransport(pendingSession = null) {
     // answers an expired shape token with 401 so the stream re-mints at /auth/shape.
     if (
       res.status === 401 &&
+      Boolean(bearer) &&
       (!electric || sessionShape) &&
       !address.endsWith("/auth/refresh") &&
       !(await res.clone().text()).includes('"code":"42501"')
@@ -559,6 +560,23 @@ export function refetchOnControl(container, urls, fetcher) {
 
 export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient } = {}) {
   const pendingSession = cfg.ensureSession ?? null;
+  const ensureWriteSession = cfg.ensureWriteSession ?? null;
+  const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
+  const deferPrivateReads = () => subjectlessVisitor && !pendingSession && !token();
+  const visitorWaiters = new Set();
+  const notifySessionAvailable = () => {
+    for (const wake of [...visitorWaiters]) {
+      visitorWaiters.delete(wake);
+      wake();
+    }
+  };
+  let writingSession = null;
+  async function requireWriteSession() {
+    if (token()) return;
+    if (pendingSession) await pendingSession();
+    else if (ensureWriteSession) await (writingSession ??= Promise.resolve().then(ensureWriteSession).finally(() => { writingSession = null; }));
+    if (token()) notifySessionAvailable();
+  }
   const transport = createTransport(pendingSession);
   const { send } = transport;
   // What the document was served with, taken out of it by the first request
@@ -693,6 +711,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // decides it changes (accessDeps below). PostgREST reads (embeds, fts) are
   // RLS-scoped server-side.
   const access = cfg.access ?? {};
+  const subjectlessReadable = (t) =>
+    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public"));
+  const needsSessionForRead = (table, opts = {}) =>
+    [table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)]
+      .some((t) => !subjectlessReadable(t));
   const keyOf = (t) => cfg.keys?.[t] ?? "id";
   const requestOnly = (table) => cfg.schema?.[table]?.durability === "server";
 
@@ -1598,6 +1621,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   function projectNow(table, rows) {
     const p = foldSinks.get(table);
     if (p === undefined || rows.length === 0 || p.pair === undefined) return rows;
+    if (deferPrivateReads() && (!subjectlessReadable(p.from) || !subjectlessReadable(p.pair.table))) return rows;
     const source = client.collections[p.from];
     if (source === undefined) return rows;
     whole(p.from, `the fold projection of ${table}`);
@@ -1626,12 +1650,13 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const query = async (table, order, opts = {}, signal) => {
     signal?.throwIfAborted();
     const { captureRead, ...readOpts } = opts ?? {};
+    const deferred = deferPrivateReads() && needsSessionForRead(table, readOpts);
     // Bind capture to the render that asked, before an asynchronous read can
     // outlive it. The browser applies its own reader-specific fold projection.
-    const capture = local[table] === undefined
+    const capture = !deferred && local[table] === undefined
       ? (captureRead ?? cfg.captureRead)?.(`${crud(table)}?${search(order ?? readOpts.order, readOpts)}`)
       : undefined;
-    const rows = await withSignal(read(table, order, readOpts, signal), signal);
+    const rows = deferred ? [] : await withSignal(read(table, order, readOpts, signal), signal);
     if (!rows.fillsIn) capture?.(rows);
     return projectNow(table, rows);
   };
@@ -1899,6 +1924,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   /** One read of a screen not on show yet, kept for the page at `at` as a document's would be,
    * and with the reader's own token, so it holds for any reader. */
   async function readAhead(table, order, opts, at) {
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return;
     if (!keepsReads || local[table] !== undefined || answersLocally(table, order, opts)) return;
     if (!requestOnly(table) && routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) !== "server") {
       await readSynced(table, order, { ...opts, current: true });
@@ -1935,6 +1961,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   async function read(table, order, opts = {}, signal) {
     signal?.throwIfAborted();
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return [];
     order ??= opts.order;
     const url = `${crud(table)}?${search(order, opts)}`;
     const rKey = recallKey(table, order, opts);
@@ -2057,6 +2084,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // where only a trip could answer it.
   function answer(table, order, opts = {}) {
     order ??= opts.order;
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return projectNow(table, []);
     if (owner(table, order, opts) !== "tab") return undefined;
     const rows = fromTab(table, order, opts);
     return rows === undefined ? undefined : projectNow(table, rows);
@@ -2224,6 +2252,22 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   function subscribe(table, fn, opts = {}) {
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) {
+      if (!ensureWriteSession) return () => {};
+      let stopped = false;
+      let stop = () => {};
+      const waiter = () => {
+        if (stopped || !token()) return;
+        stop = subscribe(table, fn, opts);
+        fn();
+      };
+      visitorWaiters.add(waiter);
+      return () => {
+        stopped = true;
+        visitorWaiters.delete(waiter);
+        stop();
+      };
+    }
     const readDeps = [...new Set(opts.reads ?? [])].filter((t) => t !== table);
     const syncedReadDeps = readDeps.filter((t) => !requestOnly(t));
     // Local controls can change a query address, not the server's answer at
@@ -2258,9 +2302,26 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         stop();
       };
     };
+    const deferPrivateDep = (t, start, onReady) => {
+      if (!deferPrivateReads() || subjectlessReadable(t)) return afterSession(start);
+      if (!ensureWriteSession) return () => {};
+      let stopped = false;
+      let stop = () => {};
+      const waiter = () => {
+        if (stopped || !token()) return;
+        stop = start();
+        onReady?.();
+      };
+      visitorWaiters.add(waiter);
+      return () => {
+        stopped = true;
+        visitorWaiters.delete(waiter);
+        stop();
+      };
+    };
     const watchDep = (t, onWake) =>
       local[t] === undefined
-        ? afterSession(() => watch(client.collections[t], onWake))
+        ? deferPrivateDep(t, () => watch(client.collections[t], onWake), onWake)
         : watch(client.collections[t], onWake);
     if (pendingSession && !token()) {
       const others = [
@@ -2394,13 +2455,16 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const own = (changes) => {
         if (touches(preds, changes)) wakes.widened();
       };
-      let uncaught = deps.filter((t) => local[t] === undefined).length;
+      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || subjectlessReadable(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
       const moved = (wake) => (changes) => (invalidate(), wake(changes));
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
         if (local[t] !== undefined) return watch(client.collections[t], moved(wake));
+        if (deferPrivateReads() && !subjectlessReadable(t)) {
+          return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake)(changes)));
+        }
         let caughtUp = false;
         return afterSession(() => client.subscribeInvalidation(t, (changes) => {
           if (!caughtUp && changes === undefined) {
@@ -2920,6 +2984,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   async function upload(key, file) {
     if (pendingSession && !token()) await pendingSession();
+    else if (ensureWriteSession && !token()) await requireWriteSession();
     if (!token()) throw new Error("an upload requires an authenticated session");
     await request(`${base}/blob-claim/${encodeURIComponent(key)}`, { method: "POST", body: "{}" });
     return request(`${base}/blobs/mecha-objects/${encodeURIComponent(key)}`, { method: "PUT", body: file });
@@ -3032,12 +3097,13 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     flushNotifications();
   }
 
-  const writing = (fn) => (table, ...rest) => {
+  const writing = (fn) => async (table, ...rest) => {
     if (local[table] === undefined) {
       clearAllServed();
+      if (!token() && ensureWriteSession) await requireWriteSession();
       cfg.onRemoteWrite?.(table);
     }
-    return fn(table, ...rest);
+    return await fn(table, ...rest);
   };
   return {
     query,
@@ -3057,11 +3123,23 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     upsertBy: writing(upsertBy),
     pose,
     subscribe,
-    upload: (...args) => (clearAllServed(), cfg.onRemoteWrite?.(), upload(...args)),
+    upload: async (...args) => {
+      clearAllServed();
+      if (!token() && ensureWriteSession) await requireWriteSession();
+      cfg.onRemoteWrite?.();
+      return await upload(...args);
+    },
     seal,
     // A host-DOM hatch's authorized call, past the collections: it makes the
     // guest's session as every other write does.
-    http: request,
+    http: async (url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method !== "GET" && method !== "HEAD" && !token() && ensureWriteSession) {
+        await requireWriteSession();
+      }
+      return await request(url, init);
+    },
+    sessionAvailable: notifySessionAvailable,
     adoptProvisionalSubject: (fromSubject, toSubject) => client.adoptProvisionalSubject(fromSubject, toSubject),
     async wipeAccountData(deletedSubject) {
       clearAllServed();

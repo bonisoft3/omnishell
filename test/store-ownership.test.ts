@@ -5,6 +5,49 @@ import { createStore, http } from "../interpreter/data-sync.js";
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js";
 import { until, withBrowser } from "../interpreter/smoke-browser.js";
 
+function mockElectricShape(
+	input: RequestInfo | URL,
+	init: RequestInit | undefined,
+	{ schema, rows, keyOf }: {
+		schema: Record<string, Record<string, { type: string }>>;
+		rows: Record<string, Array<Record<string, string>>>;
+		keyOf?: Record<string, string>;
+	},
+): Promise<Response> | Response {
+	const url = new URL(String(input), at);
+	const p = url.searchParams;
+	const table = p.get("table") ?? "";
+	const headers = {
+		"electric-offset": "0_0",
+		"electric-handle": `h-${table}`,
+		"electric-schema": JSON.stringify(schema[table] ?? {}),
+		"electric-cursor": "1",
+	};
+	const pk = keyOf?.[table] ?? "id";
+	const toMsg = (row: Record<string, string>) => ({
+		key: `"${table}"/"${row[pk]}"`,
+		value: row,
+		headers: { operation: "insert", relation: ["public", table] },
+	});
+	const upToDate = { headers: { control: "up-to-date", global_last_seen_lsn: "0" } };
+	if (p.has("subset__where")) {
+		return Response.json({
+			metadata: { xmin: "1", xmax: "1", xip_list: [], snapshot_mark: 1, database_lsn: "0" },
+			data: (rows[table] ?? []).map(toMsg),
+		}, { headers });
+	}
+	if (p.get("live") === "true") {
+		return new Promise((_resolve, reject) => {
+			if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+			else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+		});
+	}
+	if (p.get("log") === "changes_only" || p.get("offset") === "now") {
+		return Response.json([upToDate], { headers });
+	}
+	return Response.json([...(rows[table] ?? []).map(toMsg), upToDate], { headers });
+}
+
 const cfg = {
 	carriers: FIXTURE_CARRIERS,
 	mintedGuest: true,
@@ -40,12 +83,11 @@ function test(name: string, fn: () => Promise<void>) {
 					configurable: true,
 					value: new URL(at),
 				});
-				localStorage.setItem(
-					"pronto-token",
-					JSON.stringify({ token: "t", user: { id: "guest", guest: true } }),
-				);
+				const initialSession = { token: "t", user: { id: "guest", guest: true } };
+				localStorage.setItem("pronto-token", JSON.stringify(initialSession));
 				await withBrowser({
 					fetch: async () => Response.json([{ id: "one", value: "network" }]),
+					storage: { "pronto-token": initialSession },
 				}, fn);
 			} finally {
 				if (location) Object.defineProperty(globalThis, "location", location);
@@ -298,4 +340,312 @@ test("an unread document cannot be adopted under a later page address", async ()
 	} finally {
 		await store.close();
 	}
+});
+
+test("visitor mode reads public without minting, defers private reads/subscriptions, and lazily mints on first remote write", async () => {
+	localStorage.removeItem("pronto-token");
+	const requests: Array<{ path: string; method: string; auth: string | null }> = [];
+	let mintCalls = 0;
+	const noteRows = [{ id: "n1", owner: "g1", title: "created", txid: "1" }];
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			const method = init?.method ?? "GET";
+			const auth = new Headers(init?.headers).get("authorization");
+			requests.push({ path: url.pathname, method, auth });
+			if (url.pathname === "/crud/board") return Response.json([{ id: "b1", title: "Public" }]);
+			if (url.pathname === "/crud/note") {
+				if (method === "POST") return Response.json(noteRows, { status: 201, headers: { "x-txid": "1" } });
+				return Response.json(auth ? noteRows : [], { status: auth ? 200 : 401 });
+			}
+			return Response.json([]);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		let subscriptionWakes = 0;
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: { draft: "tab" },
+			access: { board: { scope: "public" }, note: { scope: "private", owner: "owner" } },
+			schema: {
+				board: { durability: "server", fields: [{ name: "id", type: "string", pk: true }, { name: "title", type: "string" }] },
+				note: { durability: "server", fields: [{ name: "id", type: "string", pk: true }, { name: "owner", type: "string" }, { name: "title", type: "string" }] },
+				draft: { durability: "tab", fields: [{ name: "id", type: "string", pk: true }, { name: "text", type: "string" }] },
+			},
+			ensureWriteSession: async () => {
+				mintCalls++;
+				localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-g1", user: { id: "g1", guest: true } }));
+			},
+		});
+		try {
+			const boards = await store.query("board", null, { current: true });
+			assert.deepEqual(boards, [{ id: "b1", title: "Public" }]);
+			assert.equal(requests.find((r) => r.path === "/crud/board")?.auth, null);
+
+			const emptyPrivate = await store.query("note", null, {});
+			assert.deepEqual(emptyPrivate, []);
+			assert.equal(requests.some((r) => r.path === "/crud/note"), false);
+			assert.equal(mintCalls, 0);
+
+			const stop = store.subscribe("note", () => { subscriptionWakes++; }, {});
+			assert.equal(mintCalls, 0);
+
+			// Local writes never mint a guest session.
+			await store.add("draft", [{ id: "d1", text: "local" }]);
+			assert.equal(mintCalls, 0);
+
+			// First remote write lazily mints once, sends Bearer token, and wakes deferred private subscriptions.
+			await store.add("note", [{ id: "n1", title: "created" }]);
+			assert.equal(mintCalls, 1);
+			const notePost = requests.find((r) => r.path === "/crud/note" && r.method === "POST");
+			assert.equal(notePost?.auth, "Bearer tok-g1");
+			await until(() => subscriptionWakes > 0);
+			stop();
+		} finally {
+			await store.close();
+		}
+	});
+});
+
+test("first remote write waits for ensureWriteSession and any consent/attribution flush before sending the write", async () => {
+	localStorage.removeItem("pronto-token");
+	const timeline: string[] = [];
+	const noteRows = [{ id: "n2", owner: "g2", title: "ordered", txid: "1" }];
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			const method = init?.method ?? "GET";
+			if (url.pathname === "/crud/note" && method === "POST") {
+				timeline.push("POST /crud/note");
+				return Response.json(noteRows, { status: 201, headers: { "x-txid": "1" } });
+			}
+			if (url.pathname === "/crud/rpc/record_consent") {
+				await Promise.resolve();
+				timeline.push("POST /crud/rpc/record_consent");
+				return Response.json({});
+			}
+			return Response.json([]);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: {},
+			access: { note: { scope: "private", owner: "owner" } },
+			schema: {
+				note: { durability: "server", fields: [{ name: "id", type: "string", pk: true }, { name: "owner", type: "string" }, { name: "title", type: "string" }] },
+			},
+			ensureWriteSession: async () => {
+				localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-g2", user: { id: "g2", guest: true } }));
+				timeline.push("mint");
+				await store.http("/crud/rpc/record_consent", { method: "POST", body: "{}" });
+			},
+		});
+		try {
+			await store.add("note", [{ id: "n2", title: "ordered" }]);
+			assert.deepEqual(timeline, ["mint", "POST /crud/rpc/record_consent", "POST /crud/note"]);
+		} finally {
+			await store.close();
+		}
+	});
+});
+
+test("visitor 401 does not trigger location.reload()", async () => {
+	localStorage.removeItem("pronto-token");
+	let reloads = 0;
+	await withBrowser({
+		fetch: async () => Response.json({ message: "Unauthorized" }, { status: 401 }),
+	}, async (createScopedStore: typeof createStore) => {
+		Object.defineProperty(globalThis, "location", {
+			configurable: true,
+			value: {
+				href: at,
+				origin: at,
+				pathname: "/",
+				reload() {
+					reloads++;
+				},
+			},
+		});
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: {},
+			mintedGuest: true,
+			access: { board: { scope: "public" } },
+			schema: {
+				board: { durability: "server", fields: [{ name: "id", type: "string", pk: true }, { name: "title", type: "string" }] },
+			},
+			ensureWriteSession: async () => {},
+		});
+		try {
+			await assert.rejects(() => store.http("/crud/board"), /401 GET \/crud\/board/);
+			assert.equal(reloads, 0);
+		} finally {
+			await store.close();
+		}
+	});
+});
+
+test("public subscribe defers private reads deps until sessionAvailable()", async () => {
+	localStorage.removeItem("pronto-token");
+	const paths: string[] = [];
+	let shapeAuthCalls = 0;
+	const shapeConfig = {
+		schema: {
+			board: { id: { type: "text" } },
+			note: { id: { type: "text" }, owner: { type: "text" } },
+		},
+		rows: { board: [{ id: "b1" }], note: [{ id: "n1", owner: "g" }] },
+	};
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			paths.push(url.pathname);
+			if (url.pathname === "/auth/shape") {
+				if (!new Headers(init?.headers).get("authorization")) shapeAuthCalls++;
+				return Response.json({ token: "shape-tok", where: "true", expires_in: 900 });
+			}
+			if (url.pathname === "/crud/board") return Response.json([{ id: "b1" }]);
+			if (url.pathname === "/electric/v1/shape") return await mockElectricShape(input, init, shapeConfig);
+			return Response.json([]);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		let wakes = 0;
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: {},
+			tables: ["board", "note"],
+			read: { board: "lazy", note: "lazy" },
+			access: { board: { scope: "public" }, note: { scope: "private", owner: "owner" } },
+			schema: {
+				board: { fields: [{ name: "id", type: "string", pk: true }] },
+				note: { fields: [{ name: "id", type: "string", pk: true }, { name: "owner", type: "string" }] },
+			},
+			ensureWriteSession: async () => {},
+		});
+		try {
+			const stop = store.subscribe("board", () => { wakes++; }, { reads: ["note"] });
+			await until(() => paths.includes("/electric/v1/shape"), "public shape subscribes without waiting");
+			assert.equal(shapeAuthCalls, 0);
+			assert.equal(paths.includes("/auth/shape"), false);
+
+			localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-g", user: { id: "g", guest: true } }));
+			store.sessionAvailable();
+			await until(() => paths.includes("/auth/shape"), "private dep activates after sessionAvailable");
+			assert.equal(shapeAuthCalls, 0);
+			await until(() => wakes > 0, "private dep wakes public subscription after session opens");
+			stop();
+		} finally {
+			await store.close();
+		}
+	});
+});
+
+test("concurrent remote writes in visitor mode invoke ensureWriteSession once", async () => {
+	localStorage.removeItem("pronto-token");
+	let mintCalls = 0;
+	const authHeaders: Array<string | null> = [];
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			if (url.pathname === "/crud/note" && init?.method === "POST") {
+				authHeaders.push(new Headers(init.headers).get("authorization"));
+				const rows = JSON.parse(String(init.body ?? "[]"));
+				return Response.json(
+					rows.map((r: Record<string, unknown>) => ({ ...r, owner: "g1", txid: "1" })),
+					{ status: 201, headers: { "x-txid": "1" } },
+				);
+			}
+			return Response.json([]);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: {},
+			access: { note: { scope: "private", owner: "owner" } },
+			schema: {
+				note: { durability: "server", fields: [{ name: "id", type: "string", pk: true }, { name: "owner", type: "string" }, { name: "title", type: "string" }] },
+			},
+			ensureWriteSession: async () => {
+				mintCalls++;
+				await new Promise((r) => setTimeout(r, 10));
+				localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-shared", user: { id: "g1", guest: true } }));
+			},
+		});
+		try {
+			await Promise.all([
+				store.add("note", [{ id: "n1", title: "first" }]),
+				store.add("note", [{ id: "n2", title: "second" }]),
+			]);
+			assert.equal(mintCalls, 1);
+			assert.deepEqual(authHeaders, ["Bearer tok-shared", "Bearer tok-shared"]);
+		} finally {
+			await store.close();
+		}
+	});
+});
+
+test("visitor mode reads a public fold sink without calling /auth/shape or minting", async () => {
+	localStorage.removeItem("pronto-token");
+	const paths: string[] = [];
+	let mintCalls = 0;
+	const shapeConfig = {
+		schema: {
+			deck_stats: { deck_id: { type: "text" }, favorite_count: { type: "int4" }, counted_txid: { type: "int8" } },
+			favorite: { id: { type: "text" }, user_id: { type: "text" }, deck_id: { type: "text" }, deleted_at: { type: "text" }, txid: { type: "int8" } },
+			favorite_count: { id: { type: "text" }, user_id: { type: "text" }, deck_id: { type: "text" }, mine_counted: { type: "int4" }, total_at_read: { type: "int4" }, as_of_txid: { type: "int8" } },
+		},
+		rows: {
+			deck_stats: [{ deck_id: "d1", favorite_count: "3", counted_txid: "1" }],
+			favorite: [],
+			favorite_count: [],
+		},
+		keyOf: { deck_stats: "deck_id" },
+	};
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			paths.push(url.pathname);
+			if (url.pathname === "/crud/deck_stats") return Response.json([{ deck_id: "d1", favorite_count: 3, counted_txid: "1" }]);
+			if (url.pathname === "/electric/v1/shape") return await mockElectricShape(input, init, shapeConfig);
+			return Response.json([]);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			local: {},
+			tables: ["deck_stats", "favorite", "favorite_count"],
+			keys: { deck_stats: "deck_id" },
+			access: {
+				deck_stats: { scope: "public" },
+				favorite: { scope: "private", owner: "user_id" },
+				favorite_count: { scope: "private", owner: "user_id" },
+			},
+			schema: {
+				deck_stats: { fields: [{ name: "deck_id", type: "string", pk: true }, { name: "favorite_count", type: "int32" }, { name: "counted_txid", type: "int64" }] },
+				favorite: { fields: [{ name: "id", type: "string", pk: true }, { name: "user_id", type: "string" }, { name: "deck_id", type: "string" }, { name: "deleted_at", type: "string" }, { name: "txid", type: "int64" }] },
+				favorite_count: { fields: [{ name: "id", type: "string", pk: true }, { name: "user_id", type: "string" }, { name: "deck_id", type: "string" }, { name: "mine_counted", type: "int32" }, { name: "total_at_read", type: "int32" }, { name: "as_of_txid", type: "int64" }] },
+			},
+			pipelines: [{
+				to: "deck_stats",
+				from: "favorite",
+				key: "deck_id",
+				fold: {
+					projects: "favorite_count",
+					watermark: "counted_txid",
+					dedupe: ["user_id", "deck_id"],
+					retracted: "deleted_at",
+					pair: { table: "favorite_count", counted: "mine_counted", total: "total_at_read", asOf: "as_of_txid" },
+				},
+			}],
+			ensureWriteSession: async () => { mintCalls++; },
+		});
+		try {
+			const rows = await store.query("deck_stats", null, { current: true });
+			assert.equal(rows.length, 1);
+			assert.equal(rows[0].favorite_count, 3);
+			assert.equal(mintCalls, 0);
+			assert.equal(paths.includes("/auth/shape"), false);
+		} finally {
+			await store.close();
+		}
+	});
 });
