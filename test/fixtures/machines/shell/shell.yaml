@@ -44,6 +44,9 @@ local:
   # A recursive tree with no seed: no root, so no node is ever stamped.
   nodes:
     - {}
+  # Declared, so a walk may put a row back: a seal's field is a column.
+  seal:
+    - {}
 schema:
   toggle:
     fields:
@@ -60,7 +63,16 @@ schema:
       - {name: id, type: string}
       - {name: parent_id, type: string}
       - {name: state, type: string}
+  seal:
+    fields:
+      - {name: id, type: string}
+      - {name: state, type: string}
 seed:
+  seal:
+    - id: s1
+      state: "off"
+    - id: s2
+      state: "off"
   # Stamps through an embedded object's path, which names no seeded row.
   nest:
     - id: n1
@@ -118,6 +130,12 @@ routes:
   - path: /stamped
     screen: stamped
     files: {html: shell/screens/stamped.html, css: shell/screens/stamped.css, handlers: []}
+  - path: /cells
+    screen: cells
+    files: {html: shell/screens/cells.html, css: shell/screens/cells.css, handlers: []}
+  - path: /sealed
+    screen: sealed
+    files: {html: shell/screens/sealed.html, css: shell/screens/sealed.css, handlers: []}
   - path: /selects
     screen: selects
     files: {html: shell/screens/selects.html, css: shell/screens/selects.css, handlers: []}

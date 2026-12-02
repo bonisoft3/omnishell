@@ -18,11 +18,13 @@
 //
 // A chart the markup states outright is walked, or reported when the mounted
 // screen does not carry it. A chart whose filter interpolates is stamped per
-// row: its instances are walked when the screen has rows for them, and nothing
-// here notices when it has none. A route binding `:param` takes each value
-// from a seeded row of the collection the markup filters by it, so the screen
-// hydrates; a chart reading through a param no seed answers binds no row, and
-// is reported rather than walked.
+// row: the first instance is walked against the row of the item it sits in,
+// and its twins are that chart over other rows. One that is its item's root
+// sits in no item, so no row fills it, and it is reported rather than walked.
+// A route binding `:param` takes each value from a seeded row of the
+// collection the markup filters by it, so the screen hydrates; a chart reading
+// through a param no seed answers binds no row, and is reported rather than
+// walked.
 //
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any is more than advisory. A passing run then says on stderr
@@ -275,9 +277,9 @@ const CONTROL_FIELDS = new Set(["value", "checked", "valueAsNumber"]);
 /** The walker's harness over one mounted region. The field is read off the
  * store rather than the DOM: the row IS the state, and a binding that had not
  * landed yet would read as an arrow that never fired. */
-function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<string, string>, tables: Record<string, Row[]>, cluster: Cluster): WalkHarness {
+function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<string, string>, tables: Record<string, Row[]>, cluster: Cluster, bound?: string): WalkHarness {
   const { table } = readsOf(region);
-  const filter = filled(readsOf(region).filter, params);
+  const filter = bound ?? filled(readsOf(region).filter, params);
   const columns = new Set((cluster.schema?.[table]?.fields ?? []).map((field) => field.name));
   return {
     fire: async (type, from, init) => {
@@ -420,6 +422,36 @@ function resolveParams(
 const rowStamped = (filter: string | undefined) =>
   PLACEHOLDER.test((filter ?? "").replace(PARAM, ""));
 
+/** The filter a row-stamped chart reads through, filled the way the
+ * interpreter fills it: from the row of the nearest list item ABOVE the
+ * region (screen.js stamps `data-id` on an item's root and hands the region
+ * inside it that row) and the route's params. Undefined when nothing binds
+ * it — a region that IS its item's root is under no item, and reads its
+ * placeholder as written. */
+function stampedFilter(m: Mounted, region: El, filter: string, params: Record<string, string>): string | undefined {
+  type Up = El & { readonly parentElement: Up | null };
+  let item = (region as Up).parentElement;
+  while (item !== null && !item.hasAttribute("data-id")) item = item.parentElement;
+  let list = item?.parentElement ?? null;
+  while (list !== null && !list.hasAttribute("data-live")) list = list.parentElement;
+  if (item === null || list === null) return undefined;
+  const id = item.getAttribute("data-id");
+  const row = m.rows(list.getAttribute("data-live")!).find((r) => String(r.id) === id);
+  if (row === undefined) return undefined;
+  let open = false;
+  const bound = fillFilter(filter, (expr: string) => {
+    try {
+      const value = binding(expr, row, params);
+      if (value === ABSENT || value === undefined) open = true;
+      return value === ABSENT ? undefined : value;
+    } catch {
+      open = true;
+      return undefined;
+    }
+  });
+  return open ? undefined : bound;
+}
+
 /** Whether a row-stamped chart is stamped under no row at all: every chain
  * of regions that stamps it is read off the seed level by level, outermost
  * first, each level's filter filled the way the interpreter fills it from a
@@ -522,8 +554,17 @@ async function walkScreen(
   // chart the mount carried went by in silence.
   let accounted = 0;
   let walked = 0;
+  // A chart in an item template mounts once per row, and every instance is
+  // the same chart over a different row: the first is walked, and the rest
+  // are accounted for by it rather than mounted again.
+  const twins = new Set<number>();
   let i = 0;
   do {
+    if (twins.has(i)) {
+      accounted++;
+      i++;
+      continue;
+    }
     let m: Mounted | undefined;
     try {
       m = await mountScreen({
@@ -559,6 +600,9 @@ async function walkScreen(
       const els = m.all("[data-machine]").flatMap((el) => chartsOn(el).map((chart) => ({ el, chart })));
       if (i === 0) {
         mounted.push(...els.map(({ el, chart }) => keyOf(el, chart, params)));
+        mounted.forEach((key, n) => {
+          if (rowStamped(readsOf(els[n].el).filter) && mounted.indexOf(key) < n) twins.add(n);
+        });
         enumerated = true;
         if (files[route.files.css] !== undefined && files[route.files.html] !== undefined) {
           const sharedSheets = (route.files.shared ?? [])
@@ -591,16 +635,19 @@ async function walkScreen(
         // the placeholder: what this chart reads through is the param it names
         // and the value that param resolved to.
         const blind = [...(filter ?? "").matchAll(PARAM)].some((m) => params[m[1]] === UNRESOLVED);
-        // A row-stamped chart reads the row its template was stamped under,
-        // which is the enclosing region's and not anything this walk holds.
+        // A row-stamped chart reads the row its template was stamped under:
+        // the item it sits in carries that row, and its filter is filled from
+        // it as the interpreter fills it. Under no item, nothing binds it.
         const stamped = rowStamped(filter);
-        if (blind || stamped) {
+        const bound = stamped ? stampedFilter(m, el, filter!, params) : undefined;
+        if (blind || (stamped && bound === undefined)) {
           findings.push({
             severity: "advisory",
             path: html,
             message: stamped
-              ? `a chart on "${table}" is stamped per row of an enclosing region, whose row ` +
-                `nothing here binds, so nothing here walks it`
+              ? `a chart on "${table}" is stamped per row of an enclosing region but sits in no ` +
+                `item whose row fills its filter (a chart that is its item's root reads its ` +
+                `placeholder as written; nest it one level inside), so nothing here walks it`
               : `a chart on "${table}" reads through a route param no seeded row answers, ` +
                 `so nothing here walks it`,
           });
@@ -611,7 +658,7 @@ async function walkScreen(
               html,
               `${table}[${filter ?? "*"}].${machine.field}`,
               machine,
-              harnessFor(m, el, machine, params, tables, cluster),
+              harnessFor(m, el, machine, params, tables, cluster, bound),
               { owner: el, sourceEvent: observationEvents(machine, actors) },
             );
           findings.push(...result.findings);
@@ -1022,8 +1069,10 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'ranged.html: a chart on "item" reads through a route param no seeded row answers',
     'stray.html: oddity[id=eq.{param.slug}].state: walk: the machine\'s field left its states: "nowhere"',
     'stuck.html: toggle[id=eq.the].state: "[id="nobody"]" names 0 elements, not one',
-    'stamped.html: a chart on "stamped" is stamped per row of an enclosing region',
-    'stamped.html: a chart on "stamped" is stamped per row of an enclosing region',
+    // The item's root: once, for both rows, since both are the one chart.
+    // `cells` reports nothing: the same chart one level inside its item is
+    // walked against the first row (checked below).
+    'stamped.html: a chart on "stamped" is stamped per row of an enclosing region but sits in no item',
     'sunk.html: a chart on "stamped" is stamped per row of an enclosing region the seed leaves empty',
     // Stamped too, but under a region the seed fills: its not mounting is the
     // markup's, so it is no advisory.
@@ -1052,6 +1101,15 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   const orchestrated = got.length === want.length && want.every((w, i) => got[i].startsWith(w));
   if (!orchestrated) {
     failures.push(`the fixture app's findings: ${JSON.stringify(got, null, 2)}`);
+  }
+  const cells = run.charts.filter((c) => c.path.endsWith("cells.html"));
+  if (cells.length !== 1 || cells[0].fired !== 2 || cells[0].declared !== 2) {
+    failures.push(`a chart nested in its item is walked once, every arrow: ${JSON.stringify(cells)}`);
+  }
+  // Both arrows into a state with no way out: the walk puts the row back.
+  const sealed = run.charts.filter((c) => c.path.endsWith("sealed.html"));
+  if (sealed.length !== 1 || sealed[0].fired !== 2 || sealed[0].declared !== 2) {
+    failures.push(`every arrow into a state with no way out: ${JSON.stringify(sealed)}`);
   }
 
   // A chart this rung cannot reach is advisory and must not fail an app's test

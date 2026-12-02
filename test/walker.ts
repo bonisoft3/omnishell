@@ -472,7 +472,7 @@ function stateValueString(value: unknown): string {
  * drive-form canonical config. Guard outcomes come from the trace itself: a
  * fired candidate at index i means the first i guard calls answered false —
  * so a divergence in selection or target lands as a field mismatch here. */
-export function differ(machine: Machine, trace: Arrow[]): void {
+export function differ(machine: Machine, trace: Arrow[], resets: ReadonlySet<number> = new Set()): void {
   let pending = 0;
   const guards: Record<string, () => boolean> = {};
   for (const name of guardNames(machine)) {
@@ -489,6 +489,9 @@ export function differ(machine: Machine, trace: Arrow[]): void {
     throw new Error(`differ: XState initial ${JSON.stringify(state.value)} != ${machine.initial}`);
   }
   trace.forEach((a, i) => {
+    // The walk put the row back here (see `walkMachine`): XState starts again
+    // where the interpreter was put, as a fresh row in that state would.
+    if (resets.has(i)) state = m.resolveState({ value: a.state });
     if (a.key === "onDone") return;
     pending = a.index;
     [state] = transition(m, state, { type: a.key });
@@ -610,6 +613,8 @@ export async function walkMachine(
         throw new Error(`walk: the machine's field left its states: ${JSON.stringify(v)}`);
       }
     };
+    // Where in mine() the walk put the row back, for the differential.
+    const resets = new Set<number>();
     const covered = () => new Set(mine().map(arrowId));
     const done = () => {
       const got = covered();
@@ -633,7 +638,26 @@ export async function walkMachine(
       if (restoringAfter) await harness.wait(afterMs + settleMs);
       const startState = resolveTarget(machine, machine.initial) ?? machine.initial;
       const targetState = a.state === "*" ? String(harness.field() ?? startState) : a.state;
-      const route = routeBetween(supportedEdges, String(harness.field() ?? startState), targetState);
+      let route = routeBetween(supportedEdges, String(harness.field() ?? startState), targetState);
+      // No way back from where the row stands: a state with no way out is
+      // reached once, and every other arrow into it starts from a row the tour
+      // already left. A fresh row could start there, so the walk puts this one
+      // back in the arrow's own state — a write of the chart's field, as a seed
+      // row in that state would carry — and the differential starts XState there.
+      if (
+        route === null && harness.write !== undefined && machine.field !== undefined &&
+        harness.column?.(machine.field) === true && states.has(targetState) && !targetState.includes(".")
+      ) {
+        const before = mine().length;
+        await harness.write({ [machine.field]: targetState });
+        await harness.wait(settleMs);
+        // The state put back may leave at once (an `always` its row already
+        // satisfies); what it took is then traced from it, and is covered.
+        const left = mine()[before];
+        if (left !== undefined ? left.state === targetState : String(harness.field()) === targetState) resets.add(before);
+        if (left !== undefined || String(harness.field()) !== targetState) return;
+        route = [];
+      }
       if (route === null) return;
       for (const step of route) await deliver(step, written);
       // And again after the route, for the same reason: the steps that carried
@@ -699,7 +723,7 @@ export async function walkMachine(
       }
       shadows.push(...missing.filter((a) => shadowed(machine, a)));
     }
-    differ(machine, mine());
+    differ(machine, mine(), resets);
     return { arrows: [...wanted.values()], shadowed: shadows, unchecked };
   } finally {
     delete (globalThis as Record<string, unknown>).__prontoMachineTrace;
