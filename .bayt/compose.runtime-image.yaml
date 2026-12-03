@@ -2,7 +2,7 @@
 services:
   plugins_omnishell-runtime-image:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.runtime-image
       target: runtime-image
       tags:
@@ -15,7 +15,7 @@ services:
     scale: 0
   plugins_omnishell-runtime-image_bayt:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.runtime-image
       target: runtime-image_bayt
       args:
@@ -25,7 +25,7 @@ services:
     scale: 0
   plugins_omnishell-runtime-image_srcs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.runtime-image
       target: runtime-image_srcs
       args:

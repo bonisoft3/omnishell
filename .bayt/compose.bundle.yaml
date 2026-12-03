@@ -5,7 +5,7 @@ services:
       additional_contexts:
         libraries_mecha-setup_srcs: service:libraries_mecha-setup_srcs
         plugins_omnishell-setup: service:plugins_omnishell-setup
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.bundle
       target: bundle
       tags:
@@ -21,7 +21,7 @@ services:
       additional_contexts:
         plugins_omnishell-setup_bayt: service:plugins_omnishell-setup_bayt
         libraries_mecha-setup_bayt: service:libraries_mecha-setup_bayt
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.bundle
       target: bundle_bayt
       args:
@@ -33,7 +33,7 @@ services:
     build:
       additional_contexts:
         plugins_omnishell-setup_srcs: service:plugins_omnishell-setup_srcs
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.bundle
       target: bundle_srcs
       args:
@@ -43,7 +43,7 @@ services:
     scale: 0
   plugins_omnishell-bundle_outs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.bundle
       target: bundle_outs
       args:
