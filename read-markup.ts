@@ -30,6 +30,14 @@
 //       "orders": ["col", ...]                  // every column an order it can be in names
 //     }],
 //     "writes": [{"table": "...", "op": "...", "filter": "..."}],  // forms, chart effects, and each region's reduces as op "reduce"
+//     "controls": [{         // each named control of a form, in document order (lint.ts ScreenControl, pronto's #Control)
+//       "table":    "...",   // the form's data-entity
+//       "name":     "...",   // the column it submits
+//       "type":     "...",   // the input's type, or textarea / select
+//       "required": true | false,
+//       "minlength": N, "maxlength": N,       // absent where the control states none
+//       "min": N, "max": N, "step": N | "any" // number and range controls alone
+//     }],
 //     "machines": [{           // one entry per CHART: a region listing two runs two
 //       "table":    "...",     // the region's data-live
 //       "machine":  "...",     // the chart as authored, the bytes #Machine is vetted on
@@ -57,7 +65,7 @@
 
 import { parseHTML } from "npm:linkedom@0.18.15";
 import { markupViolations } from "./interpreter/markup.js";
-import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
+import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenControl, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
 import { machineShape, parseFilterSpec } from "./interpreter/fragment.js";
 
 /** A filter as descriptors, or null where the fragment is server-computed. */
@@ -79,6 +87,7 @@ export type ScreenProjection = {
   adapters: string[];
   reads: ScreenRead[];
   writes: ScreenWrite[];
+  controls: ScreenControl[];
   machines: MachineProjection[];
 };
 
@@ -90,7 +99,7 @@ const said = (err: unknown) => err instanceof Error ? err.message : String(err);
 export function projectScreen(html: string, actors: Record<string, unknown> = {}, screen = ""): ScreenProjection {
   html = resolveMachineMarkup(html, actors, screen);
   const { handlers, adapters } = scanScreen(html);
-  const { reads, writes } = screenAccess(html);
+  const { reads, writes, controls } = screenAccess(html);
   const machines = machineRegions(html).map((region) => {
     // machineRegions has already parsed this and refused what is not JSON, so
     // the shape walk reads a value rather than a string.
@@ -111,7 +120,7 @@ export function projectScreen(html: string, actors: Record<string, unknown> = {}
     if (region.filter !== undefined) projection.filter = region.filter;
     return projection;
   });
-  return { handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], machines };
+  return { handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], controls, machines };
 }
 
 export function splashErrors(html: string): string[] {
@@ -194,6 +203,7 @@ export function selfTest(): { failures: string[] } {
     // A reduce's writes are its module's to say: recorded on its region's
     // table, as a reduce that may write any. A chart's effect names its own.
     writes: [{ table: "match", op: "reduce" }, { table: "score", op: "create" }],
+    controls: [],
     machines: [{
       table: "held",
       machine: JSON.stringify(chart),
@@ -217,8 +227,10 @@ export function selfTest(): { failures: string[] } {
     `<ul data-live="article" data-filter="title=fts.rain"></ul>` +
     `<div data-live="board" data-reads="team" data-read-mine="seat?player_id=eq.{me}&order=pos.asc"></div>` +
     `<form data-action="delete" data-entity="goal" data-filter="game_id=eq.{id}"></form>` +
-    `<form data-action="update" data-entity="game"></form>`;
-  const { reads, writes } = projectScreen(routed);
+    `<form data-action="update" data-entity="game"><input name="minute" type="number" min="0" max="120" step="1" required>` +
+    `<input name="note" maxlength="80"><select name="side"><option>a</option></select><textarea name="story" minlength="2"></textarea>` +
+    `<input type="submit"><input name="when" type="date" min="2026-01-01"></form>`;
+  const { reads, writes, controls } = projectScreen(routed);
   check("each read's route, kind and nesting", reads.map((r) => [r.table, r.kind, r.route, r.nested]), [
     ["game", "live", "view", false],
     ["goal", "live", "view", true],
@@ -287,6 +299,15 @@ export function selfTest(): { failures: string[] } {
   check("a form's writes", writes, [
     { table: "goal", op: "delete", filter: "game_id=eq.{id}" },
     { table: "game", op: "update" },
+  ]);
+  // pronto vets a control against the field it submits from here alone: a
+  // nameless control submits nothing, and a date's min is no number.
+  check("a form's controls", controls, [
+    { table: "game", name: "minute", type: "number", required: true, min: 0, max: 120, step: 1 },
+    { table: "game", name: "note", type: "text", required: false, maxlength: 80 },
+    { table: "game", name: "side", type: "select", required: false },
+    { table: "game", name: "story", type: "textarea", required: false, minlength: 2 },
+    { table: "game", name: "when", type: "date", required: false },
   ]);
 
   // Regression: only a data-on-mutation reduce was recorded, but a reduce

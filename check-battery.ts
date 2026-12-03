@@ -106,6 +106,9 @@ export type Exercised = {
   runs: number;
   maxFuel: number;
   error?: string;
+  /** What the module did that the verb does not refuse but a reader should
+   * weigh, each said once. */
+  advice?: string[];
 };
 
 /** Where a screen calls a module from: the region whose rows it is handed, and
@@ -117,6 +120,77 @@ export type CallSite = { table?: string; leaf?: boolean; delay?: boolean; params
 
 const sameSite = (a: CallSite, b: CallSite) =>
   a.table === b.table && a.leaf === b.leaf && a.delay === b.delay && JSON.stringify(a.params ?? null) === JSON.stringify(b.params ?? null);
+
+/** What a screen's charts say about a column, keyed `table.col`: `moved` is
+ * the field a chart's arrows move, `read` a column a guard's params name — an
+ * intent column a fold writes and a chart takes. */
+export type ChartConcerns = { moved: Set<string>; read: Set<string> };
+
+type ChartVisitor = {
+  site: (name: string, site: CallSite) => void;
+  moved: (table: string, col: string) => void;
+  read: (table: string, col: string) => void;
+};
+
+/** One pass over a screen's charts for both readers: the modules each chart
+ * names, with the region and literals of each reference, and the columns it
+ * moves or reads. */
+function scanCharts(html: string, on: ChartVisitor) {
+  for (const region of machineRegions(html)) {
+    // machineRegions refuses what is not JSON, so a chart reaching here parses.
+    const chart = JSON.parse(region.machine);
+    const table = region.table;
+    const values = (fields: Record<string, unknown>) => {
+      for (const value of Object.values(fields)) {
+        if (typeof value === "string") on.site(value, { table, leaf: true });
+        else if (value !== null && typeof value === "object" && "type" in value &&
+          typeof value.type === "string" && !RESERVED_LEAVES.has(value.type)) {
+          on.site(value.type, { table, leaf: true, params: (value as { params?: Record<string, unknown> }).params });
+        }
+      }
+    };
+    // deno-lint-ignore no-explicit-any
+    const actions = (value: any) => {
+      for (const action of Array.isArray(value) ? value : value ? [value] : []) {
+        values(action.assign ?? {});
+        for (const effect of Array.isArray(action.effect) ? action.effect : action.effect ? [action.effect] : []) {
+          values(effect.values ?? {});
+        }
+      }
+    };
+    const walk = (value: unknown) => {
+      // deno-lint-ignore no-explicit-any
+      for (const candidate of machineCandidates(value) as any[]) {
+        const guard = candidate.guard;
+        if (typeof guard === "string") on.site(guard, { table, leaf: true });
+        else if (guard !== null && typeof guard === "object") {
+          on.site(guard.type, { table, leaf: true, params: guard.params });
+          for (const col of Object.keys(guard.params ?? {})) on.read(table, col);
+        }
+        actions(candidate);
+        actions(candidate.actions);
+      }
+    };
+    // deno-lint-ignore no-explicit-any
+    const state = (node: any) => {
+      for (const value of Object.values(node.on ?? {})) walk(value);
+      if (node.always !== undefined) walk(node.always);
+      if (node.onDone !== undefined) walk(node.onDone);
+      for (const [delay, value] of Object.entries(node.after ?? {})) {
+        if (!/^\d+$/.test(delay)) on.site(delay, { table, delay: true });
+        walk(value);
+      }
+      actions(node.entry);
+      actions(node.exit);
+      for (const child of Object.values(node.states ?? {})) state(child);
+    };
+    // A parallel chart's regions each move a field of their own.
+    // deno-lint-ignore no-explicit-any
+    const fields = chart.type === "parallel" ? Object.values(chart.states ?? {}).map((region: any) => region?.field) : [chart.field];
+    for (const field of fields) if (typeof field === "string") on.moved(table, field);
+    state(chart);
+  }
+}
 
 /**
  * The call sites one screen's markup states, by the basename it names each
@@ -138,54 +212,14 @@ export function callSites(html: string): Map<string, CallSite[]> {
     sites.set(name, held);
   };
   for (const name of scanScreen(html).handlers) take(name, {});
-  for (const region of machineRegions(html)) {
-    // machineRegions refuses what is not JSON, so a chart reaching here parses.
-    const chart = JSON.parse(region.machine);
-    const table = region.table;
-    const values = (fields: Record<string, unknown>) => {
-      for (const value of Object.values(fields)) {
-        if (typeof value === "string") take(value, { table, leaf: true });
-        else if (value !== null && typeof value === "object" && "type" in value &&
-          typeof value.type === "string" && !RESERVED_LEAVES.has(value.type)) {
-          take(value.type, { table, leaf: true, params: (value as { params?: Record<string, unknown> }).params });
-        }
-      }
-    };
-    // deno-lint-ignore no-explicit-any
-    const actions = (value: any) => {
-      for (const action of Array.isArray(value) ? value : value ? [value] : []) {
-        values(action.assign ?? {});
-        for (const effect of Array.isArray(action.effect) ? action.effect : action.effect ? [action.effect] : []) {
-          values(effect.values ?? {});
-        }
-      }
-    };
-    const walk = (value: unknown) => {
-      // deno-lint-ignore no-explicit-any
-      for (const candidate of machineCandidates(value) as any[]) {
-        const guard = candidate.guard;
-        if (typeof guard === "string") take(guard, { table, leaf: true });
-        else if (guard !== null && typeof guard === "object") take(guard.type, { table, leaf: true, params: guard.params });
-        actions(candidate);
-        actions(candidate.actions);
-      }
-    };
-    // deno-lint-ignore no-explicit-any
-    const state = (node: any) => {
-      for (const value of Object.values(node.on ?? {})) walk(value);
-      if (node.always !== undefined) walk(node.always);
-      if (node.onDone !== undefined) walk(node.onDone);
-      for (const [delay, value] of Object.entries(node.after ?? {})) {
-        if (!/^\d+$/.test(delay)) take(delay, { table, delay: true });
-        walk(value);
-      }
-      actions(node.entry);
-      actions(node.exit);
-      for (const child of Object.values(node.states ?? {})) state(child);
-    };
-    state(chart);
-  }
+  scanCharts(html, { site: take, moved: () => {}, read: () => {} });
   return sites;
+}
+
+export function chartConcerns(html: string): ChartConcerns {
+  const concerns: ChartConcerns = { moved: new Set(), read: new Set() };
+  scanCharts(html, { site: () => {}, moved: (t, c) => concerns.moved.add(`${t}.${c}`), read: (t, c) => concerns.read.add(`${t}.${c}`) });
+  return concerns;
 }
 
 export function deepFreeze<T>(obj: T): T {
@@ -217,18 +251,61 @@ const handlerShape: Shape = (value) => {
   return null;
 };
 
+/** A column as the emitted schema states it: its AIP-203 behaviour, whether a
+ * mecha row machine moves it, and the closed set it admits. */
+type Column = BehaviorField & { enum?: string[] };
+
+/** What the app's charts say about one column: `moved` by a terminal or mecha
+ * chart, `read` by a guard, or nothing. */
+type Concern = (table: string, col: string) => "moved" | "read" | undefined;
+
 /** A handler's writes, held to their fields' behaviour (pronto's
  * #Field.outputOnly and #Field.immutable, AIP-203's words): neither an update
  * it returns nor an effect writes an output-only column, which the server sets
  * and clears of a client's value, and neither a patch nor an update effect
  * changes an immutable one, which is set when its row is created. A put and
  * an upsert state their row whether or not it stands, so restating the value
- * it holds is theirs to do. A write names its table, or writes the region's. */
-const behavedShape = (table: string | undefined, fieldsOf: (table: string) => BehaviorField[] | undefined): Shape => (value) => {
-  if (typeof value !== "object" || value === null) return null;
+ * it holds is theirs to do. A write names its table, or writes the region's.
+ *
+ * The field a chart moves, terminal or mecha, is moved by its arrows alone,
+ * whatever its type. The handler a local cortex actor runs is endowed with
+ * `Statechart` and IS the chart, so its moves are the arrows. */
+const behavedShape = (table: string | undefined, fieldsOf: (table: string) => Column[] | undefined, concernOf: Concern, chart: boolean): Shape => (value) => {
+  for (const { w, a, at, col, field } of columnsWritten(value, table, fieldsOf)) {
+    if (field?.outputOnly) return `${a} ${w.op} writes "${at}.${col}", which is outputOnly: the server sets it, and clears a value a client sends`;
+    if (field?.immutable && w.changes) return `${a} ${w.op} writes "${at}.${col}", which is immutable: it is set when its row is created and never changed`;
+    if (!chart && w.changes && (field?.machine || concernOf(at, col) === "moved")) {
+      return `${a} ${w.op} writes "${at}.${col}", the field of a chart: only its arrows move it`;
+    }
+  }
+  return null;
+};
+
+/** A change to a closed set no chart moves or reads: a phase moved by patches
+ * is a state machine `check machines` cannot walk, and a closed set a guard
+ * reads is the intent column a fold writes for the chart to take. Advice and
+ * not a refusal, because a closed set is also how a value is spelled — a
+ * language, a size — and which of the two a column is, only its author
+ * knows. */
+const unchartedShape = (table: string | undefined, fieldsOf: (table: string) => Column[] | undefined, concernOf: Concern, chart: boolean): Shape => (value) => {
+  if (chart) return null;
+  for (const { w, a, at, col, field } of columnsWritten(value, table, fieldsOf)) {
+    if (field?.enum !== undefined && w.changes && !field.machine && concernOf(at, col) === undefined) {
+      return `${a} ${w.op} writes "${at}.${col}", a closed set no chart moves or reads: a phase moved this way is a state machine check machines cannot walk; make it a data-machine's field, or an intent column a chart's guard reads`;
+    }
+  }
+  return null;
+};
+
+/** Every column a handler's result writes, with the write that names it and
+ * the schema's field for it. A write names its table, or writes the region's. */
+function columnsWritten(value: unknown, table: string | undefined, fieldsOf: (table: string) => Column[] | undefined) {
+  type Write = { op: string; changes: boolean; at?: string; columns: unknown };
+  const out: { w: Write; a: string; at: string; col: string; field: Column | undefined }[] = [];
+  if (typeof value !== "object" || value === null) return out;
   type Written = { op: string; entity?: string; columns?: unknown };
   const { updates, effects } = value as { updates?: unknown; effects?: unknown };
-  const writes: { op: string; changes: boolean; at?: string; columns: unknown }[] = [
+  const writes: Write[] = [
     ...(Array.isArray(updates) ? updates as (Written & { row?: unknown })[] : []).map((u) => ({ op: u.op, changes: u.op === "patch", at: u.entity, columns: u.row })),
     ...(Array.isArray(effects) ? effects as (Written & { values?: unknown })[] : []).map((e) => ({ op: `${e.op} effect`, changes: e.op === "update", at: e.entity, columns: e.values })),
   ];
@@ -236,14 +313,10 @@ const behavedShape = (table: string | undefined, fieldsOf: (table: string) => Be
     const a = /^[aeiou]/.test(w.op) ? "an" : "a";
     const at = w.at ?? table;
     if (at === undefined || typeof w.columns !== "object" || w.columns === null) continue;
-    for (const col of Object.keys(w.columns)) {
-      const field = fieldsOf(at)?.find((f) => f.name === col);
-      if (field?.outputOnly) return `${a} ${w.op} writes "${at}.${col}", which is outputOnly: the server sets it, and clears a value a client sends`;
-      if (field?.immutable && w.changes) return `${a} ${w.op} writes "${at}.${col}", which is immutable: it is set when its row is created and never changed`;
-    }
+    for (const col of Object.keys(w.columns)) out.push({ w, a, at, col, field: fieldsOf(at)?.find((f) => f.name === col) });
   }
-  return null;
-};
+  return out;
+}
 
 const validationShape: Shape = (value) => typeof value === "boolean" ? null : `returned ${typeof value}, not a boolean`;
 
@@ -263,12 +336,16 @@ export async function exercise(
   options: BatteryOptions = {},
   propertyFor: PropertyFor<BatteryInput> = (predicate) => fc.property(inputs, predicate),
   endowments: string[] = [],
-  fieldsOf: (table: string) => BehaviorField[] | undefined = () => undefined,
+  fieldsOf: (table: string) => Column[] | undefined = () => undefined,
+  concernOf: Concern = () => undefined,
 ): Promise<Exercised> {
   const runs = options.numRuns ?? RUNS;
   const meter = fuelMeter(options.fuelLimit ?? FUEL);
-  const behaved = behavedShape(site.table, fieldsOf);
+  const chart = endowments.includes("Statechart");
+  const behaved = behavedShape(site.table, fieldsOf, concernOf, chart);
+  const uncharted = unchartedShape(site.table, fieldsOf, concernOf, chart);
   const shape: Shape = role === "handler" ? (value) => handlerShape(value) ?? behaved(value) : validationShape;
+  const advice = new Set<string>();
   const result = (maxFuel: number, error?: string): Exercised => ({
     path,
     role,
@@ -279,6 +356,7 @@ export async function exercise(
     runs,
     maxFuel,
     error,
+    ...(advice.size === 0 ? {} : { advice: [...advice] }),
   });
   // Frozen like the state and the event, and for the same reason: the
   // literals belong to the screen that stated them, and a module that writes
@@ -314,6 +392,10 @@ export async function exercise(
 
       const wrong = shape(first);
       if (wrong !== null) throw new Error(wrong);
+      if (role === "handler") {
+        const note = uncharted(first);
+        if (note !== null) advice.add(note);
+      }
 
       meter.reset();
       const second = call(frozenState, frozenEvent);
@@ -348,6 +430,10 @@ export async function exercise(
           if (revFuel > maxFuel) maxFuel = revFuel;
           const revWrong = shape(reversed);
           if (revWrong !== null) throw new Error(`on reversed row order: ${revWrong}`);
+          if (role === "handler") {
+            const note = uncharted(reversed);
+            if (note !== null) advice.add(note);
+          }
         }
       }
       return true;
@@ -391,12 +477,13 @@ export function entitiesOf(schema: Record<string, SchemaEntity>): Record<string,
 /** The name a screen's markup reaches a module by: its file's basename. */
 export const basenameOf = (path: string) => path.replace(/^.*\//, "").replace(/\.js$/, "");
 
-/** Every call site the app's screens state, merged. A screen the readers
- * refuse is a finding rather than a throw: the modules the other screens name
- * are still worth running, and check-markup reports the refusal in the
- * grammar's own words. */
-async function screenCallSites(appDir: URL, findings: Finding[], shell: Shell): Promise<Map<string, CallSite[]>> {
+/** Every call site the app's screens state, merged, and every column their
+ * charts move or read. A screen the readers refuse is a finding rather than a
+ * throw: the modules the other screens name are still worth running, and
+ * check-markup reports the refusal in the grammar's own words. */
+async function screenCallSites(appDir: URL, findings: Finding[], shell: Shell): Promise<{ sites: Map<string, CallSite[]>; concerns: ChartConcerns }> {
   const merged = new Map<string, CallSite[]>();
+  const concerns: ChartConcerns = { moved: new Set(), read: new Set() };
   const paths = new Map<string, string>();
   for (const route of shell.routes ?? []) {
     if (!route.screen || !route.files?.html) throw new Error("route declares no screen or HTML file");
@@ -405,8 +492,11 @@ async function screenCallSites(appDir: URL, findings: Finding[], shell: Shell): 
 
   for (const [name, path] of [...paths].sort(([a], [b]) => a.localeCompare(b))) {
     let sites: Map<string, CallSite[]>;
+    let charted: ChartConcerns;
     try {
-      sites = callSites(resolveMachineMarkup(await Deno.readTextFile(new URL(path, appDir)), shell.cortex?.actors, name));
+      const html = resolveMachineMarkup(await Deno.readTextFile(new URL(path, appDir)), shell.cortex?.actors, name);
+      sites = callSites(html);
+      charted = chartConcerns(html);
     } catch (err) {
       findings.push({ severity: "error", path, message: said(err) });
       continue;
@@ -416,8 +506,10 @@ async function screenCallSites(appDir: URL, findings: Finding[], shell: Shell): 
       for (const site of found) if (!held.some((s) => sameSite(s, site))) held.push(site);
       merged.set(module, held);
     }
+    for (const key of charted.moved) concerns.moved.add(key);
+    for (const key of charted.read) concerns.read.add(key);
   }
-  return merged;
+  return { sites: merged, concerns };
 }
 
 export type Checked = { findings: Finding[]; exercised: Exercised[] };
@@ -502,7 +594,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
         exercised.push({ path, role, table: site.table, params: site.params, runs: 0, maxFuel: 0, error: said(err) });
         continue;
       }
-      exercised.push(await exercise(path, role, source, inputs, site, options, propertyFor, shell.endowments?.[path] ?? [], (t) => schema[t]?.fields));
+      exercised.push(await exercise(path, role, source, inputs, site, options, propertyFor, shell.endowments?.[path] ?? [], (t) => schema[t]?.fields, concernOf));
       const remaining = uses.get(key)! - 1;
       uses.set(key, remaining);
       if (remaining === 0) inputStreams.delete(key);
@@ -514,7 +606,8 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
   // the reference hands it.
   const handlers = new Set<string>();
   for (const route of shell.routes ?? []) for (const path of route.files?.handlers ?? []) handlers.add(path);
-  const sites = await screenCallSites(appDir, findings, shell);
+  const { sites, concerns } = await screenCallSites(appDir, findings, shell);
+  const concernOf: Concern = (table, col) => concerns.moved.has(`${table}.${col}`) ? "moved" : concerns.read.has(`${table}.${col}`) ? "read" : undefined;
   if (handlers.size > 0 && Object.keys(entities).length === 0) {
     // A module reads a world and the world is the app's collections. An app
     // that ships modules and registers no table has nothing to draw one from,
@@ -570,6 +663,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
 
   for (const run of exercised) {
     if (run.error !== undefined) findings.push({ severity: "error", path: run.path, message: `${run.role}: ${run.error}` });
+    for (const note of run.advice ?? []) findings.push({ severity: "advisory", path: run.path, message: `${run.role}: ${note}` });
   }
   return { findings, exercised };
 }
@@ -592,6 +686,8 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   const run = await checkApp(fixture, { numRuns: 20, fuelLimit: 2000 });
   const got = run.findings.map((f) => `${f.path.split("/").pop()}: ${f.message.split("\n")[0]}`);
   const want = [
+    "hidden-move.js: handler: a patch writes \"note.kind\", the field of a chart",
+    "implicit.js: handler: a patch writes \"note.mood\", a closed set no chart moves or reads",
     "mutating.js: handler: ",
     "shapeless.js: handler: an update's op is \"nudge\", not put, patch, delete or insert",
     "spinning.js: handler: Jessie fuel limit exceeded (2000 steps)",
@@ -603,8 +699,8 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   // The sound modules are the half that would go dark if the first defect
   // stopped the walk: a count, so a fixture that grows is not silently
   // half-run.
-  if (run.exercised.length !== 9) {
-    failures.push(`the fixture app declares 9 runnable modules, exercised ${run.exercised.length}`);
+  if (run.exercised.length !== 12) {
+    failures.push(`the fixture app declares 12 runnable modules, exercised ${run.exercised.length}`);
   }
   // A module that answers is a module that was RUN: a battery whose generator
   // produced nothing would report the same empty findings as one that ran.
@@ -651,8 +747,15 @@ export async function selfTest(): Promise<{ failures: string[] }> {
 
   // A handler's updates are a client's writes, held to their fields'
   // behaviour: an output-only column is written by no update, an immutable
-  // one by no patch, and a put restates what its row holds.
-  const ledger = (t: string) => t === "ledger" ? [{ name: "code", immutable: true }, { name: "stamp", outputOnly: true }] : undefined;
+  // one by no patch, and a put restates what its row holds. A closed set is a
+  // phase: a mecha machine's field is moved by no patch, and one no chart
+  // moves or reads is a state machine nothing walks. The fixture app holds
+  // the terminal chart's half: its field refused, its guard's intent column
+  // admitted.
+  const ledger = (t: string) =>
+    t === "ledger"
+      ? [{ name: "code", immutable: true }, { name: "stamp", outputOnly: true }, { name: "phase", enum: ["a", "b"], machine: true }, { name: "mood", enum: ["calm", "tense"] }, { name: "step", machine: true }]
+      : undefined;
   const behaved = async (update: string) => (await exercise(
     "behaviour",
     "handler",
@@ -672,6 +775,46 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   }
   if ((await behaved(`{ op: "put", id: "a", row: { code: "A" } }`)) !== undefined) {
     failures.push("a handler's put restating an immutable column was refused");
+  }
+  if (!(await behaved(`{ op: "patch", id: "a", row: { phase: "b" } }`))?.startsWith('a patch writes "ledger.phase", the field of a chart')) {
+    failures.push("a handler's patch of a mecha machine's field passed");
+  }
+  // A chart's field is a chart's whatever its type: a string column with no
+  // closed set is moved by the chart alone as well.
+  if (!(await behaved(`{ op: "patch", id: "a", row: { step: "wherever" } }`))?.startsWith('a patch writes "ledger.step", the field of a chart')) {
+    failures.push("a handler's patch of a chart's open-set field passed");
+  }
+  const moodPatch = await exercise(
+    "behaviour",
+    "handler",
+    `({ context, event }) => ({ updates: [{ op: "patch", id: "a", row: { mood: "calm" } }] });`,
+    fc.record({ state: fc.constant({}), event: fc.constant({}) }),
+    { table: "ledger" },
+    { numRuns: 3 },
+    undefined,
+    [],
+    ledger,
+  );
+  if (moodPatch.error !== undefined || !moodPatch.advice?.[0]?.startsWith('a patch writes "ledger.mood", a closed set no chart moves or reads') || moodPatch.advice.length !== 1) {
+    failures.push(`a handler's patch of a closed set no chart owns: ${JSON.stringify([moodPatch.error, moodPatch.advice])}`);
+  }
+  if ((await behaved(`{ op: "insert", id: "a", row: { mood: "calm", phase: "a" } }`)) !== undefined) {
+    failures.push("a handler's insert stating a row's first phase was refused");
+  }
+  // The handler a local cortex actor runs is the chart, and moves its field.
+  const actor = await exercise(
+    "behaviour",
+    "handler",
+    `({ context, event }) => ({ updates: [{ op: "patch", id: "a", row: { phase: "b", mood: "calm" } }] });`,
+    fc.record({ state: fc.constant({}), event: fc.constant({}) }),
+    { table: "ledger" },
+    { numRuns: 1 },
+    undefined,
+    ["Statechart"],
+    ledger,
+  );
+  if (actor.error !== undefined || actor.advice !== undefined) {
+    failures.push(`a Statechart handler moving its own field: ${JSON.stringify([actor.error, actor.advice])}`);
   }
   // An effect a handler returns is a write the terminal submits as well.
   const effected = async (effect: string) => (await exercise(

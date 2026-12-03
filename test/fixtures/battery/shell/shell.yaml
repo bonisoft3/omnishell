@@ -17,6 +17,16 @@ schema:
         enum:
           - note
           - link
+      - name: mood
+        type: text
+        enum:
+          - calm
+          - tense
+      - name: want
+        type: text
+        enum:
+          - 'no'
+          - 'yes'
       - name: rank
         type: int
         bounds:
@@ -39,6 +49,9 @@ routes:
         - shell/handlers/shapeless.js
         - shell/handlers/spinning.js
         - shell/handlers/unshipped.js
+        - shell/handlers/hidden-move.js
+        - shell/handlers/implicit.js
+        - shell/handlers/wanted.js
 validations:
   note:
     is-sound:

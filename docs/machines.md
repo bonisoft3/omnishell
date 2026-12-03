@@ -176,14 +176,16 @@ the terminal delivers — which is what makes confinement possible at all.
 [`then`](data.md#the-step-after) re-wakes it after a delay; a machine's `after`
 is the relocated `invoke`, being in the state *is* the pending timer. Every
 wait is the terminal's, so `?tempo=` scales it and `?clock=manual` holds it for
-`__prontoClock.advance(ms)`.
+`__prontoClock.advance(ms)`, or `next()` to jump to whatever fires first.
 
 A bundled page's cluster (mecha's
 [browser platform](../../../libraries/mecha/docs/browser.md#drains-and-the-clock))
 runs on the same clock. Under `?clock=manual` the screen exports it as
 `heldTime`: the cluster's sweep of the app's schedules and its computations'
 retries are waits `due()` lists with the label `{kind: "cluster"}`, `waits`
-counts them, and `advance` fires the one that comes due. Its instant starts at
+counts them, and `advance` fires the one that comes due; `next()` jumps to the
+soonest and returns the entries that fired. A label with `periodic: true` is a
+metronome, so a driver can tell one from a wait that ends. Its instant starts at
 `?epoch`, or where the page loaded without one. The page's database reads the
 same instant through `machine_clock()`, so a server row machine's `after:`
 arms and fires on the time `advance` passes.

@@ -95,7 +95,7 @@ keeps a `<template>`'s children parented to the template, which the harness
 corrects by rejecting a `getElementById` hit inside one. happy-dom and jsdom
 are more faithful and not used: one method is cheaper to correct than the
 smokes are to slow down. Walk time with `?clock=manual` and
-`__prontoClock.advance(ms)` rather than sleeping.
+`__prontoClock.advance(ms)` or `next()` rather than sleeping.
 
 **Adding a binding**: answer it in `screen.js`, add its row to REFERENCE.md,
 and put any rule it implies in `interpreter/lint.ts` — the reference drifts

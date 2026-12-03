@@ -140,6 +140,57 @@ export type ScreenRead = {
  * module names, which are not the markup's to say. */
 export type ScreenWrite = { table: string; op: string; filter?: string };
 
+/** One named control of a form: the table the form writes, the column the
+ * control submits, and the native constraints the browser refuses on before
+ * any rule's message shows. Numeric bounds are read off number and range
+ * controls alone; a date's min is a date. */
+export type ScreenControl = {
+  table: string;
+  name: string;
+  type: string;
+  required: boolean;
+  minlength?: number;
+  maxlength?: number;
+  min?: number;
+  max?: number;
+  step?: number | "any";
+};
+
+const CONTROLS = new Set(["input", "textarea", "select"]);
+// Every attribute of a control, not the data- ones alone: `name`, `type` and
+// the native constraints carry no prefix, and a boolean one has no value.
+const EVERY_ATTR = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+function everyAttr(attrText: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [, key, dq, sq, bare] of attrText.matchAll(EVERY_ATTR)) out.set(key.toLowerCase(), decode(dq ?? sq ?? bare ?? ""));
+  return out;
+}
+function controlOf(table: string, tag: string, attrs: Map<string, string>): ScreenControl {
+  const name = attrs.get("name") as string;
+  const type = tag === "input" ? (attrs.get("type") ?? "text").toLowerCase() : tag;
+  const num = (k: string): number | undefined => {
+    const v = attrs.get(k);
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error(`<${tag} name="${name}"> states ${k}="${v}", not a number`);
+    return n;
+  };
+  const control: ScreenControl = { table, name, type, required: attrs.has("required") };
+  for (const k of ["minlength", "maxlength"] as const) {
+    const n = num(k);
+    if (n !== undefined) control[k] = n;
+  }
+  if (type === "number" || type === "range") {
+    for (const k of ["min", "max"] as const) {
+      const n = num(k);
+      if (n !== undefined) control[k] = n;
+    }
+    const step = attrs.get("step");
+    if (step !== undefined) control.step = step === "any" ? "any" : num("step") as number;
+  }
+  return control;
+}
+
 /** Whether an attribute binds a reduce: a data-on-<event>, data-on-mutation
  * among them, or a data-handler, which a region's drag calls. */
 const binds = (name: string) => name === "data-handler" || name.startsWith("data-on-");
@@ -180,9 +231,10 @@ function ordersOf(spec: string | undefined, table: string): string[] {
 
 /** Every read and write one screen's markup states, in document order; a
  * reduce in a named template is recorded last, on each region that stamps it. */
-export function screenAccess(html: string): { reads: ScreenRead[]; writes: ScreenWrite[] } {
+export function screenAccess(html: string): { reads: ScreenRead[]; writes: ScreenWrite[]; controls: ScreenControl[] } {
   const reads: ScreenRead[] = [];
   const writes: ScreenWrite[] = [];
+  const controls: ScreenControl[] = [];
   const reduced = new Set<string>();
   const reduce = (table: string) => {
     if (reduced.has(table)) return;
@@ -199,7 +251,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
   const stampers = new Map<string, number[]>();
   const stampersOf = (name: string) => stampers.get(name) ?? stampers.set(name, []).get(name) as number[];
   const stamps: { lists: number[]; templates: number[][] }[] = [];
-  type Open = { tag: string; live?: string; read?: number; named?: string; stampers?: number[] };
+  type Open = { tag: string; live?: string; read?: number; named?: string; stampers?: number[]; form?: string };
   walkTags<Open>(html, (tag, attrText, stack) => {
     const attrs = attrMap(attrText);
     const live = attrs.get("data-live");
@@ -242,10 +294,16 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     }
     const action = attrs.get("data-action");
     const entity = attrs.get("data-entity");
-    if (tag === "form" && action !== undefined && entity !== undefined) {
-      writes.push({ table: entity, op: action, ...(attrs.has("data-filter") ? { filter: attrs.get("data-filter") } : {}) });
+    const form = tag === "form" && action !== undefined && entity !== undefined ? entity : undefined;
+    if (form !== undefined) {
+      writes.push({ table: form, op: action as string, ...(attrs.has("data-filter") ? { filter: attrs.get("data-filter") } : {}) });
     }
-    if (tag !== "template" || !attrsOf(attrText).has("data-item")) return { tag, live, read };
+    const within = stack.findLast((f) => f.form !== undefined)?.form;
+    if (within !== undefined && CONTROLS.has(tag)) {
+      const every = everyAttr(attrText);
+      if (every.has("name")) controls.push(controlOf(within, tag, every));
+    }
+    if (tag !== "template" || !attrsOf(attrText).has("data-item")) return { tag, live, read, form };
     const named = attrs.get("data-name");
     const holder = stack.findLast((f) => f.tag === "template" || f.live !== undefined);
     const held = holder?.read === undefined ? [] : [holder.read];
@@ -263,7 +321,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     return seen;
   };
   stamps.forEach(({ lists }, i) => lists.push(...[...closure(i, new Set())].sort((a, b) => a - b)));
-  return { reads, writes };
+  return { reads, writes, controls };
 }
 
 /**
@@ -1552,7 +1610,7 @@ export function writeLint(writes: Write[], e: Entity): string | null {
 
 /** A field's behaviour, as pronto's schema projects it (#Field.outputOnly,
  * #Field.immutable, in Google AIP-203's words). */
-export type BehaviorField = { name: string; outputOnly?: boolean; immutable?: boolean };
+export type BehaviorField = { name: string; outputOnly?: boolean; immutable?: boolean; machine?: boolean };
 
 /** A client write a chart states: the table and column, whether it lands as a
  * row's creation or as a change of a row that stands, and what in the chart

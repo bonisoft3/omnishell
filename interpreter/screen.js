@@ -408,6 +408,17 @@ if (MANUAL) {
         .map((w) => ({ in: w.at - held, label: w.label }))
         .sort((a, b) => a.in - b.in);
     },
+    // Jumps to the soonest wait and returns the due() entries that fired, so a
+    // driver steps to the next thing that happens instead of guessing a number
+    // of milliseconds. Waits sharing the instant fire together; an empty queue
+    // returns nothing and leaves time where it is.
+    next() {
+      const queued = this.due();
+      if (queued.length === 0) return [];
+      const soonest = queued[0].in;
+      this.advance(soonest);
+      return queued.filter((d) => d.in === soonest);
+    },
     // How many draws the screen has made since the last reset: two runs that
     // drew a different number of times took different paths.
     draws: () => drawn,
