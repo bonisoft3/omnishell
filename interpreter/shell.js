@@ -37,7 +37,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, postJson, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -675,7 +675,24 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const identity = async (policy) => {
       if (!cfg.auth?.service) throw new Error("identity needs the app's auth service");
       while (identifying) await identifying;
-      const work = requireIdentity(cfg.auth.service, policy, refreshedProof);
+      const run = async () => {
+        if (policy?.recovery !== undefined) {
+          if (!session || session.user?.guest) {
+            const error = new Error("recovery requires a signed-in person");
+            error.status = 401;
+            throw error;
+          }
+          const me = nav?.querySelector(":scope > .shell-me");
+          if (typeof me?._requestRecovery === "function") {
+            await me._requestRecovery();
+          } else {
+            await openRecoveryDialog(cfg, chrome, refreshedProof);
+          }
+          return;
+        }
+        await requireIdentity(cfg.auth.service, policy, refreshedProof);
+      };
+      const work = run();
       identifying = work;
       try { await work; } finally { identifying = null; }
     };
@@ -691,27 +708,46 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       session = s;
       localStorage.setItem("pronto-token", JSON.stringify(s));
       const box = nav?.querySelector(":scope > .shell-me");
-      if (box && offersSignin(cfg)) box.replaceWith(renderSession(s, cfg, store, chrome, null, refreshedProof));
+      if (box && offersSignin(cfg)) {
+        box._dispose?.();
+        box.replaceWith(renderSession(s, cfg, store, chrome, null, refreshedProof));
+      }
       syncAuthDOM(nav, s, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       localizeCurrentStrip?.();
       return s;
     };
 
     // Sign in on a device nobody signed in on asks nothing: the guest this
-    // page already reads as becomes the reader, shown, and its panel opens on
-    // keeping it. It wrote nothing, so a sign-in elsewhere leaves it silently.
+    // page reads as (or mints on first sign-in / after sign-out) becomes the
+    // reader, shown, and its panel opens on keeping it.
     document.addEventListener("click", (e) => {
       const open = e.target?.closest?.(".shell-me > .shell-signin:not(.shell-guest)");
-      if (!open || !session?.user?.guest || authPosture(session) !== "anonymous" || deviceAccounts().length > 0) return;
+      if (!open || authPosture(session) !== "anonymous" || deviceAccounts().length > 0) return;
+      const canGuest = Boolean(session?.user?.guest) || (session === null && mintedGuest && !cfg.auth?.required);
+      if (!canGuest) return;
       e.stopImmediatePropagation();
-      session = { ...session, shown: true };
-      localStorage.setItem("pronto-token", JSON.stringify(session));
-      sessionLifecycle.setSession(session);
-      const box = renderSignin(cfg, null, session);
-      open.closest(".shell-me").replaceWith(box);
-      localizeCurrentStrip();
-      syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
-      box.querySelector(":scope > .shell-signin").click();
+      const showGuest = () => {
+        if (!open.isConnected || !session?.user?.guest || authPosture(session) !== "anonymous") return;
+        session = { ...session, shown: true };
+        localStorage.setItem("pronto-token", JSON.stringify(session));
+        sessionLifecycle.setSession(session);
+        const box = renderSignin(cfg, null, session);
+        open.closest(".shell-me").replaceWith(box);
+        localizeCurrentStrip();
+        syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
+        box.querySelector(":scope > .shell-signin").click();
+      };
+      if (session?.user?.guest) {
+        showGuest();
+        return;
+      }
+      if (open.disabled) return;
+      open.disabled = true;
+      ensureWriteSession().then(showGuest, (err) => {
+        console.error(err);
+      }).finally(() => {
+        open.disabled = false;
+      });
     }, true);
 
     await catalogued;
@@ -886,6 +922,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       const box = nav?.querySelector(":scope > .shell-me");
       if (box) {
         box.querySelector("[data-step]")?._release?.();
+        box._dispose?.();
         box.replaceWith(person ? renderSession(next, cfg, store, chrome, null, refreshedProof)
           : offersSignin(cfg) ? renderSignin(cfg) : Object.assign(document.createElement("span"), { className: "shell-me" }));
       }
@@ -914,7 +951,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       location.reload();
     };
 
-    const guestSignin = mintedGuest && ((cfg.auth?.providers?.length ?? 0) > 0 || supportsPasskeys());
+    const hasRecoveryCodes = cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false;
+    const guestSignin = mintedGuest && ((cfg.auth?.providers?.length ?? 0) > 0 || supportsPasskeys() || hasRecoveryCodes);
     if (hasStrip(cfg, session, guestSignin)) {
       nav = drawStrip(document, cfg);
       // A served strip naming this strip's routes is this strip: kept, with
@@ -1070,6 +1108,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (nav && cfg.nav !== "none") {
         const oldBox = nav.querySelector(":scope > .shell-me");
         oldBox?.querySelector("[data-step]")?._release?.();
+        oldBox?._dispose?.();
         const nextBox = renderSession(next, cfg, store, chrome, null, refreshedProof);
         if (oldBox) oldBox.replaceWith(nextBox);
         else nav.append(nextBox);
@@ -1433,6 +1472,30 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       } else if (action === "passkey-register" && cfg.auth?.service) {
         if (actionEl.localName !== "label") e.preventDefault();
         runPasskeyAuth(actionEl, "register");
+      } else if (action === "recovery-code" && cfg.auth?.service) {
+        if (actionEl.localName !== "label") e.preventDefault();
+        const panel = actionEl.closest(".shell-signin-panel");
+        const step = recoveryCodeStep((key) => chrome(key, localeNow()), cfg.auth.service, {
+          hint: () => (keepsWork(session) ? session.token : null),
+          onBack: (form) => {
+            if (panel) uncover(form);
+            else form.remove();
+            actionEl.focus();
+          },
+          onHeld: (taken, form) => {
+            if (panel) uncover(form);
+            else form.remove();
+            offerTaken(actionEl.parentElement, taken.user, () => takeHeld(taken), () => stayHere(taken));
+          },
+          onSession: async (next) => {
+            if (panel) uncover(step);
+            else step.remove();
+            await become(next);
+          },
+        });
+        if (panel) cover(panel, step);
+        else actionEl.parentElement.append(step);
+        step.querySelector("input").focus();
       }
     });
 

@@ -106,11 +106,39 @@ const CONSENT = {
   chrome_consent_choices: "Privacy choices",
 };
 
+const RECOVERY = {
+  chrome_recovery_codes: "Recovery codes",
+  chrome_recovery_codes_generate: "Create recovery codes",
+  chrome_recovery_codes_replace: "Replace codes",
+  chrome_recovery_codes_revoke: "Revoke codes",
+  chrome_recovery_codes_remaining: "Unused codes remaining",
+  chrome_recovery_codes_save_hint: "Save these one-time codes somewhere safe. They will not be shown again.",
+  chrome_recovery_codes_copy: "Copy",
+  chrome_recovery_codes_download: "Download .txt",
+  chrome_recovery_code_use: "Use a recovery code",
+  chrome_recovery_code_label: "Recovery code",
+  chrome_recovery_code_submit: "Continue with code",
+  chrome_recovery_code_invalid: "That recovery code is invalid or has already been used.",
+  chrome_recovery_pending: "Recovery waiting period active",
+  chrome_recovery_start: "Start delayed recovery",
+  chrome_recovery_cancel: "Cancel recovery",
+  chrome_recovery_ready: "Waiting period complete — add or remove a sign-in way now.",
+  chrome_recovery_failed: "Could not complete recovery",
+  chrome_recovery_needs_contact: "Add a second passkey or a contactable sign-in provider so a lost passkey can be replaced.",
+};
+
 /** Which copy a reader can reach, by the surface that shows it: an app is asked
  * for the group its own declaration puts on screen, never for the rest. */
-export const CHROME_KEYS = { login: Object.keys(LOGIN), session: Object.keys(SESSION), signin: Object.keys(SIGNIN), providers: Object.keys(PROVIDERS), consent: Object.keys(CONSENT) };
+export const CHROME_KEYS = {
+  login: Object.keys(LOGIN),
+  session: Object.keys(SESSION),
+  signin: Object.keys(SIGNIN),
+  providers: Object.keys(PROVIDERS),
+  consent: Object.keys(CONSENT),
+  recovery: Object.keys(RECOVERY),
+};
 
-export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT };
+export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -429,6 +457,12 @@ export function signinBox(doc, cfg, guest = null) {
   ways.append(device);
   for (const provider of providers) if (provider === "email") ways.append(providerLink(provider));
   panel.append(head, worded(doc, "p", "shell-signin-with", guest === null ? "chrome_signin_with" : "chrome_keep"), ways);
+  if (cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false) {
+    const useCode = worded(doc, "button", "shell-recovery-code-toggle", "chrome_recovery_code_use");
+    useCode.setAttribute("type", "button");
+    useCode.setAttribute("data-auth-action", "recovery-code");
+    panel.append(useCode);
+  }
   if (guest !== null) {
     const out = worded(doc, "button", "shell-guest-signout", "chrome_signout");
     out.setAttribute("type", "button");

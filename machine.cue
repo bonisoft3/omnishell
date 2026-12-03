@@ -86,9 +86,13 @@ package terminal
 // Closed and pure: never arbitrary code, never touches DOM directly. The
 // four ops the store performs.
 #Effect: close({
-	op: "identity"
+	op:     "identity"
 	stepup: #StepUp
 	token?: string
+}) | close({
+	op:       "identity"
+	recovery: close({})
+	token?:   string
 }) | close({
 	op:      #Machine.#MutationOp & ("create" | "update" | "delete" | "upsert")
 	entity?: string

@@ -1590,11 +1590,25 @@ Deno.test({
       const assert = check(mount);
       const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
       click(doc.querySelector("nav .shell-signin"));
+      await settle(60);
+      const chip = doc.querySelector("nav .shell-me > .shell-signin.shell-guest");
       const panel = doc.querySelector("nav .shell-signin-panel");
-      assert(!panel.hidden && guestMints === 0 && localStorage.getItem("pronto-token") === null, "Sign in opens without minting a guest");
+      assert(chip?.querySelector(".handle")?.textContent === "Guest" && !panel.hidden && guestMints === 1, "Sign in mints a guest on first device login and opens its panel");
+      assert(JSON.parse(localStorage.getItem("pronto-token")).shown === true, "and the device remembers it");
+
+      // Staying with device login, logging out, and clicking Sign in again mints a fresh device login.
+      click(panel.querySelector('.shell-guest-signout[data-auth-action="signout"]'));
+      await settle(200);
+      assert(localStorage.getItem("pronto-token") === null, "guest sign-out clears session");
+      click(doc.querySelector("nav .shell-signin"));
+      await settle(60);
+      const panel2 = doc.querySelector("nav .shell-signin-panel");
+      assert(guestMints === 2, `re-entering after guest sign-out mints a fresh guest session, got ${guestMints}`);
+      assert(doc.querySelector("nav .shell-me > .shell-signin.shell-guest .handle")?.textContent === "Guest", "new Guest chip shown after sign-out + Sign in");
+      assert(!panel2?.hidden, "panel opens on new device session");
 
       // A passkey sign-in authenticates directly with no guest token carried along.
-      click(panel.querySelector(".shell-passkey"));
+      click(panel2.querySelector(".shell-passkey"));
       await settle(60);
       browser.pick(b64u("cred-owner"));
       await settle(300);

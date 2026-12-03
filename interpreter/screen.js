@@ -3160,7 +3160,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           if (!screenOpts.identity) throw new Error("identity needs the terminal's authentication");
           let error;
           try {
-            await screenOpts.identity(eff.stepup);
+            await screenOpts.identity(eff.stepup ?? { recovery: eff.recovery });
           } catch (failure) {
             if (![401, 403, 409].includes(failure?.status) && !["NotAllowedError", "AbortError"].includes(failure?.name)) throw failure;
             error = failure;
@@ -3635,6 +3635,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           level: eff.level ?? 2,
           op: eff.op,
           ...(eff.stepup ? { stepup: eff.stepup } : {}),
+          ...(eff.recovery ? { recovery: eff.recovery } : {}),
           entity: eff.entity ?? region.dataset.live,
           token,
           filter,

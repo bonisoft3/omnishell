@@ -1013,3 +1013,22 @@ for (const refused of [false, true]) Deno.test({
     if (refused) throw new DOMException("cancelled", "NotAllowedError");
   }),
 });
+
+for (const refused of [false, true]) Deno.test({
+  name: `identity recovery answers the issuing chart with ${refused ? "refused" : "identified"}`,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: () => observing({
+    waiting: { on: { click: { target: "configuring", effect: { op: "identity", recovery: {}, token: "backup" } } } },
+    configuring: { on: { identified: "ready", refused: "cancelled" } },
+    ready: {}, cancelled: {},
+  }, async ({ screen, rows, fire }) => {
+    await screen.settle();
+    fire("click");
+    await screen.settle();
+    assert.equal(rows.form[0].status, refused ? "cancelled" : "ready");
+  }, "", {}, undefined, async (req) => {
+    assert.deepEqual(req, { recovery: {} });
+    if (refused) throw new DOMException("cancelled", "AbortError");
+  }),
+});
