@@ -63,7 +63,7 @@ function designCssFor(nav: Posture, inverted = false): string {
 const CFG = {
   app: "daily-five",
   brand: { label: "The Daily Five" },
-  auth: { required: false, providers: [] },
+  auth: { required: false, service: "/auth", providers: [] },
   routes: [
     { path: "/", screen: "play", nav: { label: "Play", icon: "grid-3x3" }, files: {} },
     { path: "/stats", screen: "stats", nav: { label: "Ledger", icon: "chart-bar" }, files: {} },
@@ -320,7 +320,7 @@ describe("shell.nav postures visual lint", () => {
                 })
                 .map((el) => el.className.split(" ")[0])
             )
-            expect(seen).toEqual(["shell-person", "shell-signin-panel", "shell-rename", "shell-signout", "shell-delete"])
+            expect(seen).toEqual(["shell-person", "shell-signin-panel", "shell-rename", "shell-account-security", "shell-signout"])
           },
           { viewport },
         ))

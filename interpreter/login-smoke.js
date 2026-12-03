@@ -1036,9 +1036,16 @@ Deno.test({
     open.dispatchEvent(new Event("click", { bubbles: true }));
     assert(!panel.hidden, "the chip opens its panel in place");
     const items = [...panel.querySelectorAll(":scope > button")].map((b) => b.dataset.authAction);
-    assert(items.join("|") === "rename|signout|delete-account", `Rename, the way out, then deleting, got ${items}`);
-    // Deleting is for good: the first press only asks, and closing the panel takes the question back.
-    const drop = panel.querySelector(".shell-delete");
+    assert(items.join("|") === "rename|account-security|signout", `Rename, Account & security, then Sign out, got ${items}`);
+    assert(!panel.querySelector(".shell-delete"), "Delete account stays out of the top-level account popover");
+    assert(!panel.querySelector(".shell-ways"), "Ways to sign in stays out of the top-level account popover");
+    // Deleting lives in the centered Account & security dialog Danger zone: first press asks, closing takes it back.
+    panel.querySelector(".shell-account-security").dispatchEvent(new Event("click", { bubbles: true }));
+    await settle(50);
+    assert(panel.hidden, "opening Account & security closes the top-level popover");
+    const dialog = doc.querySelector("dialog.shell-account-dialog");
+    assert(dialog && dialog.hasAttribute("open"), "centered Account & security dialog opens");
+    const drop = dialog.querySelector(".shell-danger-zone .shell-delete");
     let deleted = false;
     globalThis.fetch = (url, init) => {
       if (String(url).endsWith("/account") && init?.method === "DELETE") deleted = true;
@@ -1046,9 +1053,15 @@ Deno.test({
     };
     drop.dispatchEvent(new Event("click", { bubbles: true }));
     await settle(50);
-    assert(drop.hasAttribute("data-confirm") && !deleted, "the first press asks and deletes nothing");
-    open.dispatchEvent(new Event("click", { bubbles: true }));
-    assert(panel.hidden && !drop.hasAttribute("data-confirm"), "closing the panel takes the question back");
+    const cancelDrop = dialog.querySelector(".shell-danger-zone .shell-delete-cancel");
+    assert(drop.hasAttribute("data-confirm") && !cancelDrop.hidden && !deleted, "the first press asks, shows Cancel, and deletes nothing");
+    cancelDrop.dispatchEvent(new Event("click", { bubbles: true }));
+    assert(!drop.hasAttribute("data-confirm") && cancelDrop.hidden, "Cancel clears the confirmation without closing the dialog");
+    drop.dispatchEvent(new Event("click", { bubbles: true }));
+    await settle(50);
+    assert(drop.hasAttribute("data-confirm") && !cancelDrop.hidden && !deleted, "second attempt asks again before deleting");
+    dialog.querySelector(".shell-signin-close").dispatchEvent(new Event("click", { bubbles: true }));
+    assert(!doc.querySelector("dialog.shell-account-dialog") && !drop.hasAttribute("data-confirm") && cancelDrop.hidden, "closing the dialog takes the question back");
     globalThis.fetch = prevFetch;
     assert(!panel.querySelector(".shell-faces, .shell-passkey"), "a person's panel offers no other account");
   },
@@ -1987,9 +2000,11 @@ Deno.test({
     await settle(300);
     const assert = check(mount);
     const panel = doc.querySelector("nav #shell-account-panel");
-    assert(!panel.hidden, "asked, the panel opens itself after the sign-in");
-    const section = panel.querySelector(".shell-ways");
-    assert(section.nextElementSibling === panel.querySelector(".shell-signout"), "the ways sit above Sign out");
+    assert(panel.hidden, "the popover itself stays shut when auto-reminding");
+    const dialog = doc.querySelector("dialog.shell-account-dialog");
+    assert(dialog && dialog.hasAttribute("open"), "asked, the security dialog opens itself after the sign-in");
+    const section = dialog.querySelector(".shell-ways");
+    assert(section.nextElementSibling === dialog.querySelector(".shell-danger-zone"), "the ways sit above the isolated Danger zone");
     assert(!section.querySelector(".shell-recovery").hidden, "Set up recovery is asked");
     const listed = [...section.querySelectorAll(".shell-way")];
     assert(listed.length === 1 && listed[0].querySelector(".shell-way-name").textContent === "Google", "its one way in, named by the provider");
@@ -2015,10 +2030,12 @@ Deno.test({
     await settle(300);
     const assert = check(mount);
     const panel = doc.querySelector("nav #shell-account-panel");
-    assert(panel.hidden, "not asked, the panel stays shut");
+    assert(panel.hidden && !doc.querySelector("dialog.shell-account-dialog"), "not asked, panel and dialog stay shut");
     doc.querySelector("nav .shell-me > .shell-person").dispatchEvent(new Event("click", { bubbles: true }));
+    panel.querySelector(".shell-account-security").dispatchEvent(new Event("click", { bubbles: true }));
     await settle(100);
-    const section = panel.querySelector(".shell-ways");
+    const dialog = doc.querySelector("dialog.shell-account-dialog");
+    const section = dialog.querySelector(".shell-ways");
     assert(section.querySelector(".shell-way-add").hidden, "nothing to add on a stale sign-in");
     assert(section.querySelector(".shell-ways-note").textContent === "Sign in again to change these.", "and it says what would allow it");
   },

@@ -42,6 +42,7 @@ describe("credential changes after step-up", () => {
       try {
         await page.goto(`http://127.0.0.1:${server.addr.port}`)
         await page.locator(".shell-person").click()
+        await page.locator(".shell-account-security").click()
         await page.locator(".shell-way-remove").click()
         if (cancel) {
           await page.waitForFunction(() => !document.querySelector(".shell-ways")?.hasAttribute("aria-busy"))

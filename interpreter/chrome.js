@@ -138,7 +138,16 @@ export const CHROME_KEYS = {
   recovery: Object.keys(RECOVERY),
 };
 
-export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY };
+// Optional UI strings with built-in English fallbacks so existing app catalogues remain valid.
+const ACCOUNT_EXTRA = {
+  chrome_account_security: "Account & security",
+  chrome_danger_zone: "Danger zone",
+  chrome_way_manage: "Manage",
+  chrome_way_reauth: "Sign in again",
+  chrome_cancel: "Cancel",
+};
+
+export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ACCOUNT_EXTRA };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -511,10 +520,10 @@ function renameItem(doc) {
   return rename;
 }
 
-/** A person's end of the nav: their chip, opening the account's panel in
- * place — their page where the app has one, Rename, and Sign out, after which
- * the account is still among Passkey's. `label` is the word under the name:
- * the address a provider vouched for, or the copy key of how they signed in. */
+/** A person's end of the nav: their chip, opening the account's popover in
+ * place — their page where the app has one, Rename, Account & security (which
+ * opens a centered dialog for ways, recovery, and account deletion), and
+ * Sign out, after which the account is still among Passkey's. */
 export function accountBox(doc, cfg, user, label) {
   const box = doc.createElement("span");
   box.className = "shell-me";
@@ -548,19 +557,22 @@ export function accountBox(doc, cfg, user, label) {
     for (const [, name] of route.path.matchAll(/:(\w+)/g)) page.setAttribute(`data-param-${name}`, user[name]);
     panel.append(page);
   }
+  const security = doc.createElement("button");
+  security.setAttribute("type", "button");
+  security.className = "shell-account-security";
+  security.setAttribute("data-auth-action", "account-security");
+  const badge = doc.createElement("span");
+  badge.className = "shell-account-badge";
+  badge.setAttribute("hidden", "");
+  badge.setAttribute("aria-hidden", "true");
+  security.append(worded(doc, "span", "", "chrome_account_security"), badge);
+  if (!cfg.auth?.service) security.setAttribute("hidden", "");
   const out = doc.createElement("button");
   out.setAttribute("type", "button");
   out.className = "shell-signout";
   out.setAttribute("data-auth-action", "signout");
   out.append(worded(doc, "span", "", "chrome_signout"));
-  // Deleting is for good, so the first press only asks (data-confirm) and the
-  // panel closing takes the question back.
-  const drop = doc.createElement("button");
-  drop.setAttribute("type", "button");
-  drop.className = "shell-delete";
-  drop.setAttribute("data-auth-action", "delete-account");
-  drop.append(worded(doc, "span", "shell-delete-ask", "chrome_delete_account"), worded(doc, "span", "shell-delete-confirm", "chrome_delete_confirm"));
-  panel.append(renameItem(doc), out, drop);
+  panel.append(renameItem(doc), security, out);
   box.append(open, panel);
   return box;
 }

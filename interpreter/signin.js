@@ -94,7 +94,8 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
-  if (held !== null && !held.user?.guest && await accountLives(held)) return null;
+  const syncedReturn = (globalThis.location?.hash ?? "") === "#ways=synced";
+  if (held !== null && !held.user?.guest && !syncedReturn && await accountLives(held)) return null;
   let res;
   let endpoint = `${cfg.auth.service}/session`;
   try {
@@ -130,6 +131,7 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
   if (storedSessionOwner() !== sessionOwner(held)) return null;
   const same = sessionOwner(fresh) === sessionOwner(held);
   if (!same) sessionStorage.removeItem(recoveryKey);
+  if (syncedReturn) globalThis.history?.replaceState?.(globalThis.history.state, "", `${location.pathname}${location.search}`);
   // What the device knows of its own guest — that it wrote, that it was
   // shown — is no claim the cookie carries, and outlives a fresh token.
   const session = same ? { ...fresh, ...(held.committed ? { committed: true } : {}), ...(held.shown ? { shown: true } : {}) } : fresh;
@@ -911,7 +913,7 @@ function wirePanel(box, opened = () => {}, closed = () => {}) {
  * Set up recovery above when the auth service asks it, which opens the
  * panel once (mecha's services/auth/README.md#ways-in). A device with no
  * session cookie (a native host) has nothing here to change. */
-function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRemind = true } = {}) {
+function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRemind = true, onStatus } = {}) {
   const service = cfg.auth.service;
   const word = (key) => chrome(key, document.documentElement.lang || cfg.i18n?.default);
   // Worded as made, and again by the strip's own pass on every navigation.
@@ -941,6 +943,9 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   list.className = "shell-way-list";
   const add = document.createElement("div");
   add.className = "shell-way-add";
+  const reauthBtn = said("button", "shell-way-reauth", "chrome_way_reauth");
+  reauthBtn.type = "button";
+  reauthBtn.hidden = true;
   const requestDelay = said("button", "shell-recovery-start", "chrome_recovery_start");
   requestDelay.type = "button";
   requestDelay.hidden = true;
@@ -974,7 +979,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   note.className = "shell-ways-note";
   note.setAttribute("role", "status");
   note.hidden = true;
-  section.append(recovery, pendingBanner, said("h3", "shell-ways-title", "chrome_ways"), list, add, requestDelay, codesBox, note);
+  section.append(recovery, pendingBanner, said("h3", "shell-ways-title", "chrome_ways"), list, add, reauthBtn, requestDelay, codesBox, note);
   const say = (key) => {
     note.textContent = word(key);
     note.hidden = false;
@@ -1051,6 +1056,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       pendingBanner.hidden = true;
     }
     const canStepUp = supportsPasskeys() && ways.some((way) => way.kind === "passkey");
+    const here = `${location.pathname ?? "/"}${location.search ?? ""}`;
     const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: "medium" });
     list.replaceChildren(...ways.map((way) => {
       const item = document.createElement("li");
@@ -1063,6 +1069,13 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       detail.className = "shell-way-detail";
       detail.textContent = way.current ? word("chrome_this_device") : (way.email ?? way.name ?? (way.added ? when.format(new Date(way.added)) : ""));
       item.append(name, detail);
+      if (way.kind === "provider" && typeof way.manageUrl === "string" && way.manageUrl.startsWith("/auth/")) {
+        const manage = document.createElement("a");
+        manage.className = "shell-way-manage";
+        manage.href = `${way.manageUrl}${way.manageUrl.includes("?") ? "&" : "?"}return=${encodeURIComponent(here)}`;
+        manage.textContent = word("chrome_way_manage");
+        item.append(manage);
+      }
       if ((recent || canStepUp) && !way.current && ways.length > 1) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -1076,6 +1089,35 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       return item;
     }));
     add.hidden = !recent && !canStepUp;
+    const brokeredWay = ways.find((w) => w.kind === "provider" && typeof w.manageUrl === "string");
+    if (!recent && !canStepUp && brokeredWay) {
+      reauthBtn.hidden = false;
+      reauthBtn.onclick = async () => {
+        if (changing) return;
+        changing = true;
+        section.setAttribute("aria-busy", "true");
+        note.hidden = true;
+        try {
+          const res = await fetch(`${service}/oidc/${encodeURIComponent(brokeredWay.provider)}/start`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { accept: "application/json" },
+            body: new URLSearchParams({ reauth: "", return: here }),
+          });
+          if (!res.ok) throw new Error(`${res.status} POST ${service}/oidc/${brokeredWay.provider}/start`);
+          location.href = (await res.json()).to;
+        } catch (err) {
+          console.error(err);
+          say("chrome_recovery_failed");
+        } finally {
+          changing = false;
+          section.removeAttribute("aria-busy");
+        }
+      };
+    } else {
+      reauthBtn.hidden = true;
+      reauthBtn.onclick = null;
+    }
     requestDelay.hidden = !recoveryEnabled || !canRequestRecovery;
     if (recoveryCodesEnabled) {
       codesBox.hidden = false;
@@ -1157,6 +1199,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       options.push(go);
     }
     add.replaceChildren(said("span", "shell-way-add-title", "chrome_way_add"), ...options);
+    onStatus?.({ ways, recent, recovery: ask, recoverable, recoveryCodes, pendingRecovery });
   }
 
   async function load() {
@@ -1286,11 +1329,11 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     disposed = true;
     globalThis.removeEventListener?.("message", onMessage);
   };
-  // Back from a provider's redirect, what came of adding it.
-  const back = /^#ways=(added|taken|held|revoked)$/.exec(location.hash ?? "");
+  // Back from a provider's redirect, what came of adding or syncing it.
+  const back = /^#ways=(added|taken|held|revoked|synced)$/.exec(globalThis.location?.hash ?? "");
   if (back) {
-    history.replaceState(history.state, "", `${location.pathname}${location.search}`);
-    show(true);
+    globalThis.history?.replaceState?.(globalThis.history.state, "", `${location.pathname}${location.search}`);
+    if (back[1] !== "synced") show(true);
   }
   load().then((answer) => {
     if (disposed) return;
@@ -1305,18 +1348,50 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   return { section, load, requestRecovery, closed, dispose, busy: () => rotatingCodes };
 }
 
-/** Standalone recovery modal used when an app sets nav: "none" and invokes {op: "identity", recovery: {}}. */
-export async function openRecoveryDialog(cfg, chrome, upgraded) {
+/** Shared centered dialog for ways to sign in, recovery controls, and
+ * (when mounted from a signed-in user's account menu) account deletion. */
+function createAccountDialog(cfg, chrome, upgraded, { includeDangerZone = false, holdRevealed = false, autoRemind = true, onStatus } = {}) {
+  const initialLocale = document.documentElement.lang || cfg.i18n?.default;
+  const word = (key, loc = initialLocale) => chrome(key, loc);
   const dialog = document.createElement("dialog");
-  dialog.className = "shell-recovery-dialog";
+  dialog.className = "shell-account-dialog shell-recovery-dialog";
+  const head = document.createElement("div");
+  head.className = "shell-dialog-head";
+  const heading = worded(document, "h2", "shell-dialog-title", "chrome_account_security");
+  heading.textContent = word("chrome_account_security");
   const close = document.createElement("button");
   close.type = "button";
   close.className = "shell-signin-close";
-  close.textContent = chrome("chrome_close", document.documentElement.lang || cfg.i18n?.default);
+  close.setAttribute("data-key", "chrome_close");
+  close.setAttribute("data-label-key", "chrome_close");
+  close.setAttribute("aria-label", word("chrome_close"));
+  close.textContent = word("chrome_close");
+  head.append(heading, close);
+
   let ways = null;
   let closedFn = null;
+  let dropBtn = null;
+  let cancelDropBtn = null;
+  let observer = null;
+  const relocalize = () => {
+    const loc = document.documentElement.lang || cfg.i18n?.default;
+    for (const el of dialog.querySelectorAll("[data-key]")) {
+      el.textContent = word(el.getAttribute("data-key"), loc);
+    }
+    for (const el of dialog.querySelectorAll("[data-label-key]")) {
+      el.setAttribute("aria-label", word(el.getAttribute("data-label-key"), loc));
+    }
+    for (const el of dialog.querySelectorAll("[data-title-key]")) {
+      el.setAttribute("title", word(el.getAttribute("data-title-key"), loc));
+    }
+  };
+  const resetDelete = () => {
+    dropBtn?.removeAttribute("data-confirm");
+    if (cancelDropBtn) cancelDropBtn.hidden = true;
+  };
   const show = (expanded) => {
     if (expanded) {
+      relocalize();
       if (!dialog.isConnected) document.body.append(dialog);
       if (!dialog.open) {
         if (typeof dialog.showModal === "function") dialog.showModal();
@@ -1325,23 +1400,86 @@ export async function openRecoveryDialog(cfg, chrome, upgraded) {
       return;
     }
     if (ways?.busy?.()) return;
+    resetDelete();
     closedFn?.();
     if (typeof dialog.close === "function" && dialog.open) dialog.close();
     dialog.removeAttribute("open");
+    dialog.remove();
   };
-  ways = waysSection(cfg, chrome, show, upgraded, { holdRevealed: true, autoRemind: false });
+
+  ways = waysSection(cfg, chrome, show, upgraded, { holdRevealed, autoRemind, onStatus });
   closedFn = ways.closed;
-  dialog.append(close, ways.section);
+  dialog.append(head, ways.section);
+
+  if (includeDangerZone) {
+    const danger = document.createElement("section");
+    danger.className = "shell-danger-zone";
+    const dangerTitle = worded(document, "h3", "shell-danger-title", "chrome_danger_zone");
+    dangerTitle.textContent = word("chrome_danger_zone");
+    const actions = document.createElement("div");
+    actions.className = "shell-danger-actions";
+    dropBtn = document.createElement("button");
+    dropBtn.type = "button";
+    dropBtn.className = "shell-delete";
+    dropBtn.setAttribute("data-auth-action", "delete-account");
+    const ask = worded(document, "span", "shell-delete-ask", "chrome_delete_account");
+    ask.textContent = word("chrome_delete_account");
+    const confirm = worded(document, "span", "shell-delete-confirm", "chrome_delete_confirm");
+    confirm.textContent = word("chrome_delete_confirm");
+    dropBtn.append(ask, confirm);
+    cancelDropBtn = worded(document, "button", "shell-delete-cancel", "chrome_cancel");
+    cancelDropBtn.type = "button";
+    cancelDropBtn.hidden = true;
+    cancelDropBtn.textContent = word("chrome_cancel");
+    cancelDropBtn.addEventListener("click", () => {
+      resetDelete();
+      dropBtn?.focus();
+    });
+    if (typeof MutationObserver === "function") {
+      observer = new MutationObserver(() => {
+        if (cancelDropBtn && dropBtn) cancelDropBtn.hidden = !dropBtn.hasAttribute("data-confirm");
+      });
+      observer.observe(dropBtn, { attributes: true, attributeFilter: ["data-confirm"] });
+    }
+    actions.append(dropBtn, cancelDropBtn);
+    danger.append(dangerTitle, actions);
+    dialog.append(danger);
+  }
+
   close.addEventListener("click", () => show(false));
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
     show(false);
   });
+
+  return {
+    dialog,
+    open: async () => {
+      show(true);
+      await ways.load();
+    },
+    close: () => show(false),
+    requestRecovery: () => ways.requestRecovery(),
+    dispose: () => {
+      observer?.disconnect();
+      ways.closed();
+      ways.dispose();
+      dialog.remove();
+    },
+  };
+}
+
+/** Standalone recovery modal used when an app sets nav: "none" and invokes {op: "identity", recovery: {}}. */
+export async function openRecoveryDialog(cfg, chrome, upgraded) {
+  const modal = createAccountDialog(cfg, chrome, upgraded, {
+    includeDangerZone: false,
+    holdRevealed: true,
+    autoRemind: false,
+  });
   try {
-    await ways.requestRecovery();
+    await modal.requestRecovery();
   } finally {
-    ways.dispose();
-    dialog.remove();
+    modal.dispose();
   }
 }
 
@@ -1368,20 +1506,33 @@ export function renderSession(session, cfg, store, chrome, served = null, upgrad
   // currentRoute() that throws on an address the app has no route for, while
   // the strip outlives that banner beside the mount: the only way out of a
   // session may not be a control with no word on it.
-  let ways = null;
-  const show = wirePanel(box, () => ways?.load(), () => ways?.closed?.());
+  const show = wirePanel(box);
+  const securityBtn = box.querySelector(":scope > .shell-signin-panel > .shell-account-security");
+  const badge = box.querySelector(".shell-account-badge");
+  let accountDialog = null;
   if (cfg.auth?.service) {
-    ways = waysSection(cfg, chrome, show, upgraded);
-    box.querySelector(":scope > .shell-signin-panel > .shell-signout").before(ways.section);
+    accountDialog = createAccountDialog(cfg, chrome, upgraded, {
+      includeDangerZone: true,
+      holdRevealed: false,
+      autoRemind: true,
+      onStatus: (answer) => {
+        if (badge) badge.hidden = !Boolean(answer?.recovery || answer?.pendingRecovery);
+      },
+    });
+    securityBtn?.addEventListener("click", () => {
+      show(false);
+      accountDialog.open().catch((error) => console.error(error));
+    });
+  } else if (securityBtn) {
+    securityBtn.hidden = true;
   }
-  box._requestRecovery = ways
-    ? ways.requestRecovery
+  box._requestRecovery = accountDialog
+    ? accountDialog.requestRecovery
     : async () => {
       throw new DOMException("recovery requires auth service", "NotSupportedError");
     };
   box._dispose = () => {
-    ways?.closed?.();
-    ways?.dispose?.();
+    accountDialog?.dispose?.();
   };
   for (const el of box.querySelectorAll("[data-key]")) el.textContent = chrome(el.getAttribute("data-key"), cfg.i18n?.default);
 

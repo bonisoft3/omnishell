@@ -1442,6 +1442,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (actionEl.localName !== "label") e.preventDefault();
         if (!actionEl.hasAttribute("data-confirm")) {
           actionEl.setAttribute("data-confirm", "");
+          const cancelEl = actionEl.parentElement?.querySelector(".shell-delete-cancel");
+          if (cancelEl) cancelEl.hidden = false;
           return;
         }
         void (async () => {
