@@ -434,6 +434,92 @@ export function isMaintainable(embeds, access, accessOf = () => undefined) {
   return access.scope === "public";
 }
 
+/**
+ * A reader's visibility test per table: cfg.access, the emitted mirror of the
+ * row policies, with what the reader holds (the grants naming them, the
+ * groups they are in) read once per table and not once per row. `uid` is the
+ * reader, null when nobody is signed in; `rows` and `row` read a table's
+ * collection and one row of it, undefined where the tab has none; `visible`
+ * judges a folder's parent row, so what the caller exempts is exempt there too.
+ */
+export function reachOf(access, uid, { rows, row: rowOf, keyOf, visible }) {
+  const tests = new Map();
+  // The groups the reader is in, by the list that says so: one list serves
+  // every table whose grants and groups name it.
+  const memberships = new Map();
+  const groupsOf = (m, site) => {
+    const at = `${m.table}\n${m.user}\n${m.group}`;
+    let mine = memberships.get(at);
+    if (mine === undefined) {
+      mine = new Set((rows(m.table, site) ?? []).filter((r) => r[m.user] === uid).map((r) => r[m.group]));
+      memberships.set(at, mine);
+    }
+    return mine;
+  };
+  const build = (table) => {
+    const a = access[table];
+    if (!a || a.scope === "public") return () => true;
+    if (a.scope === "internal") return (row) => row.$hasPendingWrites === true;
+    const site = `${table}'s visibility`;
+    // Optimistic rows are this session's own writes; their DB-defaulted
+    // owner column has not materialized yet.
+    const own = (row) => row.$hasPendingWrites === true;
+    // folder: visible exactly when the parent row is (a vanished parent
+    // hides the child, matching the policy's EXISTS).
+    if (a.scope === "folder") {
+      return (row) => {
+        if (own(row)) return true;
+        const p = rowOf(a.parent, row[a.on], site);
+        return p !== undefined && visible(a.parent, p);
+      };
+    }
+    // Nobody is signed in: no row is theirs, and a grant that names a group
+    // leaves its user empty, which must not read as this nobody's.
+    if (uid == null) return own;
+    // A membership row is its member's.
+    if (a.scope === "group") return (row) => own(row) || row[a.user] === uid;
+    if (a.scope !== "private") return () => true;
+    // Read at the first row that is neither the reader's own nor their
+    // write: a read of their own rows scans no grant and no membership.
+    let held;
+    const hold = () => {
+      const granted = new Set();
+      if (a.shared) {
+        const via = rows(a.shared.via, site);
+        // A grant that names a group is this subject's while the membership
+        // list has their row for it.
+        const mine = a.shared.group !== undefined && via !== undefined ? groupsOf(a.shared.members, site) : undefined;
+        for (const s of via ?? []) {
+          if (s[a.shared.user] === uid || (mine !== undefined && s[a.shared.group] != null && mine.has(s[a.shared.group]))) granted.add(s[a.shared.on]);
+        }
+      }
+      // A group the row is shared with: `<row[of]>:<group>`, held when the
+      // membership list has this subject's row for it.
+      return { granted, groups: (a.groups ?? []).map((g) => ({ g, mine: groupsOf(g.members, site) })) };
+    };
+    const key = keyOf(table);
+    return (row) => {
+      if (own(row) || row[a.owner] === uid) return true;
+      held ??= hold();
+      if (held.granted.has(row[key])) return true;
+      for (const { g, mine } of held.groups) {
+        // A row that names no owner of the group is shared with no group,
+        // as the cluster's NULL answers.
+        if (row[g.of] == null) continue;
+        // The cluster's own spelling where the row carries it: a value's text
+        // there need not be its text here.
+        if (mine.has((g.column !== undefined ? row[g.column] : undefined) ?? `${row[g.of]}:${g.group}`)) return true;
+      }
+      return false;
+    };
+  };
+  return (table) => {
+    let test = tests.get(table);
+    if (test === undefined) tests.set(table, test = build(table));
+    return test;
+  };
+}
+
 /** A table not everyone may read. undefined means no policy at all, so anyone may. */
 const isRestricted = (a) => a !== undefined && a.scope !== "public";
 
@@ -695,6 +781,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     electricUrl: `${base || globalThis.location?.origin || ""}/electric`,
     crudUrl: `${base}/crud`,
     authUrl: `${base}/auth`,
+    // A cluster whose door serves `/electric/v1/live` says so (pronto emits it).
+    ...(cfg.batchLive ? { batchLive: true } : {}),
     fetcher: (url, init) => send(url, init, refreshUrl, false, cfg.identity).then(({ res }) => res),
     token,
     subject: userId,
@@ -706,11 +794,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // Debug seam: the running client is inspectable from the console.
   globalThis.__mechaClient = client;
 
-  // cfg.access is the emitted RLS mirror (shell.yaml `access`): collection
-  // reads re-apply row visibility, and a region re-renders when a table that
-  // decides it changes (accessDeps below). PostgREST reads (embeds, fts) are
-  // RLS-scoped server-side.
+  // cfg.access is the emitted RLS mirror (shell.yaml `access`). A synced
+  // table's rows are the ones its shape's predicate admits, which the gate
+  // mints as the table's whole reach, and PostgREST reads are RLS-scoped
+  // server-side: neither is judged again here. A table of the tab's own holds
+  // whatever was written to it, so `judged` is the mirror for those alone:
+  // their reads re-apply row visibility, and a region re-renders when a table
+  // that decides it changes (accessDeps below).
   const access = cfg.access ?? {};
+  const judged = Object.fromEntries(Object.entries(access).filter(([t]) => local[t] !== undefined));
   const subjectlessReadable = (t) =>
     local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public"));
   const needsSessionForRead = (table, opts = {}) =>
@@ -755,7 +847,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // answers null where one is not open.
   function snapshotDemands(table, opts, create = true) {
     const tables = snapshotTables(table, opts).filter(lazy);
-    if (tables.includes(table) && !isMaintainable([], access[table]) && parseLimit(opts.filter) !== undefined) {
+    if (tables.includes(table) && !isMaintainable([], judged[table]) && parseLimit(opts.filter) !== undefined) {
       throw new ProgramError(`a capped lazy read of ${table} needs a visibility-aware bounded plan`);
     }
     const stated = (opts.filter ?? "").split("&").filter(part => {
@@ -882,10 +974,17 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       .sort((a, b) => a.order[type][0] - b.order[type][0] || a.order[type][1] - b.order[type][1]);
     if (list.length === 0) return;
     const key = keyOf(table);
-    const collection = requestOnly(table) ? undefined : await wholeCollection(table, `validation of ${table}`);
-    const held = type === "insert" ? undefined : current ?? (requestOnly(table)
-      ? (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}` }))[0]
-      : collection.toArray.find((r) => String(r[key]) === String(row[key])));
+    // A table the tab holds whole answers from what it holds. One it holds
+    // in part, or not at all, answers by its key: from the tab where the row
+    // is loaded, its pending write with it, and from the server where not.
+    const whole = !requestOnly(table) && !lazy(table);
+    const collection = whole ? await wholeCollection(table, `validation of ${table}`) : undefined;
+    const asked = async () =>
+      (lazy(table) ? client.collections[table]?.get(row[key]) : undefined) ??
+        (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}` }))[0];
+    const held = type === "insert" ? undefined : current ?? (whole
+      ? collection.toArray.find((r) => String(r[key]) === String(row[key]))
+      : await asked());
     // An update states the fields that change, so judging it without the row
     // it changes would judge a fragment as if it were the whole row.
     if (type === "update" && held === undefined) {
@@ -897,7 +996,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // with nobody signed in there is none to address.
       if (edge.from === "$origin" && userId() == null) return [];
       const want = String(edge.from === "$origin" ? userId() : produced[edge.from]);
-      if (requestOnly(table) || requestOnly(edge.table)) {
+      // The rows an edge reaches are asked of the server where the tab does
+      // not hold their table whole: what it holds in part is not all of them.
+      if (requestOnly(table) || requestOnly(edge.table) || lazy(edge.table)) {
         return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}` });
       }
       await ensurePrepared(edge.table);
@@ -906,13 +1007,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       let index = edgeIndex.get(at);
       if (index === undefined) {
         index = new Map();
-        for (const r of c.toArray) {
-          if (!visible(edge.table, r)) continue;
-          const k = String(r[edge.key]);
-          const bucket = index.get(k);
-          if (bucket === undefined) index.set(k, [r]);
-          else bucket.push(r);
-        }
+        seeing(() => {
+          for (const r of c.toArray) {
+            if (!visible(edge.table, r)) continue;
+            const k = String(r[edge.key]);
+            const bucket = index.get(k);
+            if (bucket === undefined) index.set(k, [r]);
+            else bucket.push(r);
+          }
+        });
         edgeIndex.set(at, index);
       }
       return index.get(want) ?? [];
@@ -1109,68 +1212,38 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
   const posed = new Map();
   const posedServerBase = new Map();
+  // What the reader holds is the same for every row one read tests, so
+  // `seeing` resolves it once for the rows `fn` tests, and no longer: the next
+  // read may be another account's, or follow a grant's end. `fn` returns
+  // before anything else runs, so nothing it read has changed.
+  let reading = null;
+  function seeing(fn) {
+    if (reading !== null) return fn();
+    reading = reachOf(judged, userId(), {
+      rows: (t, site) => (whole(t, site), client.collections[t]?.toArray),
+      row: (t, key, site) => (whole(t, site), client.collections[t]?.get(key)),
+      keyOf,
+      visible,
+    });
+    try {
+      return fn();
+    } finally {
+      reading = null;
+    }
+  }
   function visible(table, row) {
+    // Outside a read it would resolve the reader's holdings for one row, and
+    // a loop of such calls is their scan per row.
+    if (reading === null) throw new Error(`visible(${table}) outside seeing(): wrap the read that tests its rows`);
     if (posed.get(table)?.has(String(row?.[keyOf(table)]))) return true;
-    const a = access[table];
-    if (!a) return true;
-    // Optimistic rows are this session's own writes; their DB-defaulted
-    // owner column has not materialized yet.
-    if (row.$hasPendingWrites === true) return true;
-    if (a.scope === "public") return true;
-    if (a.scope === "internal") return false;
-    const uid = userId();
-    // Nobody is signed in: no row is theirs, and a grant that names a group
-    // leaves its user empty, which must not read as this nobody's.
-    if (uid == null && a.scope !== "folder") return false;
-    // A membership row is its member's.
-    if (a.scope === "group") return row[a.user] === uid;
-    if (a.scope === "private") {
-      if (row[a.owner] === uid) return true;
-      if (a.shared) {
-        whole(a.shared.via, `${table}'s visibility`);
-        const via = client.collections[a.shared.via];
-        const pk = row[keyOf(table)];
-        if (via !== undefined && via.toArray.some((s) => s[a.shared.on] === pk && s[a.shared.user] === uid)) return true;
-        // A grant that names a group is this subject's while the membership
-        // list has their row for it.
-        if (a.shared.group !== undefined && via !== undefined) {
-          whole(a.shared.members.table, `${table}'s visibility`);
-          const list = client.collections[a.shared.members.table];
-          const mine = new Set((list?.toArray ?? []).filter((m) => m[a.shared.members.user] === uid).map((m) => m[a.shared.members.group]));
-          if (via.toArray.some((s) => s[a.shared.on] === pk && s[a.shared.group] != null && mine.has(s[a.shared.group]))) return true;
-        }
-      }
-      // A group the row is shared with: `<row[of]>:<group>`, held when the
-      // membership list has this subject's row for it.
-      for (const g of a.groups ?? []) {
-        whole(g.members.table, `${table}'s visibility`);
-        const list = client.collections[g.members.table];
-        // A row that names no owner of the group is shared with no group,
-        // as the cluster's NULL answers.
-        if (row[g.of] == null) continue;
-        // The cluster's own spelling where the row carries it: a value's text
-        // there need not be its text here.
-        const group = (g.column !== undefined ? row[g.column] : undefined) ?? `${row[g.of]}:${g.group}`;
-        if (list !== undefined && list.toArray.some((m) => m[g.members.group] === group && m[g.members.user] === uid)) return true;
-      }
-      return false;
-    }
-    // folder: visible exactly when the parent row is (a vanished parent
-    // hides the child, matching the policy's EXISTS).
-    if (a.scope === "folder") {
-      whole(a.parent, `${table}'s visibility`);
-      const parent = client.collections[a.parent];
-      const p = parent?.get(row[a.on]);
-      return p !== undefined && visible(a.parent, p);
-    }
-    return true;
+    return reading(table)(row);
   }
 
   // Tables whose changes can flip a row's visibility (the share table of a
   // private scope, the parent chain of a folder scope): regions must re-render
   // when they change — an unshare must revoke the row from the open wall.
   function accessDeps(table, out = new Set()) {
-    const a = access[table];
+    const a = judged[table];
     if (!a) return out;
     if (a.scope === "private" && a.shared) out.add(a.shared.via);
     if (a.scope === "private" && a.shared?.members) out.add(a.shared.members.table);
@@ -1306,7 +1379,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // Views are keyed by the read they stand for, so the many nested regions
     // that share one — every row's comment probe on a screen — enter the graph
     // once between them.
-    const acquisition = purpose === "acquisition" && !isMaintainable([], access[table]);
+    const acquisition = purpose === "acquisition" && !isMaintainable([], judged[table]);
     const key = `${acquisition ? "acquisition:" : ""}${table}|${order ?? ""}|${opts.filter ?? ""}|${opts.select ?? ""}`;
     const held = views.get(key);
     if (held !== undefined) return held;
@@ -1323,7 +1396,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // would keep its order by moving array elements, a bulk write the length
     // of the table per row (subscribe-smoke.js, "a whole-table read is served
     // by the collection").
-    if (routeOf(spec, embeds, limit) !== "view" || !isMaintainable(embeds, acquisition ? undefined : access[table], (t) => access[t])) return null;
+    if (routeOf(spec, embeds, limit) !== "view" || !isMaintainable(embeds, acquisition ? undefined : judged[table], (t) => judged[t])) return null;
     // A column the engine would order differently from the carrier — or not at
     // all — is left to the snapshot path, which sorts by carrier and refuses
     // what has no order. An untyped column keeps the engine's own comparison.
@@ -1627,7 +1700,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     whole(p.from, `the fold projection of ${table}`);
     whole(p.pair.table, `the fold projection of ${table}`);
     const pairs = client.collections[p.pair.table];
-    return rows.map((sinkRow) => {
+    return seeing(() => rows.map((sinkRow) => {
       const k = sinkRow[p.key];
       // One row per natural key: the unique index says the reader holds at
       // most one, and the newest wins.
@@ -1644,7 +1717,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // The projected column is the one the fold DECLARES; the interpreter is
       // generic and must never name an app's column.
       return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid) + intent };
-    });
+    }));
   }
 
   const query = async (table, order, opts = {}, signal) => {
@@ -2034,10 +2107,13 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   // A read evaluated over the collection as it stands.
   function localRows(table, order, opts, c, preds, embeds) {
+    return seeing(() => localRowsSeen(table, order, opts, c, preds, embeds));
+  }
+  function localRowsSeen(table, order, opts, c, preds, embeds) {
     const all = c.toArray;
     // The snapshot is a fresh array, so it is sorted in place, and copied
     // only where a predicate, a cap or an embed makes a different one.
-    const rows = access[table] === undefined && preds.length === 0
+    const rows = judged[table] === undefined && preds.length === 0
       ? all
       : all.filter((r) => visible(table, r) && preds.every((p) => p(r)));
     if (order) rows.sort(compareBy(order, orderOf(table)));
@@ -2105,12 +2181,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // table being prepared. Zero says no such sync or preparation is in
   // progress, not that every table answers. A collection no read has opened
   // has not begun, so it is not counted; a lazy table's views are its reads'.
-  // A table a grant reaches is a union of shapes, ready with its base, so a
-  // grant's shape still loading is asked of the union's sources. A failed
+  // A failed
   // preparation is not in progress, and the table does not answer either
   // until its next use prepares it again. A table posed into (pose, the
   // fixture seam) is marked ready, so it is not counted whether or not its
-  // snapshot, or a grant's, arrived: zero after a pose does not say the tab
+  // snapshot arrived: zero after a pose does not say the tab
   // holds the server's rows. A provisional session's collections are marked
   // ready empty by mecha's client, so they count as local from the start.
   function syncing() {
@@ -2118,8 +2193,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     for (const t of tables) {
       if (lazy(t) || requestOnly(t) || posed.has(t)) continue;
       const c = client.collections[t];
-      const shapes = [c, ...(c?.utils?.sources?.() ?? [])];
-      if (shapes.some((s) => s?.status === "loading") || (preparedAt.has(t) && !prepared.has(t))) n++;
+      if (c?.status === "loading" || (preparedAt.has(t) && !prepared.has(t))) n++;
     }
     return n;
   }
@@ -2859,9 +2933,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       return add(table, [{ [keyOf(table)]: crypto.randomUUID(), ...values }], onRefused);
     }
     const collection = await mutationCollection(table, "an upsert by natural key");
-    const existing = collection.toArray.find(
+    const existing = seeing(() => collection.toArray.find(
       (r) => visible(table, r) && keys.every((c, i) => at(r, c) === wanted[i]),
-    );
+    ));
     if (existing === undefined) {
       // The key the row is found by next: the one the form gave it, else
       // minted here, since nothing else will supply it.
@@ -2928,7 +3002,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // path that works until it doesn't.
     if (preds === null) throw new Error(`delete filter is not translatable: ${filter}`);
     const collection = await mutationCollection(table, "a delete by filter");
-    const rows = collection.toArray.filter((r) => visible(table, r) && preds.every((f) => f(r)));
+    const rows = seeing(() => collection.toArray.filter((r) => visible(table, r) && preds.every((f) => f(r))));
     // Re-check presence at the moment of the delete: resolution and mutation
     // are separated by an await, and a concurrent settle can retire a row in
     // between.
@@ -2999,7 +3073,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     }
     const existingRows = [];
     const seenKeys = new Set();
-    const pushRows = (rows) => {
+    const pushRows = (rows) => seeing(() => {
       if (!Array.isArray(rows)) return;
       for (const r of rows) {
         if (!r || typeof r !== "object" || !visible(table, r)) continue;
@@ -3008,7 +3082,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         if (k !== undefined) seenKeys.add(k);
         existingRows.push(r);
       }
-    };
+    });
     if (posed.has(table)) pushRows([...posed.get(table).values()]);
     if (posedServerBase.has(table)) pushRows([...posedServerBase.get(table).values()]);
     if (collection) pushRows(collection.toArray ?? []);

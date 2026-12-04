@@ -151,7 +151,9 @@ describe("a prerendered document", () => {
     ].join("\n")
     await withCopy(async (app) => {
       const entry = `${app}/shell/index.html`
-      await Deno.writeTextFile(entry, (await Deno.readTextFile(entry)).replace('<link rel="icon" href="data:,">', `<link rel="icon" href="data:,">\n${card}`))
+      // In place of the card the app carries: beside it, a title would be said twice.
+      const bare = (await Deno.readTextFile(entry)).replace(/^<meta (property="og:|name="twitter:)[^\n]*\n/gm, "")
+      await Deno.writeTextFile(entry, bare.replace('<link rel="icon" href="data:,">', `<link rel="icon" href="data:,">\n${card}`))
     }, async (app) => {
       const d = parseHTML((await renderDocuments(app, ORIGIN)).get("/ca/regles")!).document
       const content = (selector: string) => [...d.querySelectorAll(selector)].map((m) => m.getAttribute("content"))

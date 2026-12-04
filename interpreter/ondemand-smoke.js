@@ -340,6 +340,23 @@ serverRead(
   },
 );
 
+// A table not everyone reads is one shape like any other, so a page of it the
+// server computes (a filter through a join, an alternative, an offset) holds
+// none of its rows and reads again when it or what it joins changes.
+serverRead(
+  "a restricted table's page is the server's, and reads again on its changes without holding its rows",
+  (cfg) => {
+    cfg.access = { stat: { scope: "private", owner: "player_id" }, player: { scope: "private", owner: "id" } };
+    return { filter: "player.name=eq.Ana&or=(games.gt.0,rate.eq.1)&offset=0&limit=40", select: "*,player!inner(name)" };
+  },
+  async (fake, woke) => {
+    await woke(() => fake.push("stat", stat("s3", "p2", 21), 21), true, "a change to the table re-reads a page whose filter only the server can judge");
+    await woke(() => fake.push("player", { id: "p3", name: "Other" }, 22), true, "a change to what it joins re-reads it");
+    assert(globalThis.__mechaClient.collections.stat.size === 0, "the page holds none of the table's rows");
+    assert(fake.subsets.length === 0, "and loaded no subset of it");
+  },
+);
+
 for (const clause of ["rate=like.*1*", "games=gt.0", "at=eq.2026-09-24 10:00:00"]) {
   serverRead(
     `a server-computed conjunction retains its exact scope beside ${clause}`,
@@ -877,15 +894,22 @@ lazy("a literal its column cannot hold is a view of no rows, which Electric can 
 });
 
 Deno.test({
-  name: "folds and validations cannot treat a partial collection as complete",
+  name: "a fold cannot treat a partial collection as complete, and a validation asks the server what the tab holds in part",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     const fake = electric(world(), SCHEMA);
     const fold = { fold: true, from: "player_game", to: "stat", key: "player_id", projects: "games", retracted: "retracted_at", watermark: "w", pair: { table: "player", total: "t", counted: "c" } };
     const validation = `({ context, event }) => context.rows.player_game.length >= 0;\n`;
-    const fetch = (input, init) =>
-      String(input).endsWith("/app/v.js") ? Promise.resolve(new Response(validation)) : fake.fetcher(input, init);
+    const asked = [];
+    const fetch = (input, init) => {
+      if (String(input).endsWith("/app/v.js")) return Promise.resolve(new Response(validation));
+      if (String(input).includes("/crud/player_game?") && (!init?.method || init.method === "GET")) {
+        asked.push(new URL(input).searchParams.get("player_id"));
+        return Promise.resolve(Response.json([]));
+      }
+      return fake.fetcher(input, init);
+    };
     await withBrowser({ fetch }, async (createStore) => {
       const store = createStore(fake.base, config({
         uniques: { player_game: [["game_id", "player_id"]] },
@@ -903,7 +927,9 @@ Deno.test({
         throw new Error(`smoke failed: ${site} read a lazy table whole`);
       };
       await refused("a fold projection", () => store.query("stat", null, {}));
-      await refused("a validation's edge", () => store.add("stat", [{ id: "s2", player_id: "p2", games: 1 }]));
+      await store.add("stat", [{ id: "s9", player_id: "p2", games: 1 }]);
+      assert(asked.join() === "eq.p2", `the validation's edge was asked of the server by its key, got ${asked.join()}`);
+      assert(fake.subsets.every((subset) => subset.table !== "player_game"), "and loaded none of the table to answer it");
     });
   },
 });
@@ -1354,66 +1380,6 @@ lazy("syncing counts an eager collection from its first reader until its snapsho
   stopLazy();
 });
 
-// A table a grant reaches is a union of its scope's shape and one shape per
-// grant, and the union is ready with its scope: the reader's own notes may all
-// be in while a note shared to them is still on its way.
-// A table posed into is not counted, its grants' shapes loading or not.
-for (const posing of [false, true]) Deno.test({
-  name: posing
-    ? "a shared table posed into is not syncing while a grant's shape loads"
-    : "syncing counts a shared table until the shape of each grant it opened holds its snapshot",
-  sanitizeOps: false,
-  sanitizeResources: false,
-  async fn() {
-    const schema = {
-      note: { id: { type: "text" }, owner_id: { type: "text" }, title: { type: "text" }, txid: { type: "int8" } },
-      note_share: { id: { type: "text" }, note_id: { type: "text" }, user_id: { type: "text" }, txid: { type: "int8" } },
-    };
-    const fake = electric({
-      note: [{ id: "n1", owner_id: "u2", title: "theirs", txid: "1" }],
-      note_share: [{ id: "s1", note_id: "n1", user_id: "u1", txid: "1" }],
-    }, schema, { note: (r) => r.owner_id === "u1", note_share: () => false });
-    const online = Object.getOwnPropertyDescriptor(navigator, "onLine");
-    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
-    try {
-      await withBrowser({ fetch: fake.fetcher, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
-        const store = createStore(fake.base, {
-          carriers: FIXTURE_CARRIERS,
-          appBase: "http://fake/app/",
-          tables: ["note", "note_share"],
-          schema: {
-            note: { fields: [{ name: "id", type: "string" }, { name: "owner_id", type: "string" }, { name: "title", type: "string" }] },
-            note_share: { fields: [{ name: "id", type: "string" }, { name: "note_id", type: "string", ref: "note" }, { name: "user_id", type: "string" }] },
-          },
-          access: {
-            note: { scope: "private", owner: "owner_id", shared: { via: "note_share", on: "note_id", user: "user_id" } },
-            note_share: { scope: "folder", parent: "note", on: "note_id" },
-          },
-        });
-        const release = fake.stall(`"id" = 'n1'`);
-        const stops = [store.subscribe("note", () => {}), store.subscribe("note_share", () => {})];
-        const note = globalThis.__mechaClient.collections.note;
-        await until(() => note.isReady() && note.utils.sources().length === 2, "the scope is in and the grant opened its shape");
-        assert(!note.has("n1"), "the shared note is still on its way");
-        assert(store.syncing() === 1, `the shared table is syncing while its grant's shape loads, got ${store.syncing()}`);
-        if (posing) {
-          await store.pose("note", { id: "p1", owner_id: "u1", title: "posed" });
-          assert(store.syncing() === 0, `a posed table is not syncing, got ${store.syncing()}`);
-          assert(!note.has("n1"), "though the shared note is still on its way");
-        }
-        release();
-        // Posed, zero is no news: the note's arrival is waited for itself.
-        await until(() => store.syncing() === 0 && (!posing || note.has("n1")), "the grant's shape held its snapshot");
-        assert(note.has("n1"), "and the shared note is in the tab");
-        for (const stop of stops) stop();
-      });
-    } finally {
-      if (online) Object.defineProperty(navigator, "onLine", online);
-      else delete navigator.onLine;
-    }
-  },
-});
-
 lazy("a broad reader neither widens nor blocks a concurrent filtered reader", async ({ fake, store }) => {
   const opts = { filter: "game_id=eq.g1" };
   const stopSubset = store.subscribe("player_game", () => {}, opts);
@@ -1778,78 +1744,6 @@ Deno.test({
 });
 
 
-const privateWrite = Promise.withResolvers();
-lazy("private lazy acquisition keeps visibility, revocation and optimistic rows outside its view", async ({ fake, store }) => {
-  const previous = localStorage.getItem("pronto-token");
-  localStorage.setItem("pronto-token", JSON.stringify({ token: "t", user: { id: "g1" } }));
-  const opts = { filter: "player_id=eq.p1", order: "round.asc" };
-  let wakes = 0;
-  const stop = store.subscribe("player_game", () => { wakes++; }, opts);
-  let transaction;
-  try {
-    const read = () => store.query("player_game", opts.order, opts);
-    assert((await read())[0]?.id === "pg1", "an acquired foreign row is not a displayed row");
-    const before = fake.subsets.length;
-    assert((await read())[0]?.id === "pg1" && fake.subsets.length === before, "acquisition coverage is reused without becoming a display view");
-    const priorWakes = wakes;
-    fake.update("player_game", "pg1", { game_id: "g2" }, 50);
-    await until(() => wakes > priorWakes, "visibility-changing row wakes its region");
-    assert((await read()).length === 0, "revoked ownership hides an already acquired row");
-    const collection = globalThis.__mechaClient.collections.player_game;
-    transaction = globalThis.__mechaClient.insert("player_game", [{ id: "pending", player_id: "p1", round: 1 }]);
-    await until(() => collection.get("pending")?.$hasPendingWrites === true, "optimistic insert is visible");
-    assert((await read())[0]?.id === "pending", "own pending row remains visible before the database defaults its owner");
-    privateWrite.resolve();
-    await transaction;
-    assert((await read()).length === 0, "pending visibility is not retained after the optimistic overlay disappears");
-    assert(fake.subsets.every(s => s.where.includes('"player_id"')), "acquisition never widens to a whole-table request");
-    let refused = false;
-    try { await store.query("player_game", null); }
-    catch (error) { if (!(error instanceof ProgramError)) throw error; refused = true; }
-    assert(refused, "an unbounded private lazy read remains rejected");
-    refused = false;
-    try { await store.query("player_game", "round.asc", { filter: "player_id=eq.p1&limit=1" }); }
-    catch (error) { if (!(error instanceof ProgramError)) throw error; refused = true; }
-    assert(refused, "a capped private read must not silently become an uncapped acquisition");
-    refused = false;
-    try { await store.query("player_game", null, { filter: "player_id=eq.p1", select: "*,player(name)" }); }
-    catch (error) { if (!(error instanceof ProgramError)) throw error; refused = true; }
-    assert(refused, "acquisition does not bypass an embedded table's private visibility");
-  } finally {
-    privateWrite.resolve();
-    if (transaction) await transaction;
-    stop();
-    for (const collection of Object.values(globalThis.__mechaClient.collections)) await collection.cleanup();
-    if (previous === null) localStorage.removeItem("pronto-token");
-    else localStorage.setItem("pronto-token", previous);
-  }
-}, {
-  server: { ...world(), player_game: [...world().player_game, { id: "hidden", player_id: "p1", game_id: "g2", round: "0", txid: "1" }] },
-  config: config({ access: { player_game: { scope: "private", owner: "game_id" }, player: { scope: "private", owner: "name" } } }),
-  fetcher: fake => async (input, init) => {
-    if (String(input).includes("/crud/")) {
-      if (!init?.method || init.method === "GET") throw Error("private lazy acquisition must not read through REST");
-      await privateWrite.promise;
-    }
-    return fake.fetcher(input, init);
-  },
-});
-
-
-Deno.test("private lazy acquisition still refuses grant-family shapes", async () => {
-  const fake = electric(world(), SCHEMA);
-  await withBrowser({ fetch: fake.fetcher }, createStore => {
-    let refused = false;
-    try {
-      createStore(fake.base, config({ access: { player_game: { scope: "private", owner: "game_id", shared: { via: "stat", on: "player_id", user: "id" } } } }));
-    } catch (error) {
-      if (!String(error.message).includes("cannot sync on demand")) throw error;
-      refused = true;
-    }
-    assert(refused, "a grant-family union is not a single on-demand shape");
-  });
-});
-
 for (const gameFilter of ["&game.slug=eq.current", ""]) {
   Deno.test({
     name: `qualified inner joins acquire bounded reverse demand and share maintained results ${gameFilter || "with unfiltered embed"}`,
@@ -1971,8 +1865,6 @@ lazy("a qualified inner join acquires server-durability embeds only for its live
 
 for (const [label, change] of [
   ["non-unique anchor", cfg => { delete cfg.schema.player.fields.find(f => f.name === "name").unique; }],
-  ["restricted embed", cfg => { cfg.access = { player: { scope: "private" } }; }],
-  ["restricted base", cfg => { cfg.access = { player_game: { scope: "private" } }; }],
   ["unknown column", cfg => { cfg.schema.player.fields = cfg.schema.player.fields.filter(f => f.name !== "name"); }],
   ["incompatible carrier", cfg => { cfg.schema.player.fields.find(f => f.name === "name").type = "int64"; }],
   ["missing FK", cfg => { delete cfg.schema.player_game.fields.find(f => f.name === "player_id").ref; }],

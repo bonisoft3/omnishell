@@ -149,27 +149,12 @@ asked for:
   differential results, shared subscriptions, reload and retirement. A partial
   join cannot produce a current answer. This does not certify a transactionally
   atomic snapshot across independent streams.
-- **Acquisition completeness does not certify visibility.** A filtered private
-  lazy read can use an IVM view solely to acquire its predicate's rows. This view
-  has a distinct identity from a displayed query and its rows are never returned
-  directly. Snapshot evaluation applies the existing visibility rules, including
-  session-owned optimistic writes whose owner defaults have not arrived. Owner
-  changes still wake the region. Public reads retain their shared display views.
-  No second visibility evaluator or acquisition scheduler is introduced.
-- **Generation remains more conservative than the runtime.** Pronto's CUE read
-  rules keep restricted tables eager in both normal and development plans.
-  An authored `read: "lazy"` conflicts at generation, including capped reads
-  and private embeds. The runtime's limited private-lazy support is therefore
-  a host capability, not an automatic change to generated apps. Widening that
-  compiler contract needs an explicit policy-aware plan; no second imperative
-  validator is needed.
-- **Private acquisition stays explicit.** It requires a translatable filter and
-  currently rejects a display limit: applying that limit before visibility can
-  underfill a page, while removing it can fetch an unbounded superset. It also
-  rejects whole-table demand, private embeds and Mecha's on-demand grant-family
-  unions. Supporting a capped private page requires a visibility-aware bounded
-  plan, not a silent uncapped read. The backend still authorizes every shape;
-  client-side visibility is not a replacement for RLS.
+- **A synced row is not judged in the tab.** Its shape's predicate is the
+  table's whole reach, so a restricted table is kept by a view and loaded by
+  subsets as a public one is, and pronto's read rules plan it so. A page of
+  one the server computes (a filter through a join, an alternative, an
+  offset) holds none of its rows and reads again on its changes. The mirror
+  of the row policies judges only tables of the tab's own.
 - **A failed subset is charged to the views that were loading it, and only
   those.** mecha's client tells each failure as it happens and keeps none,
   since a failure kept on the collection would fail every later view of the
