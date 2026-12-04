@@ -25,6 +25,20 @@ application code only declares screens and derives writes.
 > worked gallery for the presentation vocabulary; `apps/truco` is the reference
 > for the data plane.
 
+## Snapcards in action
+
+![The same decks stay in view when Snapcards switches from Gallery to Home. In the study desk, the controls switch to Chinese before the deck title and card labels.](assets/snapcards-navigation-translation.webp)
+
+- **Gallery to Home.** The URL changes while Omnishell updates the mounted
+  library's `shelf` parameter. The decks stay in view, and scrolling up reveals
+  Home's featured deck.
+- **English to Chinese.** Omnishell applies Snapcards' message catalogue to
+  the study desk controls. Snapcards translates the deck in the background,
+  and Omnishell's live bindings update the title and card labels as the
+  translations arrive.
+
+[Try it in Snapcards](https://snapcards.fun/).
+
 ## The runtime
 
 | Concern | Where |
