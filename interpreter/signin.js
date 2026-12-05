@@ -15,9 +15,17 @@ export const sessionOwner = (session) => {
 };
 /** A guest that wrote, whose work a sign-in elsewhere would leave behind. */
 export const keepsWork = (session) => Boolean(session?.user?.guest && session.committed);
+/** The subject a write is queued under while no guest can be minted: an id
+ * the device makes, kept so the outbox still finds its writes after a
+ * reload, and replaced by the guest's once the auth service answers. */
+export const provisionalKey = "pronto-provisional";
+/** Set where a gesture's write is among those queued: the guest that takes them keeps its work. */
+export const provisionalWorkKey = "pronto-provisional-work";
 export const forgetSession = () => {
   sessionStorage.removeItem(recoveryKey);
   localStorage.removeItem("pronto-token");
+  localStorage.removeItem(provisionalKey);
+  localStorage.removeItem(provisionalWorkKey);
 };
 export const storedSessionOwner = () => {
   try {
@@ -185,12 +193,11 @@ export async function adoptGuest(cfg, s) {
  * events name the session as their owner. */
 export const mintsGuests = (cfg) => (cfg.tables?.length ?? 0) > 0 || cfg.events !== undefined;
 
-/** A guest session from the auth service. A served or kept document on show
- * (`reading`) stays the page while no answer can arrive — a tab opened offline
- * paints what the worker kept, and holds no session yet, since one lives in
- * the tab — so the mint is asked again once the browser is back online, or a
- * backoff has passed. With nothing on show, there is nothing to keep. */
-export async function mintGuest(cfg, reading, device = true) {
+/** A guest session from the auth service. While no answer can arrive the mint
+ * is asked again once the browser is back online, or a backoff has passed;
+ * `waiting` hears each time it is left unanswered, so what asked for the
+ * guest can go on under a provisional subject meanwhile. */
+export async function mintGuest(cfg, device = true, waiting = /** @type {(() => void) | undefined} */ (undefined)) {
   for (let wait = 2000; ; wait = Math.min(wait * 2, 15000)) {
     let res;
     try {
@@ -201,7 +208,8 @@ export async function mintGuest(cfg, reading, device = true) {
       });
     } catch (err) {
       // fetch rejects with a TypeError when no answer arrived at all.
-      if (!reading || !(err instanceof TypeError)) throw err;
+      if (!(err instanceof TypeError)) throw err;
+      waiting?.();
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, wait);
         addEventListener("online", () => {

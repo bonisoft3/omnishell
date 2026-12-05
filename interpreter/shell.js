@@ -37,7 +37,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -613,6 +613,29 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     let nav = null;
     let signOut = null;
     let localizeCurrentStrip = null;
+    // A write made while no guest can be minted is queued under a subject the
+    // device makes, in the outbox the store already keeps. The guest that
+    // arrives takes those writes and their pending rows as its own, here or
+    // in whichever tab replays the outbox.
+    const subjectWaiters = [];
+    let mintWaits = false;
+    const queueProvisionally = () => {
+      mintWaits = true;
+      if (subjectWaiters.length === 0) return;
+      if (localStorage.getItem(provisionalKey) === null) localStorage.setItem(provisionalKey, crypto.randomUUID());
+      for (const wake of subjectWaiters.splice(0)) wake();
+    };
+    // Answers whether a gesture's write was among them, which the guest
+    // keeps as its work (commitGuest) though the tab that asked is gone.
+    const adoptQueued = async (s) => {
+      const queuedAs = localStorage.getItem(provisionalKey);
+      if (queuedAs === null) return false;
+      await store?.adoptProvisionalSubject?.(queuedAs, s.user.id);
+      const work = localStorage.getItem(provisionalWorkKey) !== null;
+      localStorage.removeItem(provisionalKey);
+      localStorage.removeItem(provisionalWorkKey);
+      return work;
+    };
     const ensureWriteSession = () => {
       if (session !== null) return Promise.resolve(session);
       if (guestSession !== null) return guestSession;
@@ -620,13 +643,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         const currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
         if (currentStored !== null) {
           session = currentStored;
+          const work = await adoptQueued(currentStored);
           sessionLifecycle.setSession(currentStored);
+          if (work) await commitGuest();
           store?.sessionAvailable?.();
           if (booted) await recorder?.sessionOpened();
           else recorder?.sessionOpened();
           return currentStored;
         }
-        const minted = await mintGuest(cfg, false, false);
+        const minted = await mintGuest(cfg, false, queueProvisionally);
         if (signedIn) return minted;
         // Another of this device's tabs kept its guest first: that one is
         // this device's, and this tab's is left unused.
@@ -641,15 +666,28 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           recovery.owner = sessionOwner(s);
           retainRecovery();
         }
+        const work = await adoptQueued(s);
         sessionLifecycle.setSession(s);
+        if (work) await commitGuest();
         store?.sessionAvailable?.();
         if (booted) await recorder?.sessionOpened();
         else recorder?.sessionOpened();
         return s;
       })().finally(() => {
         guestSession = null;
+        mintWaits = false;
       });
       return guestSession;
+    };
+    const ensureWriteSubject = () => {
+      if (session !== null) return Promise.resolve();
+      // A mint that waits for the network lets the write queue; one the
+      // service refuses fails the write, whatever already waits.
+      return new Promise((resolve, reject) => {
+        subjectWaiters.push(resolve);
+        ensureWriteSession().then(resolve, reject);
+        if (mintWaits) queueProvisionally();
+      });
     };
     sessionLifecycle = createSessionLifecycle({
       session,
@@ -763,9 +801,19 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       mintedGuest,
       ensureSession: null,
       ensureWriteSession: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSession : null,
-      onRemoteWrite: () => { if (gesture > 0) commitGuest(); },
+      ensureWriteSubject: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSubject : null,
+      onRemoteWrite: () => {
+        if (gesture === 0) return;
+        if (localStorage.getItem(provisionalKey) !== null) localStorage.setItem(provisionalWorkKey, "1");
+        commitGuest();
+      },
     });
     store = makeStore();
+    // Writes an earlier load queued provisionally still wait for their guest.
+    if (localStorage.getItem(provisionalKey) !== null && !cfg.auth?.required && mintsGuests(cfg)) {
+      if (session === null) ensureWriteSession().catch(reportError);
+      else if (await adoptQueued(session)) await commitGuest();
+    }
     recorder?.sessionOpened();
     const afterStore = budget();
     if (afterStore) await afterStore;

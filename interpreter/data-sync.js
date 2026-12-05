@@ -148,8 +148,15 @@ function token() {
   return currentSession()?.token ?? null;
 }
 
+/** The subject the device made for writes queued before a guest could be
+ * minted (signin.js's provisionalKey). */
+function provisionalSubject() {
+  return typeof localStorage === "undefined" ? null : localStorage.getItem("pronto-provisional");
+}
+
 function userId() {
-  return currentSession()?.user?.id ?? null;
+  const s = currentSession();
+  return s === null ? provisionalSubject() : s.user?.id ?? null;
 }
 
 /** Whether the reader is a guest: no session yet, or a guest's. */
@@ -663,6 +670,17 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     else if (ensureWriteSession) await (writingSession ??= Promise.resolve().then(ensureWriteSession).finally(() => { writingSession = null; }));
     if (token()) notifySessionAvailable();
   }
+  // A write to a collection needs only a subject to be queued under: the
+  // session, or the provisional one the shell makes while no guest can be
+  // minted. The outbox holds the write until the guest exists.
+  const ensureWriteSubject = cfg.ensureWriteSubject ?? null;
+  async function requireWriteSubject() {
+    if (token()) return;
+    if (!ensureWriteSubject) return requireWriteSession();
+    await ensureWriteSubject();
+    if (token()) notifySessionAvailable();
+  }
+  const queuedProvisionally = () => token() === null && provisionalSubject() !== null;
   const transport = createTransport(pendingSession);
   const { send } = transport;
   // What the document was served with, taken out of it by the first request
@@ -757,7 +775,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const deviceStorage = cfg.deviceStorage ?? globalThis.__omnishellDeviceStorage ?? (
     hostStorage?.kv ? { getItem: (k) => hostStorage.kv.get(k), setItem: (k, v) => hostStorage.kv.set(k, v) } : undefined
   );
-  const provisional = cfg.provisional ?? globalThis.__omnishellProvisional;
+  const provisional = cfg.provisional ?? globalThis.__omnishellProvisional ?? queuedProvisionally;
   const client = createClient({
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
@@ -772,7 +790,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       id: t,
       table: t,
       key: cfg.keys?.[t],
-      fields: cfg.schema?.[t]?.fields,
+      // mecha's client knows a subject column by its SQL default, which is
+      // how it finds the columns a provisional subject's rows are rebound by.
+      fields: local[t] === undefined
+        ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
+        : cfg.schema?.[t]?.fields,
       durability: local[t],
       access: cfg.access?.[t],
       // mecha's client names the two modes in Electric's words.
@@ -783,7 +805,20 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     authUrl: `${base}/auth`,
     // A cluster whose door serves `/electric/v1/live` says so (pronto emits it).
     ...(cfg.batchLive ? { batchLive: true } : {}),
-    fetcher: (url, init) => send(url, init, refreshUrl, false, cfg.identity).then(({ res }) => res),
+    // A write queued under the provisional subject stays in the outbox: sent
+    // with no session, or naming that subject under the session that has not
+    // yet taken it, it would be refused for good. A failure the outbox
+    // retries, as a network that gave no answer is.
+    fetcher: (url, init) => {
+      const method = (init?.method ?? (url instanceof Request ? url.method : "GET")).toUpperCase();
+      const address = url instanceof Request ? url.url : String(url);
+      const queuedAs = provisionalSubject();
+      if (queuedAs !== null && method !== "GET" && method !== "HEAD" && address.includes("/crud/")
+        && (token() === null || (typeof init?.body === "string" && init.body.includes(queuedAs)))) {
+        return Promise.reject(new TypeError("the write waits for its guest session"));
+      }
+      return send(url, init, refreshUrl, false, cfg.identity).then(({ res }) => res);
+    },
     token,
     subject: userId,
     ...(sql ? { sql } : {}),
@@ -1095,6 +1130,38 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const filled = { ...row };
     for (const col of cols) if (!(col.name in filled)) filled[col.name] = unset(col.type);
     return filled;
+  };
+
+  // A row this session inserts states the session as its subject where the
+  // database would: the owner column of its access and every field whose
+  // default is the session's subject (`subject` in shell.yaml), so the
+  // optimistic row is already the reader's own before the synced one arrives.
+  // A server table's command shows no row, and leaves both to the database.
+  const subjected = (table, row) => {
+    const uid = userId();
+    if (uid === null || requestOnly(table)) return row;
+    const owner = access[table]?.owner;
+    let out = row;
+    for (const field of cfg.schema?.[table]?.fields ?? []) {
+      if (field.name in row || !(field.subject || field.name === owner)) continue;
+      if (out === row) out = { ...row };
+      out[field.name] = uid;
+    }
+    return out;
+  };
+
+  // Judging a write awaits, and the session may arrive meanwhile and take
+  // what is queued as its own: a row stated before is restated, so it is
+  // queued as whoever the reader is by then.
+  const restated = (table, rows, from) => {
+    const uid = userId();
+    if (uid === from || from === null) return rows;
+    const owner = access[table]?.owner;
+    const names = (cfg.schema?.[table]?.fields ?? []).filter((f) => f.subject || f.name === owner).map((f) => f.name);
+    return rows.map((row) => {
+      const stale = names.filter((name) => row[name] === from);
+      return stale.length === 0 ? row : { ...row, ...Object.fromEntries(stale.map((name) => [name, uid])) };
+    });
   };
 
   // A client's write, held to its fields' behaviour (pronto's
@@ -2731,7 +2798,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const edgeIndex = new Map();
     for (const [i, row] of rows.entries()) {
       const have = byKey.get(String(row[key]));
-      if (have === undefined) await validate(table, "insert", blank(table, behaved(table, inserted(row, i))), undefined, edgeIndex);
+      if (have === undefined) await validate(table, "insert", blank(table, subjected(table, behaved(table, inserted(row, i)))), undefined, edgeIndex);
       else await validate(table, "update", behaved(table, row, have), have, edgeIndex);
     }
     // Judging awaits, so the collection may have moved under the snapshot the
@@ -2742,7 +2809,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const standing = [];
     for (const [i, row] of rows.entries()) {
       const have = now.get(String(row[key]));
-      if (have === undefined) fresh.push(blank(table, behaved(table, inserted(row, i))));
+      if (have === undefined) fresh.push(blank(table, subjected(table, behaved(table, inserted(row, i)))));
       else standing.push({ key: have[key], changes: behaved(table, row, have) });
     }
     // Standing rows change before fresh ones arrive, so a batch that demotes one
@@ -2767,10 +2834,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (rows.length === 0) return;
     await ensurePrepared(table);
     const key = keyOf(table);
-    const filled = rows.map((r) => blank(table, behaved(table, r)));
+    const as = userId();
+    const judged = rows.map((r) => blank(table, subjected(table, behaved(table, r))));
     const edgeIndex = new Map();
-    for (const row of filled) await validate(table, "insert", row, undefined, edgeIndex);
-    if (requestOnly(table)) return serverCommand(table, "POST", filled);
+    for (const row of judged) await validate(table, "insert", row, undefined, edgeIndex);
+    if (requestOnly(table)) return serverCommand(table, "POST", judged);
+    const filled = restated(table, judged, as);
     await settle(
       onSettled(client.insert(table, filled), table, filled.map((r) => String(r[key]))),
       ACCEPT_MS,
@@ -2813,6 +2882,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   async function conditionalPatch(table, edit) {
+    // Sent as a command whatever the table's durability: no outbox holds it
+    // for a session to come.
+    if (!token() && ensureWriteSession) await requireWriteSession();
     const key = keyOf(table);
     const filter = `${key}=eq.${encodeURIComponent(edit.key)}`;
     const write = async () => {
@@ -3174,7 +3246,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const writing = (fn) => async (table, ...rest) => {
     if (local[table] === undefined) {
       clearAllServed();
-      if (!token() && ensureWriteSession) await requireWriteSession();
+      // A server table's command has no outbox to wait in.
+      if (!token() && ensureWriteSession) await (requestOnly(table) ? requireWriteSession() : requireWriteSubject());
       cfg.onRemoteWrite?.(table);
     }
     return await fn(table, ...rest);

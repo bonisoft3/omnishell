@@ -306,7 +306,10 @@ A chart's grammar is `#Machine` in [`machine.cue`](machine.cue), vetted by
   `schema.<table>.fields[]`. `defaulted: true` records a SQL default even
   when it is an expression, so markup lint accounts for pending rows whose
   defaulted columns have not arrived. SQL expressions supply no literal
-  value, and `context` is refused.
+  value, and `context` is refused. `subject: true` records a default that
+  is the session's subject (`auth_uid()`): the store states the session's
+  user on a row it inserts, there and in the owner column of the table's
+  access, so a pending row is already its writer's.
 - **Data, and value positions.** Targets, state names, `initial` and
   raised types are data. A `guard`, an `assign` value or an `after` delay is a
   literal or a Jessie module called `({context, event}, params?)` with literal
