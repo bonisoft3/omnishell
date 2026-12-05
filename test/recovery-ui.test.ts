@@ -631,8 +631,9 @@ Deno.test("brokered Manage link, stale reauth action, Danger zone cancel, and #w
 						chrome_close: "Fechar",
 						chrome_danger_zone: "Zona de perigo",
 						chrome_delete_account: "Excluir conta",
+						chrome_delete_start: "Excluir…",
 						chrome_delete_confirm: "Confirmar exclusão",
-						chrome_cancel: "Cancelar",
+						chrome_delete_keep: "Manter minha conta",
 					},
 				},
 			});
@@ -649,13 +650,58 @@ Deno.test("brokered Manage link, stale reauth action, Danger zone cancel, and #w
 			assert.equal(locDlg.querySelector(".shell-signin-close")?.textContent, "Fechar");
 			assert.equal(locDlg.querySelector(".shell-signin-close")?.getAttribute("aria-label"), "Fechar");
 			assert.equal(locDlg.querySelector(".shell-danger-title")?.textContent, "Zona de perigo");
-			assert.equal(locDlg.querySelector(".shell-delete-ask")?.textContent, "Excluir conta");
+			assert.equal(locDlg.querySelector(".shell-danger-about strong")?.textContent, "Excluir conta");
+			assert.equal(locDlg.querySelector(".shell-delete-ask")?.textContent, "Excluir…");
 			assert.equal(locDlg.querySelector(".shell-delete-confirm")?.textContent, "Confirmar exclusão");
-			assert.equal(locDlg.querySelector(".shell-delete-cancel")?.textContent, "Cancelar");
+			assert.equal(locDlg.querySelector(".shell-delete-cancel")?.textContent, "Manter minha conta");
 			locBox._dispose();
 		} finally {
 			Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
 			Object.defineProperty(globalThis, "history", { configurable: true, value: prevHistory });
 		}
+	});
+});
+
+Deno.test("the account dialog's ways: Add a way only with something to add, providers named as shown, the only way told apart from codes, and delete's answers carry its question", async () => {
+	await withDom(async (doc) => {
+		const google = { kind: "provider", provider: "google", issuer: "https://accounts.google.com", sub: "g1", email: "ada@example.test", current: true };
+		const email = { kind: "provider", provider: "email", issuer: "https://id.test", sub: "e1", email: "ada@id.test", current: false };
+		const cfg = { app: "test", auth: { service: "/auth", providers: ["google", "email"], recovery: { delay: "24h", codes: true } }, routes: [], i18n: { default: "en" } };
+		const open = async (answer: object) => {
+			globalThis.fetch = (async (url: string | URL) =>
+				new URL(String(url), "https://app.test").pathname === "/auth/ways" ? Response.json(answer) : new Response("not found", { status: 404 })) as typeof fetch;
+			const box = renderSession({ token: "t", user: { id: "u1", handle: "ada-1" } }, cfg, fakeStore, word, null, async () => {}) as HTMLElement & { _dispose: () => void };
+			doc.body.append(box);
+			await settle();
+			box.querySelector(".shell-account-security")!.dispatchEvent(new (doc.defaultView as unknown as { Event: typeof Event }).Event("click", { bubbles: true }));
+			await settle();
+			return { box, dialog: doc.querySelector("dialog.shell-account-dialog") as HTMLElement };
+		};
+
+		// The email broker is offered under its localized words, not shown as "Email" and read out as "More options".
+		let { box, dialog } = await open({ ways: [google], recent: true, recovery: true, recoveryCodes: { remaining: 0, total: 0 } });
+		const offered = dialog.querySelector('.shell-way-provider[data-provider="email"]') as HTMLElement;
+		assert.equal(offered.textContent, word("chrome_signin_email"));
+		assert.equal(offered.getAttribute("aria-label"), null, "the visible words are the button's name");
+		assert.equal((dialog.querySelector(".shell-recovery-add") as HTMLElement).hidden, false);
+		assert.equal(dialog.querySelector(".shell-way-detail")?.textContent, word("chrome_way_only"));
+		box._dispose();
+
+		// Every provider linked and no passkey to enroll here: the nudge's Add a way used to scroll to a bare heading.
+		({ box, dialog } = await open({ ways: [google, email], recent: true, recovery: true, recoveryCodes: { remaining: 0, total: 0 } }));
+		assert.equal((dialog.querySelector(".shell-way-add") as HTMLElement).hidden, true, "nothing to add, no Add a way");
+		assert.equal((dialog.querySelector(".shell-recovery-add") as HTMLElement).hidden, true, "and no shortcut to it");
+		box._dispose();
+
+		// Unused recovery codes also sign in, so the one listed way is not the only way in.
+		({ box, dialog } = await open({ ways: [google], recent: true, recovery: false, recoveryCodes: { remaining: 3, total: 10 } }));
+		assert.equal(dialog.querySelector(".shell-way-detail")?.textContent, "ada@example.test");
+		assert.equal(dialog.querySelector(".shell-way-remove"), null, "still the last listed way, still no Remove");
+
+		// Focus lands on Keep my account when deleting asks, so it names what is asked.
+		const keep = dialog.querySelector(".shell-danger-zone .shell-delete-cancel") as HTMLElement;
+		const described = (keep.getAttribute("aria-describedby") ?? "").split(" ").map((id) => doc.getElementById(id)?.textContent);
+		assert.deepEqual(described, [word("chrome_delete_title"), word("chrome_delete_body")]);
+		box._dispose();
 	});
 });

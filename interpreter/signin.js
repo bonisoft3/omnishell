@@ -3,7 +3,7 @@
 // the passkey ceremonies, the accounts this device signed in to — and the
 // nav's chip and panel that offer them. shell.js wires them to the page.
 import { parseMarkup } from "./markup.js";
-import { accountBox, nameOf, offersSignin, ownName, providerHref, providerKey, providerName, signinBox, supportsPasskeys, worded } from "./chrome.js";
+import { ACCOUNT_ICONS, accountBox, nameOf, offersSignin, ownName, providerHref, providerKey, providerName, signinBox, stroke, supportsPasskeys, worded } from "./chrome.js";
 import { authPosture } from "./cortex-navigation.js";
 import { signal, signalName } from "./passkey-signals.js";
 
@@ -930,7 +930,15 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   recovery.hidden = true;
   const later = said("button", "shell-later", "chrome_later");
   later.type = "button";
-  recovery.append(said("strong", "", "chrome_recovery"), said("span", "", "chrome_recovery_hint"), later);
+  const toAdd = said("button", "shell-recovery-add", "chrome_way_add");
+  toAdd.type = "button";
+  const nudgeText = document.createElement("span");
+  nudgeText.className = "shell-recovery-text";
+  nudgeText.append(said("strong", "", "chrome_recovery"), said("span", "", "chrome_recovery_hint"));
+  const nudgeActions = document.createElement("span");
+  nudgeActions.className = "shell-recovery-actions";
+  nudgeActions.append(toAdd, later);
+  recovery.append(stroke(document, "shell-recovery-icon", ACCOUNT_ICONS.alert), nudgeText, nudgeActions);
   const pendingBanner = document.createElement("div");
   pendingBanner.className = "shell-pending-recovery";
   pendingBanner.hidden = true;
@@ -974,7 +982,16 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   const revokeCodes = said("button", "shell-recovery-codes-revoke", "chrome_recovery_codes_revoke");
   revokeCodes.type = "button";
   revokeCodes.hidden = true;
-  codesBox.append(codesHeading, codesStatus, revealedBox, genCodes, revokeCodes);
+  const codesRow = document.createElement("div");
+  codesRow.className = "shell-recovery-codes-row";
+  const codesText = document.createElement("div");
+  codesText.className = "shell-recovery-codes-text";
+  codesText.append(codesStatus, said("span", "shell-recovery-codes-about", "chrome_recovery_codes_hint"));
+  const codesActions = document.createElement("span");
+  codesActions.className = "shell-recovery-codes-actions";
+  codesActions.append(genCodes, revokeCodes);
+  codesRow.append(codesText, codesActions);
+  codesBox.append(codesHeading, codesRow, revealedBox);
   const note = document.createElement("p");
   note.className = "shell-ways-note";
   note.setAttribute("role", "status");
@@ -1045,6 +1062,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     }
   }
   function paint({ ways, recent, recovery: ask, recoverable, recoveryPrerequisite, canRequestRecovery, recoveryCodes, pendingRecovery }) {
+    const codesLeft = recoveryCodesEnabled && (recoveryCodes?.remaining ?? 0) > 0;
     section.hidden = false;
     recovery.hidden = !ask;
     note.hidden = true;
@@ -1062,13 +1080,32 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       const item = document.createElement("li");
       item.className = "shell-way";
       item.dataset.kind = way.kind;
+      const tile = document.createElement("span");
+      tile.className = "shell-way-icon";
+      tile.setAttribute("aria-hidden", "true");
+      if (way.kind === "passkey") tile.append(stroke(document, "", ACCOUNT_ICONS.key));
+      else tile.textContent = [...providerName(way.provider)][0]?.toLocaleUpperCase() ?? "";
       const name = document.createElement("span");
       name.className = "shell-way-name";
       name.textContent = way.kind === "passkey" ? word("chrome_device") : providerName(way.provider);
+      // The only way in, unused recovery codes aside, says why it has no
+      // Remove; otherwise what the ways answer knows of it, and a passkey
+      // with nothing known says what one is.
       const detail = document.createElement("span");
       detail.className = "shell-way-detail";
-      detail.textContent = way.current ? word("chrome_this_device") : (way.email ?? way.name ?? (way.added ? when.format(new Date(way.added)) : ""));
-      item.append(name, detail);
+      detail.textContent = ways.length === 1 && !codesLeft
+        ? word("chrome_way_only")
+        : (way.email ?? way.name ?? (way.added ? when.format(new Date(way.added)) : way.kind === "passkey" ? word("chrome_passkey_hint") : ""));
+      const text = document.createElement("span");
+      text.className = "shell-way-text";
+      text.append(name, detail);
+      item.append(tile, text);
+      if (way.current) {
+        const pill = document.createElement("span");
+        pill.className = "shell-way-current";
+        pill.textContent = word("chrome_this_device");
+        item.append(pill);
+      }
       if (way.kind === "provider" && typeof way.manageUrl === "string" && way.manageUrl.startsWith("/auth/")) {
         const manage = document.createElement("a");
         manage.className = "shell-way-manage";
@@ -1088,7 +1125,6 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       }
       return item;
     }));
-    add.hidden = !recent && !canStepUp;
     const brokeredWay = ways.find((w) => w.kind === "provider" && typeof w.manageUrl === "string");
     if (!recent && !canStepUp && brokeredWay) {
       reauthBtn.hidden = false;
@@ -1142,7 +1178,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     }
     if (!recent) say("chrome_ways_stale");
     else if (recoveryPrerequisite === "contact" || recoveryPrerequisite === "notifier") say("chrome_recovery_needs_contact");
-    const isRecoverable = recoverable ?? (ways.length >= 2 || (recoveryCodesEnabled && (recoveryCodes?.remaining ?? 0) > 0));
+    const isRecoverable = recoverable ?? (ways.length >= 2 || codesLeft);
     if (isRecoverable) {
       if (holdRevealed && revealedCodes && revealedCodes.length > 0) recoverySatisfied = true;
       else {
@@ -1155,7 +1191,9 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     const linked = new Set(ways.filter((w) => w.kind === "provider").map((w) => w.provider));
     const options = [];
     if (supportsPasskeys()) {
-      const passkey = said("button", "shell-way-passkey", "chrome_device");
+      const passkey = document.createElement("button");
+      passkey.className = "shell-way-passkey";
+      passkey.append(stroke(document, "", ACCOUNT_ICONS.plus), said("span", "", "chrome_device"));
       passkey.type = "button";
       passkey.addEventListener("click", () => change(async () => {
         await enrollPasskey(service);
@@ -1165,7 +1203,13 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     addOverlays.clear();
     addFallbacks.clear();
     for (const provider of (cfg.auth.providers ?? []).filter((p) => !linked.has(p))) {
-      const go = said("button", "shell-way-provider", providerKey(provider));
+      // Named by the provider's own name, which no language translates, as
+      // the sign-in panel names it; the email broker by its localized words.
+      const go = document.createElement("button");
+      go.className = "shell-way-provider";
+      const shown = provider === "email" ? said("span", "", providerKey(provider)) : document.createElement("span");
+      if (provider !== "email") shown.textContent = providerName(provider);
+      go.append(stroke(document, "", ACCOUNT_ICONS.plus), shown);
       go.type = "button";
       go.dataset.provider = provider;
       const startAdd = async () => {
@@ -1189,7 +1233,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
         const container = document.createElement("span");
         container.className = "shell-provider-wrap";
         container.dataset.provider = provider;
-        const frame = providerFrame(cfg, provider, "add", go.textContent);
+        const frame = providerFrame(cfg, provider, "add", word(providerKey(provider)));
         container.append(go, frame);
         addOverlays.set(provider, { control: go, frame });
         addFallbacks.set(provider, () => change(startAdd));
@@ -1199,6 +1243,8 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       options.push(go);
     }
     add.replaceChildren(said("span", "shell-way-add-title", "chrome_way_add"), ...options);
+    add.hidden = (!recent && !canStepUp) || options.length === 0;
+    toAdd.hidden = add.hidden;
     onStatus?.({ ways, recent, recovery: ask, recoverable, recoveryCodes, pendingRecovery });
   }
 
@@ -1215,6 +1261,10 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   }
 
   later.addEventListener("click", async () => changed(await at("/later"), "/later"));
+  toAdd.addEventListener("click", () => {
+    add.scrollIntoView?.({ block: "nearest" });
+    add.querySelector("button")?.focus();
+  });
   const transitionRecovery = async (what) => {
     if (changing) return;
     changing = true;
@@ -1348,25 +1398,44 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
   return { section, load, requestRecovery, closed, dispose, busy: () => rotatingCodes };
 }
 
+// Numbers each delete question, so its answers can name it by id.
+let deleteQuestions = 0;
+
 /** Shared centered dialog for ways to sign in, recovery controls, and
- * (when mounted from a signed-in user's account menu) account deletion. */
-function createAccountDialog(cfg, chrome, upgraded, { includeDangerZone = false, holdRevealed = false, autoRemind = true, onStatus } = {}) {
+ * (when mounted from a signed-in user's account menu) account deletion,
+ * whose confirmation takes the dialog over while asked. `who` names the
+ * person it is open for, read as it opens. */
+function createAccountDialog(cfg, chrome, upgraded, { includeDangerZone = false, holdRevealed = false, autoRemind = true, onStatus, who } = {}) {
   const initialLocale = document.documentElement.lang || cfg.i18n?.default;
   const word = (key, loc = initialLocale) => chrome(key, loc);
+  const said = (tag, cls, key) => {
+    const el = worded(document, tag, cls, key);
+    el.textContent = word(key);
+    return el;
+  };
   const dialog = document.createElement("dialog");
   dialog.className = "shell-account-dialog shell-recovery-dialog";
   const head = document.createElement("div");
   head.className = "shell-dialog-head";
-  const heading = worded(document, "h2", "shell-dialog-title", "chrome_account_security");
-  heading.textContent = word("chrome_account_security");
+  const badge = document.createElement("span");
+  badge.className = "shell-dialog-badge";
+  badge.append(stroke(document, "", ACCOUNT_ICONS.shieldCheck));
+  const heading = said("h2", "shell-dialog-title", "chrome_account_security");
+  const signedIn = document.createElement("p");
+  signedIn.className = "shell-dialog-who";
+  signedIn.hidden = true;
+  const whoName = document.createElement("strong");
+  signedIn.append(said("span", "", "chrome_signed_in_as"), " ", whoName);
+  const titles = document.createElement("div");
+  titles.className = "shell-dialog-titles";
+  titles.append(heading, signedIn);
   const close = document.createElement("button");
   close.type = "button";
   close.className = "shell-signin-close";
-  close.setAttribute("data-key", "chrome_close");
   close.setAttribute("data-label-key", "chrome_close");
   close.setAttribute("aria-label", word("chrome_close"));
-  close.textContent = word("chrome_close");
-  head.append(heading, close);
+  close.append(stroke(document, "", ACCOUNT_ICONS.close), said("span", "shell-sr", "chrome_close"));
+  head.append(badge, titles, close);
 
   let ways = null;
   let closedFn = null;
@@ -1392,6 +1461,9 @@ function createAccountDialog(cfg, chrome, upgraded, { includeDangerZone = false,
   const show = (expanded) => {
     if (expanded) {
       relocalize();
+      const name = who?.() ?? "";
+      whoName.textContent = name;
+      signedIn.hidden = name === "";
       if (!dialog.isConnected) document.body.append(dialog);
       if (!dialog.open) {
         if (typeof dialog.showModal === "function") dialog.showModal();
@@ -1414,35 +1486,61 @@ function createAccountDialog(cfg, chrome, upgraded, { includeDangerZone = false,
   if (includeDangerZone) {
     const danger = document.createElement("section");
     danger.className = "shell-danger-zone";
-    const dangerTitle = worded(document, "h3", "shell-danger-title", "chrome_danger_zone");
-    dangerTitle.textContent = word("chrome_danger_zone");
+    const dangerTitle = said("h3", "shell-danger-title shell-sr", "chrome_danger_zone");
+    const about = document.createElement("div");
+    about.className = "shell-danger-about";
+    about.append(said("strong", "", "chrome_delete_account"), said("span", "", "chrome_delete_hint"));
+    // The question the first press asks, shown in the dialog's place until
+    // it is answered or taken back.
+    const step = document.createElement("div");
+    step.className = "shell-delete-step";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "shell-delete-back";
+    back.setAttribute("data-label-key", "chrome_back");
+    back.setAttribute("aria-label", word("chrome_back"));
+    back.append(stroke(document, "", ACCOUNT_ICONS.back));
+    const question = document.createElement("div");
+    question.className = "shell-delete-question";
+    const asks = said("h2", "shell-delete-title", "chrome_delete_title");
+    const warns = said("p", "shell-delete-body", "chrome_delete_body");
+    asks.id = `shell-delete-title-${++deleteQuestions}`;
+    warns.id = `shell-delete-body-${deleteQuestions}`;
+    question.append(asks, warns);
+    step.append(back, question);
+    // The answers carry the question, since the focus lands on one of them.
+    const questionIds = `${asks.id} ${warns.id}`;
     const actions = document.createElement("div");
     actions.className = "shell-danger-actions";
     dropBtn = document.createElement("button");
     dropBtn.type = "button";
     dropBtn.className = "shell-delete";
     dropBtn.setAttribute("data-auth-action", "delete-account");
-    const ask = worded(document, "span", "shell-delete-ask", "chrome_delete_account");
-    ask.textContent = word("chrome_delete_account");
-    const confirm = worded(document, "span", "shell-delete-confirm", "chrome_delete_confirm");
-    confirm.textContent = word("chrome_delete_confirm");
-    dropBtn.append(ask, confirm);
-    cancelDropBtn = worded(document, "button", "shell-delete-cancel", "chrome_cancel");
+    dropBtn.append(said("span", "shell-delete-ask", "chrome_delete_start"), said("span", "shell-delete-confirm", "chrome_delete_confirm"));
+    cancelDropBtn = said("button", "shell-delete-cancel", "chrome_delete_keep");
     cancelDropBtn.type = "button";
     cancelDropBtn.hidden = true;
-    cancelDropBtn.textContent = word("chrome_cancel");
-    cancelDropBtn.addEventListener("click", () => {
+    cancelDropBtn.setAttribute("aria-describedby", questionIds);
+    const takeBack = () => {
       resetDelete();
       dropBtn?.focus();
-    });
+    };
+    cancelDropBtn.addEventListener("click", takeBack);
+    back.addEventListener("click", takeBack);
     if (typeof MutationObserver === "function") {
       observer = new MutationObserver(() => {
-        if (cancelDropBtn && dropBtn) cancelDropBtn.hidden = !dropBtn.hasAttribute("data-confirm");
+        if (!cancelDropBtn || !dropBtn) return;
+        const asked = dropBtn.hasAttribute("data-confirm");
+        cancelDropBtn.hidden = !asked;
+        if (asked) dropBtn.setAttribute("aria-describedby", questionIds);
+        else dropBtn.removeAttribute("aria-describedby");
+        // Asked, the safe answer holds the focus, not the button that now deletes.
+        if (asked) cancelDropBtn.focus();
       });
       observer.observe(dropBtn, { attributes: true, attributeFilter: ["data-confirm"] });
     }
     actions.append(dropBtn, cancelDropBtn);
-    danger.append(dangerTitle, actions);
+    danger.append(dangerTitle, about, step, actions);
     dialog.append(danger);
   }
 
@@ -1515,6 +1613,8 @@ export function renderSession(session, cfg, store, chrome, served = null, upgrad
       includeDangerZone: true,
       holdRevealed: false,
       autoRemind: true,
+      // The chip's name, which a rename keeps current.
+      who: () => box.querySelector(".shell-chip-who .handle")?.textContent ?? "",
       onStatus: (answer) => {
         if (badge) badge.hidden = !Boolean(answer?.recovery || answer?.pendingRecovery);
       },

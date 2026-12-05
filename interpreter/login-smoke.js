@@ -551,7 +551,7 @@ Deno.test({
       open.dispatchEvent(new Event("click", { bubbles: true }));
       assert(open.getAttribute("aria-expanded") === "true" && !panel.hidden, "the chip opens its panel in place");
       const out = panel.querySelector('.shell-guest-signout[data-auth-action="signout"]');
-      assert(out?.textContent === "sign out" && out.getAttribute("title") === "Its work can't be recovered", `a quiet way out that says what it costs, got ${out?.textContent} / ${out?.getAttribute("title")}`);
+      assert(out?.textContent === "Sign out" && out.getAttribute("title") === "Its work can't be recovered", `a quiet way out that says what it costs, got ${out?.textContent} / ${out?.getAttribute("title")}`);
       assert(panel.querySelector(".shell-provider"), "the guest is offered the visitor's ways in");
       assert(panel.querySelector(".shell-signin-title")?.textContent === "Signed in as guest" && panel.querySelector(".shell-signin-with")?.textContent === "Keep it with", `the panel is about keeping the guest, got ${panel.querySelector(".shell-signin-title")?.textContent} / ${panel.querySelector(".shell-signin-with")?.textContent}`);
       assert(!panel.querySelector('[data-auth-action="rename"]'), "only a person renames");
@@ -2008,7 +2008,8 @@ Deno.test({
     assert(!section.querySelector(".shell-recovery").hidden, "Set up recovery is asked");
     const listed = [...section.querySelectorAll(".shell-way")];
     assert(listed.length === 1 && listed[0].querySelector(".shell-way-name").textContent === "Google", "its one way in, named by the provider");
-    assert(listed[0].querySelector(".shell-way-detail").textContent === "This device", "the way this device came in by");
+    assert(listed[0].querySelector(".shell-way-current").textContent === "This device", "the way this device came in by");
+    assert(listed[0].querySelector(".shell-way-detail").textContent === "Your only way in — can't be removed", "the only way in says why it has no Remove");
     assert(!listed[0].querySelector(".shell-way-remove"), "the last way in has no Remove");
     const offered = [...section.querySelectorAll(".shell-way-add .shell-way-provider")].map((b) => b.dataset.provider);
     assert(offered.join("|") === "apple", `a provider it has no link of is offered, got ${offered}`);
