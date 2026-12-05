@@ -220,6 +220,15 @@ and the ir's sha pinned, so a replay against another emission fails loudly. The
 design names the recording in the hash while the terminal routes on the
 Navigation API over path URLs, so where the name rides is undecided.
 
+**The reader's zone and locale are inputs too.** Every event carries the
+instant it happened (`at`), so time already crosses as part of each input; the
+zone a handler formats `at` in and the locale it reads do not. They are read off
+the host when first asked, so a replay on another machine draws another day.
+The recording needs them in its header and again whenever they change — a
+reader who flies across zones changes theirs mid-session, and the browser
+fires no event for it, so the terminal compares them as it stamps each event
+and records a change as an input of its own.
+
 **Nothing exports a session.** A `?trace=<id>` page would show, copy and
 download the recording, every terminal-rendered error screen would carry a
 *copy this session* affordance, and in debug mode the terminal would stream

@@ -43,6 +43,7 @@ Deno.test('local prefix proof rejects incomplete or response-affecting dependenc
     '<section><div data-live="summary"></div></section>',
   ]) assert.equal(read(html), null, html)
   assert.equal(read(good, {...cfg, endowments: {handler: ['clock']}} as typeof cfg), null)
+  assert.notEqual(read(good, {...cfg, endowments: {handler: ['Intl']}} as typeof cfg), null)
   const {document} = parseHTML(good)
   const detached = document.createElement('template')
   detached.innerHTML = '<div data-live="match" data-on-mutation="unknown"></div>'

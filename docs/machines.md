@@ -172,7 +172,10 @@ Keys and focus are [Focus and ARIA](accessibility.md).
 
 A compartment with nothing endowed has no clock, so time arrives as an event
 the terminal delivers — which is what makes confinement possible at all.
-`{now}` enters only where the terminal performs the write. A reduce's
+Every event carries `at`, the instant it happened on the terminal's clock, so
+a leaf reads the time off the event it was handed and a replay reads the same.
+An event raised during a turn carries that turn's. `{now}` enters only where
+the terminal performs the write. A reduce's
 [`then`](data.md#the-step-after) re-wakes it after a delay; a machine's `after`
 is the relocated `invoke`, being in the state *is* the pending timer. Every
 wait is the terminal's, so `?tempo=` scales it and `?clock=manual` holds it for

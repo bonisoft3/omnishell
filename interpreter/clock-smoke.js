@@ -256,8 +256,9 @@ const DRAWERS_HTML = `<section class="screen" data-screen="draws">
   </ul>
 </section>`;
 
-// Mounts the two drawers and clicks them in `order`; what each drew.
-async function drawnIn(order, source = DRAWER) {
+// Mounts the two drawers and clicks them in `order`, the clock then moving
+// `advance`; what each drew.
+async function drawnIn(order, source = DRAWER, html = DRAWERS_HTML, advance = 0) {
   await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
   const { document, Event } = parseHTML(
     "<!doctype html><html><head></head><body><div id=shell></div></body></html>",
@@ -277,12 +278,13 @@ async function drawnIn(order, source = DRAWER) {
       return Promise.resolve();
     },
     create: async () => {},
-    put: async () => {},
+    // A chart states its whole row.
+    put: (table, row) => store.update(table, row.id, row),
     remove: async () => {},
   });
   globalThis.fetch = (url) => {
     const u = String(url);
-    if (u.endsWith(".html")) return Promise.resolve(new Response(DRAWERS_HTML));
+    if (u.endsWith(".html")) return Promise.resolve(new Response(html));
     if (u.endsWith(".css")) return Promise.resolve(new Response(""));
     const drawer = /\/(alpha|beta)\.js$/.exec(u)?.[1];
     if (drawer !== undefined) return Promise.resolve(new Response(source(drawer)));
@@ -300,6 +302,10 @@ async function drawnIn(order, source = DRAWER) {
   await quiet();
   for (const name of order) {
     mount.querySelector(`#${name}`).dispatchEvent(new Event("click"));
+    await quiet();
+  }
+  if (advance > 0) {
+    clock().advance(advance);
     await quiet();
   }
   handle.stop();
@@ -336,6 +342,37 @@ Deno.test({
       JSON.stringify(first) === JSON.stringify(second),
       `the same seed draws the same for each actor whichever ran first: ${JSON.stringify(first)} then ${JSON.stringify(second)}`,
     );
+  },
+});
+
+// A reduce stamps what its click carried, and a chart what its timer did: one
+// clock stamps both, so the timer's is the click's plus the wait.
+const STAMPERS = (name) =>
+  name === "alpha"
+    ? `const reduce = ({ event }) => ({ updates: [{ op: "patch", id: "alpha", row: { n: event.at } }] });
+reduce;`
+    : `const at = ({ event }) => event.at;
+at;`;
+const STAMPERS_HTML = `<section class="screen" data-screen="draws">
+  <ul id="alpha" data-live="draw" data-filter="id=eq.alpha" data-handler="alpha" data-on-click="alpha">
+    <template data-item><li data-text="{n}"></li></template>
+  </ul>
+  <div id="beta" data-live="draw" data-filter="id=eq.beta" data-text="{n}"
+       data-machine='${JSON.stringify({ field: "phase", initial: "on", states: { on: { after: { "250": { target: "off", assign: { n: "beta" } } } }, off: {} } })}'></div>
+</section>`;
+
+Deno.test({
+  name: "every event carries the held clock's instant, so a replay hands each handler the same one",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("./screen.js");
+    clock().reset();
+    const first = await drawnIn(["alpha"], STAMPERS, STAMPERS_HTML, 250);
+    clock().reset();
+    const second = await drawnIn(["alpha"], STAMPERS, STAMPERS_HTML, 250);
+    assert(typeof first.alpha === "number" && first.beta - first.alpha === 250, `the timer fired 250ms after the click, got ${JSON.stringify(first)}`);
+    assert(JSON.stringify(first) === JSON.stringify(second), `a reset replays the same instants: ${JSON.stringify(first)} then ${JSON.stringify(second)}`);
   },
 });
 

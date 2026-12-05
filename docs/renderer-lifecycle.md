@@ -361,7 +361,8 @@ subtree before or containing the first heading retains the whole-screen barrier,
 since it could change the title, including by formatting an earlier heading.
 
 Top-level local regions, unknown mutation outputs, adapters, external template
-references and endowed modules retain the whole-screen barrier. Retained item
+references and modules endowed with more than `Intl` retain the whole-screen
+barrier; the cage's `Intl` answers only from what it is handed. Retained item
 templates participate in the dependency check. These rules are runtime checks,
 not a general compiler certificate; the relational planner remains a spike.
 

@@ -256,7 +256,9 @@ export function localMutationPrefix(screen, cfg) {
     }
   };
   visit(screen);
-  if (Object.values(cfg.endowments ?? {}).some((value) => value?.length)) known = false;
+  // The cage's Intl answers only from the locale, zone and instant it is
+  // handed, so a module granted nothing else reads no more than its inputs.
+  if (Object.values(cfg.endowments ?? {}).some((value) => value?.some((name) => name !== "Intl"))) known = false;
   return known ? blocks : null;
 }
 

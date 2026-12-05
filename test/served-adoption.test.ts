@@ -322,6 +322,18 @@ describe("a running screen whose template moves on", () => {
     otherHandle.stop()
   })
 
+  it("keeps the slot a tab's underived row has not caught up to", async () => {
+    // A slot over a tab row a fold states after the mount: adopting it rowless
+    // emptied what the server drew under it, until the fold ran.
+    const template = TEMPLATE.replace(`<input class="draft"`, `<span class="said" data-text="{body}"></span>\n    <input class="draft"`)
+    const html = await served(template, { note: NOTES, pin: PIN })
+    const tab = { pin: { durability: "tab", fields: [{ name: "id", type: "string", pk: true }] } }
+    const { screen, handle } = await adopt(html, template, store({ note: NOTES, pin: [] }), undefined, { html: template }, tab)
+    await handle.settle()
+    expect(screen.querySelector(".pinned .said")?.textContent).toBe(PIN[0].body)
+    handle.stop()
+  })
+
   it("keeps the state its rows gave it", async () => {
     // Each list's pass names the screen's state after its own rows, so the
     // re-bind a newer template asks of every list left the screen in whatever

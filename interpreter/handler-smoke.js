@@ -668,6 +668,29 @@ reduce;`));
 });
 
 Deno.test({
+  name: "a reduce reads the reader's zone and the instant its event happened",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("./vendor/ses.umd.min.js");
+    const { document, Event, store, calls } = boot();
+    withHandler(`const reduce = ({ context, event }) =>
+  ({ updates: [{ op: "patch", id: "a", row: { position: event.at, zone: context.timeZone } }] });
+reduce;`);
+    const { interpretScreen } = await import("./screen.js");
+
+    const mount = document.getElementById("shell");
+    await interpretScreen(mount, "http://localhost:8080/keep/", ROUTE, store, {}, { timeZone: "Pacific/Kiritimati" });
+    const before = Date.now();
+    mount.querySelector(".items").dispatchEvent(new Event("click"));
+    await tick(40);
+    const { position, zone } = calls.updates[0]?.patch ?? {};
+    assert(position >= before && position <= Date.now(), `the click's instant, got ${position}`);
+    assert(zone === "Pacific/Kiritimati", `the screen's zone, got ${zone}`);
+  },
+});
+
+Deno.test({
   name: "a reduce asks for a draw and is called again with one",
   sanitizeOps: false,
   sanitizeResources: false,

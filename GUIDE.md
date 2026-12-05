@@ -129,7 +129,13 @@ refused when the program is compiled.
   region's `data-reads` (the waking region's own `data-live` table is **not** in
   `context.rows` unless it is also listed in `data-reads`).
 - `context.items` — the region's own current rows, in DOM order.
-- `event` — see below.
+- `context.locale` and `context.timeZone` — the reader's locale and IANA zone,
+  the ones the terminal formats in. The cage has no zone of its own, so a
+  handler that needs the reader's day passes this one to `Intl` with
+  `event.at`; a server render pins UTC.
+- `event` — see below. Every event carries `at`, the milliseconds since the
+  epoch at which it happened, on the terminal's clock: `?clock=manual` holds
+  it, and a replay hands the handler the instant it had the first time.
 
 **What wakes it**
 

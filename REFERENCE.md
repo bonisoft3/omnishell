@@ -297,7 +297,7 @@ A chart's grammar is `#Machine` in [`machine.cue`](machine.cue), vetted by
 
 - **Closed over one row.** Its state is its `field` on a row, which belongs to a
   `tab` or `device` table ([machines](docs/machines.md#the-chart)); leaves see
-  `{items: [row]}` and the event and nothing else; every transition lands as
+  `{items: [row]}` and the event, `at` included, and nothing else; every transition lands as
   one stated row. A singleton region with no `data-empty-row` requires a
   filter pinning `id` and binds
   the entity's literal field defaults, then its filter's equalities, then

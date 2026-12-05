@@ -256,10 +256,16 @@ const TERMINAL_EVENTS = ["click", "input", "change", "submit", "mutation", "focu
  * to draw only where the check knows the module sits somewhere that produces
  * one, which no call site says.
  */
+// The instant an event carries and the reader's zone a reduce is handed: any
+// instant the terminal's clock can read, and zones at both ends of the offsets
+// and across daylight saving, so a module computing a reader's day meets each.
+const INSTANTS = fc.integer({ min: 0, max: 4102444800000 });
+const ZONES = fc.constantFrom("UTC", "Pacific/Kiritimati", "Pacific/Pago_Pago", "America/Sao_Paulo", "Asia/Kolkata", "Europe/London");
+
 export function arbitraryHandlerInput(
   entities: Record<string, EntityDef>,
   region?: string,
-): fc.Arbitrary<{ state: { rows: Record<string, unknown[]>; items: unknown[] }; event: Record<string, unknown> }> {
+): fc.Arbitrary<{ state: { rows: Record<string, unknown[]>; items: unknown[]; timeZone: string }; event: Record<string, unknown> }> {
   const tables = Object.values(entities).map((e) => e.table);
   if (tables.length === 0) throw new Error("no entity to draw a module's world from");
   if (region !== undefined && entities[region] === undefined) {
@@ -286,8 +292,8 @@ export function arbitraryHandlerInput(
           fc.constantFrom(...standing),
           fc.string({ minLength: 0, maxLength: 8 }),
         );
-        const eventArb = fc.record({ id: idArb, type: fc.constantFrom(...TERMINAL_EVENTS) });
-        return eventArb.map((event) => ({ state: { rows, items }, event }));
+        const eventArb = fc.record({ id: idArb, type: fc.constantFrom(...TERMINAL_EVENTS), at: INSTANTS });
+        return fc.tuple(eventArb, ZONES).map(([event, timeZone]) => ({ state: { rows, items, timeZone }, event }));
       })
     )
   );
