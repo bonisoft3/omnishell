@@ -271,6 +271,100 @@ function crudReader(base: string, token: string | undefined): Reader {
   }
 }
 
+/**
+ * The rows an app writes before the battery resolves its `:params`, as its
+ * own guest, through the same /crud doors a browser uses. A row the guest
+ * cannot read — a private one owned by a member, which a seed can never be —
+ * leaves its route unlinted; the app names the requests that make the guest
+ * own one instead, in the app's `tests/visual-fixtures.json` (integrate copies `tests/`):
+ *
+ *   {"writes": [{"table": "add_target", "row": {"id": "{uuid:target}", "value": "a.invalid"}}]}
+ *
+ * Writes run in order; `{uuid:name}` is one fresh uuid per name per run, so a
+ * later write names an earlier row. Each is a request the app's own policies
+ * and guards admit or refuse, so a fixture can make nothing a member could not.
+ */
+export type FixtureWrite = { table: string; row: Record<string, unknown> }
+export const FIXTURES_FILE = "tests/visual-fixtures.json"
+
+/** The writes a fixtures file declares, or why it cannot be read as such. */
+export function fixtureWrites(text: string): FixtureWrite[] {
+  const doc = JSON.parse(text) as { writes?: unknown }
+  if (!Array.isArray(doc?.writes)) throw new Error(`${FIXTURES_FILE}: expected {"writes": [...]}`)
+  return doc.writes.map((w, i) => {
+    const { table, row } = (w ?? {}) as { table?: unknown; row?: unknown }
+    if (typeof table !== "string" || !/^[a-z_][a-z0-9_]*$/.test(table)) throw new Error(`${FIXTURES_FILE}: writes[${i}].table must be a table name`)
+    if (row === null || typeof row !== "object" || Array.isArray(row)) throw new Error(`${FIXTURES_FILE}: writes[${i}].row must be an object`)
+    return { table, row: row as Record<string, unknown> }
+  })
+}
+
+/** A row with every `{uuid:name}` string replaced by that name's uuid. */
+export function fillFixture(row: Record<string, unknown>, ids: Map<string, string>, mint: () => string = () => crypto.randomUUID()): Record<string, unknown> {
+  const fill = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const m = /^\{uuid:([A-Za-z0-9_-]+)\}$/.exec(v)
+      if (!m) return v
+      if (!ids.has(m[1])) ids.set(m[1], mint())
+      return ids.get(m[1])
+    }
+    if (Array.isArray(v)) return v.map(fill)
+    if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))
+    return v
+  }
+  return fill(row) as Record<string, unknown>
+}
+
+/** Posts one fixture row; answers the refusal's text, or undefined when admitted. */
+export type Poster = (table: string, row: Record<string, unknown>) => Promise<string | undefined>
+
+/** Runs the writes in order, stopping at the first refusal, which it reports:
+ * the rows after it would name rows that do not exist. */
+export async function applyFixtures(writes: FixtureWrite[], post: Poster, mint?: () => string): Promise<Finding[]> {
+  const ids = new Map<string, string>()
+  for (const [i, w] of writes.entries()) {
+    const refused = await post(w.table, fillFixture(w.row, ids, mint))
+    if (refused !== undefined) {
+      return [{ severity: "critical", path: FIXTURES_FILE, message: `writes[${i}] to ${w.table} was refused (${refused.slice(0, 300)}), so the routes its rows were for go unlinted` }]
+    }
+  }
+  return []
+}
+
+function crudPoster(base: string, token: string): Poster {
+  return async (table, row) => {
+    const r = await fetch(`${base}/crud/${table}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(row),
+    })
+    const text = await r.text()
+    return r.ok ? undefined : `${r.status} ${text}`
+  }
+}
+
+/** Writes the app's fixtures as the battery's guest and answers what went
+ * wrong: nothing when it declares none or all are admitted. */
+async function writeFixtures(appDir: string, base: string, session: Session | undefined): Promise<Finding[]> {
+  let text: string
+  try {
+    text = await Deno.readTextFile(`${appDir}/${FIXTURES_FILE}`)
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return []
+    throw e
+  }
+  let writes: FixtureWrite[]
+  try {
+    writes = fixtureWrites(text)
+  } catch (e) {
+    return [{ severity: "critical", path: FIXTURES_FILE, message: `${e instanceof Error ? e.message : e}, so no fixture rows were written` }]
+  }
+  if (session === undefined) {
+    return [{ severity: "critical", path: FIXTURES_FILE, message: "shell.yaml says server: false, so no crud service takes the fixture writes" }]
+  }
+  return await applyFixtures(writes, crudPoster(base, session.token))
+}
+
 /** PostgREST nests a select the way the filter nests the path, at any depth:
  * `article_tag.tag` selects `article_tag(tag)`, `a.b.name` selects `a(b(name))`.
  * Any dotted column in `ctxFilter` is added as an `!inner` embed so PostgREST
@@ -830,6 +924,9 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
     markup[route.path] = resolveMachineMarkup(await Deno.readTextFile(`${appDir}/${route.files.html}`), (shell.cortex as { actors?: Record<string, unknown> } | undefined)?.actors, route.screen)
   }
   const { plans, unplanned } = paramPlans(routes, markup)
+  // The app's own requests, as the battery's guest, so a route over rows only
+  // their member reads has one the guest owns.
+  const fixtureFindings = await writeFixtures(appDir, base, session)
   const { params, unresolved } = await resolveReadyParams(plans, tiers, crudReader(base, session?.token), settleTimeout())
   // Only browser-owned tab views can be materialized by a live screen; a
   // missing server row stays the coverage hole the reader found.
@@ -858,7 +955,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
       } finally { await context.close() }
     } finally { await browser.close() }
   }
-  const findings: Finding[] = []
+  const findings: Finding[] = [...fixtureFindings]
 
   // A route whose param never resolved is a coverage hole, not a pass, and a
   // param nothing plans for is that hole one step earlier.
@@ -873,7 +970,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
     findings.push({
       severity: "critical",
       path: hole.route,
-      message: `no fixture value for :${hole.param} — this route went unlinted. Seed a row the param's read can match.`,
+      message: `no fixture value for :${hole.param} — this route went unlinted. Seed a row the param's read can match, or, for a row only its member reads, name the requests that make the guest own one in ${FIXTURES_FILE}.`,
     })
   }
 

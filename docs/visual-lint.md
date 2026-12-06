@@ -39,6 +39,16 @@ row can fill, is a `major` saying the route went unlinted; so is a route that
 renders `gone` or is still moving at the settle cap. A param is filled from the
 seed where the store reads that table locally, else from `/crud` as a guest.
 
+A row only its member reads — a `private` row, or one under it — is never a
+fresh guest's, and no seed can be. For those routes the app lists, in
+`tests/visual-fixtures.json`, the requests that make the guest own one:
+`{"writes": [{"table": "add_target", "row": {"id": "{uuid:target}", …}}, …]}`.
+They are posted in order through `/crud` as the battery's guest before any
+param is resolved, so the app's own policies and guards admit or refuse them;
+`{uuid:name}` is one fresh uuid per name per run, so a later write can name an
+earlier row. A refused write is `critical`, and the writes after it are not
+sent.
+
 **Settled** means no DOM mutation, no moved box, no image loading and no finite
 animation running for 100 ms, capped at 2.5 s. So a perpetual animation never
 settles and nothing is ever hovered
