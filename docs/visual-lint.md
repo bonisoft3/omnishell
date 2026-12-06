@@ -39,6 +39,25 @@ row can fill, is a `major` saying the route went unlinted; so is a route that
 renders `gone` or is still moving at the settle cap. A param is filled from the
 seed where the store reads that table locally, else from `/crud` as a guest.
 
+A row only its member reads — a `private` row, or one under it — is never a
+fresh guest's, and no seed can be. For those routes the app lists, in
+`tests/visual-fixtures.json`, the requests that make the guest own one:
+`{"writes": [{"table": "add_target", "row": {"id": "{uuid:target}", …}}, …]}`.
+They are posted in order through `/crud` as the battery's guest before any
+param is resolved, so the app's own policies and guards admit or refuse them;
+`{uuid:name}` is one fresh uuid per name per run, so a later write can name an
+earlier row. A refused write is `critical`, and the writes after it are not
+sent.
+
+An app that refuses guests shows them no rows, so linting it as a guest
+leaves its member screens unlinted. Such an app adds `"session": "passkey"`
+to the same file. The battery then signs in as a fresh member: it registers a
+software passkey (a P-256 key under a `none` attestation) through
+`/auth/register/*`, just as a browser would. It signs for the auth service's
+RP, and when it reaches the app under another host name (`caddy`, inside a
+cluster) it sends that RP's Host, because the service admits a ceremony only
+from its own pages.
+
 **Settled** means no DOM mutation, no moved box, no image loading and no finite
 animation running for 100 ms, capped at 2.5 s. So a perpetual animation never
 settles and nothing is ever hovered
