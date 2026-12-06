@@ -257,16 +257,18 @@ async function guestSession(base: string): Promise<Session> {
 
 /** A POST to `base` that says it is for `host`: fetch will not send a Host of
  * its own choosing, so this speaks HTTP/1.0 over TLS itself. */
-async function postAs(base: string, host: string, path: string, body: unknown): Promise<Response> {
+export type Connect = (at: { hostname: string; port: number }) => Promise<Deno.Conn>
+export async function postAs(base: string, host: string, path: string, body: unknown, connect: Connect = Deno.connectTls): Promise<Response> {
   const enc = new TextEncoder()
   const at = new URL(base)
-  const conn = await Deno.connectTls({ hostname: at.hostname, port: Number(at.port || 443) })
+  const conn = await connect({ hostname: at.hostname, port: Number(at.port || 443) })
   const payload = enc.encode(JSON.stringify(body))
   const head = enc.encode(`POST ${path} HTTP/1.0\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`)
   const out = new Uint8Array(head.length + payload.length)
   out.set(head)
   out.set(payload, head.length)
-  await conn.write(out)
+  // One write may take only part of the request.
+  for (let sent = 0; sent < out.length;) sent += await conn.write(out.subarray(sent))
   const text = new TextDecoder().decode(await new Response(conn.readable).arrayBuffer())
   const split = text.indexOf("\r\n\r\n")
   return new Response(text.slice(split + 4), { status: Number(text.slice(0, split).split(" ")[1]) })
@@ -278,7 +280,7 @@ async function postAs(base: string, host: string, path: string, body: unknown): 
  * admits) registered through the same ceremony a browser runs. The session it
  * answers has the guest's shape, so the store and the resolver use it alike.
  */
-async function passkeySession(base: string): Promise<Session> {
+export async function passkeySession(base: string, connect?: Connect): Promise<Session> {
   const enc = new TextEncoder()
   const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
   const concat = (...parts: Uint8Array[]) => {
@@ -302,7 +304,7 @@ async function passkeySession(base: string): Promise<Session> {
   // once the start answer has said which RP that is.
   let host: string | undefined
   const post = async (path: string, body: unknown) => {
-    const r = host ? await postAs(base, host, path, body) : await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const r = host ? await postAs(base, host, path, body, connect) : await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     if (!r.ok) throw new Error(`POST ${path} -> ${r.status} ${await r.text()}`)
     return await r.json()
   }
