@@ -255,9 +255,11 @@ async function guestSession(base: string): Promise<Session> {
   return (await r.json()) as Session
 }
 
+/** How `postAs` reaches the app: TLS, unless a test stands in for it. */
+export type Connect = (at: { hostname: string; port: number }) => Promise<Deno.Conn>
+
 /** A POST to `base` that says it is for `host`: fetch will not send a Host of
  * its own choosing, so this speaks HTTP/1.0 over TLS itself. */
-export type Connect = (at: { hostname: string; port: number }) => Promise<Deno.Conn>
 export async function postAs(base: string, host: string, path: string, body: unknown, connect: Connect = Deno.connectTls): Promise<Response> {
   const enc = new TextEncoder()
   const at = new URL(base)
