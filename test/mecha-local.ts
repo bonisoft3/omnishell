@@ -1,7 +1,8 @@
 // A compiled Mecha reducer stepped here as PLV8 steps it: the compiler's
-// source, evaluated once in a hardened compartment and run per command with a
-// fresh fuel budget. An app's tests take the source pronto emitted
-// (.pronto/mecha-reducers.json) and never the compiler.
+// source evaluates once, in a hardened compartment, to a factory, and each
+// command makes its step from it under a fresh fuel budget. An app's tests
+// take the source pronto emitted (.pronto/mecha-reducers.json) and never the
+// compiler.
 import { evaluateCaged } from "../interpreter/jessie.js";
 import { METER } from "../instrument.ts";
 
@@ -22,15 +23,12 @@ export async function executeMecha(source: string, fuel: number, input: unknown)
       spent = 0;
       limit = n;
     };
-    const reusable = source
-      .replace("\n    const rules = ", "\n    return json => {\n    const rules = ")
-      .replace("\n    return json => {\n      const answer = ", "\n      const answer = ");
-    cached = evaluateCaged(reusable, {
+    cached = evaluateCaged(source, {
       [METER]: () => {
         spent++;
         if (spent > limit) throw new RangeError(`Jessie fuel limit exceeded (${limit} steps)`);
       },
-    }).then((run) => ({ reset, run: run as (json: string) => string }));
+    }).then((make) => ({ reset, run: (json: string) => (make as () => (json: string) => string)()(json) }));
     runners.set(source, cached);
   }
   const runner = await cached;
