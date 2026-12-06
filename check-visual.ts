@@ -255,6 +255,83 @@ async function guestSession(base: string): Promise<Session> {
   return (await r.json()) as Session
 }
 
+/** A POST to `base` that says it is for `host`: fetch will not send a Host of
+ * its own choosing, so this speaks HTTP/1.0 over TLS itself. */
+async function postAs(base: string, host: string, path: string, body: unknown): Promise<Response> {
+  const enc = new TextEncoder()
+  const at = new URL(base)
+  const conn = await Deno.connectTls({ hostname: at.hostname, port: Number(at.port || 443) })
+  const payload = enc.encode(JSON.stringify(body))
+  const head = enc.encode(`POST ${path} HTTP/1.0\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`)
+  const out = new Uint8Array(head.length + payload.length)
+  out.set(head)
+  out.set(payload, head.length)
+  await conn.write(out)
+  const text = new TextDecoder().decode(await new Response(conn.readable).arrayBuffer())
+  const split = text.indexOf("\r\n\r\n")
+  return new Response(text.slice(split + 4), { status: Number(text.slice(0, split).split(" ")[1]) })
+}
+
+/**
+ * A member instead of a guest, for an app that refuses guests: a software
+ * passkey (a P-256 key under a "none" attestation, which the auth service
+ * admits) registered through the same ceremony a browser runs. The session it
+ * answers has the guest's shape, so the store and the resolver use it alike.
+ */
+async function passkeySession(base: string): Promise<Session> {
+  const enc = new TextEncoder()
+  const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+  const concat = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const p of parts) (out.set(p, at), at += p.length)
+    return out
+  }
+  // The CBOR a registration carries: small ints, byte and text strings, maps.
+  type Cbor = number | string | Uint8Array | Map<number | string, Cbor>
+  const cbor = (v: Cbor): Uint8Array => {
+    const head = (major: number, n: number) =>
+      n < 24 ? new Uint8Array([major << 5 | n]) : n < 256 ? new Uint8Array([major << 5 | 24, n]) : new Uint8Array([major << 5 | 25, n >> 8, n & 255])
+    if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v)
+    if (typeof v === "string") return concat(head(3, enc.encode(v).length), enc.encode(v))
+    if (v instanceof Uint8Array) return concat(head(2, v.length), v)
+    return concat(head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)]))
+  }
+  // The auth service admits a ceremony from the page its Host names, and a
+  // harness inside a cluster reaches it as caddy: name the RP's host instead,
+  // once the start answer has said which RP that is.
+  let host: string | undefined
+  const post = async (path: string, body: unknown) => {
+    const r = host ? await postAs(base, host, path, body) : await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    if (!r.ok) throw new Error(`POST ${path} -> ${r.status} ${await r.text()}`)
+    return await r.json()
+  }
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))
+  const id = crypto.getRandomValues(new Uint8Array(16))
+  const start = await post("/auth/register/start", {}) as { state: string; challenge: string; rp?: { id?: string }; options?: { rp?: { id?: string } } }
+  const rpId = start.rp?.id ?? start.options?.rp?.id ?? new URL(base).hostname
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(rpId)))
+  // The page a browser would run this on: the RP's own host. A harness that
+  // reaches the app by another name (caddy, inside a cluster) still signs
+  // for the RP, as a browser at https://localhost would.
+  const at = new URL(base)
+  const origin = at.hostname === rpId || at.hostname.endsWith(`.${rpId}`) ? at.origin : `${at.protocol}//${rpId}${at.port ? `:${at.port}` : ""}`
+  if (new URL(origin).host !== at.host) host = new URL(origin).host
+  const key = cbor(new Map<number, Cbor>([[1, 2], [3, -7], [-1, 1], [-2, raw.slice(1, 33)], [-3, raw.slice(33)]]))
+  const authData = concat(rpIdHash, new Uint8Array([0x41, 0, 0, 0, 0]), new Uint8Array(16), new Uint8Array([0, id.length]), id, key)
+  const attestationObject = cbor(new Map<string, Cbor>([["fmt", "none"], ["attStmt", new Map()], ["authData", authData]]))
+  const clientDataJSON = enc.encode(JSON.stringify({ type: "webauthn.create", challenge: start.challenge, origin, crossOrigin: false }))
+  const response = {
+    id: b64url(id),
+    rawId: b64url(id),
+    type: "public-key",
+    response: { clientDataJSON: b64url(clientDataJSON), attestationObject: b64url(attestationObject) },
+    clientExtensionResults: {},
+  }
+  return await post("/auth/register/verify", { state: start.state, response }) as Session
+}
+
 /**
  * The cluster's /crud as the guest. No token means no cluster runs one: a
  * browser-only app has no crud service behind caddy, so a read that reaches
@@ -286,6 +363,35 @@ function crudReader(base: string, token: string | undefined): Reader {
  */
 export type FixtureWrite = { table: string; row: Record<string, unknown> }
 export const FIXTURES_FILE = "tests/visual-fixtures.json"
+
+/** Who the battery signs in as: a guest, unless the fixtures file says
+ * `"session": "passkey"` — an app that refuses guests shows them no rows, so
+ * its member screens are linted as a member. */
+export type SessionKind = "guest" | "passkey"
+export function fixtureSession(text: string): SessionKind {
+  const doc = JSON.parse(text) as { session?: unknown }
+  if (doc?.session === undefined || doc.session === "guest") return "guest"
+  if (doc.session === "passkey") return "passkey"
+  throw new Error(`${FIXTURES_FILE}: session must be "guest" or "passkey"`)
+}
+
+/** The app's fixtures — whom to sign in as and what to write — undefined when
+ * it declares none, or the finding that says why the file cannot be used. */
+type Fixtures = { session: SessionKind; writes: FixtureWrite[] }
+async function readFixtures(appDir: string): Promise<Fixtures | Finding | undefined> {
+  let text: string
+  try {
+    text = await Deno.readTextFile(`${appDir}/${FIXTURES_FILE}`)
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return undefined
+    throw e
+  }
+  try {
+    return { session: fixtureSession(text), writes: fixtureWrites(text) }
+  } catch (e) {
+    return { severity: "critical", path: FIXTURES_FILE, message: `${e instanceof Error ? e.message : e}, so no fixture rows were written` }
+  }
+}
 
 /** The writes a fixtures file declares, or why it cannot be read as such. */
 export function fixtureWrites(text: string): FixtureWrite[] {
@@ -343,22 +449,9 @@ function crudPoster(base: string, token: string): Poster {
   }
 }
 
-/** Writes the app's fixtures as the battery's guest and answers what went
+/** Writes the app's fixtures as the battery's session and answers what went
  * wrong: nothing when it declares none or all are admitted. */
-async function writeFixtures(appDir: string, base: string, session: Session | undefined): Promise<Finding[]> {
-  let text: string
-  try {
-    text = await Deno.readTextFile(`${appDir}/${FIXTURES_FILE}`)
-  } catch (e) {
-    if (e instanceof Deno.errors.NotFound) return []
-    throw e
-  }
-  let writes: FixtureWrite[]
-  try {
-    writes = fixtureWrites(text)
-  } catch (e) {
-    return [{ severity: "critical", path: FIXTURES_FILE, message: `${e instanceof Error ? e.message : e}, so no fixture rows were written` }]
-  }
+async function writeFixtures(writes: FixtureWrite[], session: Session | undefined, base: string): Promise<Finding[]> {
   if (session === undefined) {
     return [{ severity: "critical", path: FIXTURES_FILE, message: "shell.yaml says server: false, so no crud service takes the fixture writes" }]
   }
@@ -914,9 +1007,12 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   const routes = routesFrom(shell)
   const floors = floorsFrom(shell)
   const tiers = tiersFrom(shell)
-  // One guest for the resolver's reads and the browser's session alike,
-  // minted only where a cluster runs the auth service that mints it.
-  const session = tiers.server ? await guestSession(base) : undefined
+  // One session for the resolver's reads and the browser's alike, minted only
+  // where a cluster runs the auth service that mints it: a guest, or a
+  // passkey member when the app's fixtures ask for one.
+  const fixtures = await readFixtures(appDir)
+  const usable = fixtures !== undefined && "writes" in fixtures ? fixtures : undefined
+  const session = tiers.server ? await (usable?.session === "passkey" ? passkeySession(base) : guestSession(base)) : undefined
 
   const markup: Record<string, string> = {}
   for (const route of routes) {
@@ -926,7 +1022,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   const { plans, unplanned } = paramPlans(routes, markup)
   // The app's own requests, as the battery's guest, so a route over rows only
   // their member reads has one the guest owns.
-  const fixtureFindings = await writeFixtures(appDir, base, session)
+  const fixtureFindings = usable ? await writeFixtures(usable.writes, session, base) : fixtures ? [fixtures as Finding] : []
   const { params, unresolved } = await resolveReadyParams(plans, tiers, crudReader(base, session?.token), settleTimeout())
   // Only browser-owned tab views can be materialized by a live screen; a
   // missing server row stays the coverage hole the reader found.

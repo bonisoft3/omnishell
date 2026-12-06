@@ -49,6 +49,15 @@ param is resolved, so the app's own policies and guards admit or refuse them;
 earlier row. A refused write is `critical`, and the writes after it are not
 sent.
 
+An app that refuses guests shows them no rows, so linting it as a guest
+leaves its member screens unlinted. Such an app adds `"session": "passkey"`
+to the same file. The battery then signs in as a fresh member: it registers a
+software passkey (a P-256 key under a `none` attestation) through
+`/auth/register/*`, just as a browser would. It signs for the auth service's
+RP, and when it reaches the app under another host name (`caddy`, inside a
+cluster) it sends that RP's Host, because the service admits a ceremony only
+from its own pages.
+
 **Settled** means no DOM mutation, no moved box, no image loading and no finite
 animation running for 100 ms, capped at 2.5 s. So a perpetual animation never
 settles and nothing is ever hovered

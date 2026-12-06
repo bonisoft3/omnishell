@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@test/harness"
-import { applyFixtures, fillFixture, fixtureWrites, type Poster } from "../check-visual.ts"
+import { applyFixtures, fillFixture, fixtureSession, fixtureWrites, type Poster } from "../check-visual.ts"
 
 // A route over rows only their member reads — a private row, which no seed can
 // own for a guest minted at lint time — has a fixture only when the battery's
@@ -15,6 +15,13 @@ describe("check-visual fixture writes", () => {
     expect(() => fixtureWrites("{}")).toThrow(/expected \{"writes"/)
     expect(() => fixtureWrites(JSON.stringify({ writes: [{ table: "Drop table", row: {} }] }))).toThrow(/table name/)
     expect(() => fixtureWrites(JSON.stringify({ writes: [{ table: "t", row: [1] }] }))).toThrow(/must be an object/)
+  })
+
+  it("signs in as a guest unless the file asks for a passkey member", () => {
+    expect(fixtureSession(JSON.stringify({ writes: [] }))).toBe("guest")
+    expect(fixtureSession(JSON.stringify({ session: "guest", writes: [] }))).toBe("guest")
+    expect(fixtureSession(JSON.stringify({ session: "passkey", writes: [] }))).toBe("passkey")
+    expect(() => fixtureSession(JSON.stringify({ session: "admin", writes: [] }))).toThrow(/"guest" or "passkey"/)
   })
 
   it("gives one uuid per name, shared across rows, and leaves other values alone", () => {
