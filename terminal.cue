@@ -384,7 +384,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			), "{sharedstyles}", _sharedStyles, 1), "{splashstyle}", T.surface._splashStyle, 1), "{splash}", T.surface._splash, 1)
 			css:  _shellCssAsset
 			boot: *_bootJsAsset | string
-			sw:   _swJsAsset
+			sw:   *_swJsAsset | string
 		}
 
 		interpreterRoot: #Path

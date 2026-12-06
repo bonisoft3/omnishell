@@ -823,6 +823,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     },
     token,
     subject: userId,
+    allowProvisionalAdoption: cfg.auth?.guests !== false,
     ...(sql ? { sql } : {}),
     ...(deviceStorage ? { deviceStorage } : {}),
     ...(provisional ? { provisional } : {}),

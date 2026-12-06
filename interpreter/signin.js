@@ -76,8 +76,8 @@ const sessionHinted = () => (globalThis.document?.cookie ?? "").split(";").some(
 
 /** The device's session from its cookie, or null. A redirect cannot write
  * localStorage, so a provider's return lands here, and a bearer expired or
- * cleared is taken up again without a ceremony. A live non-guest session
- * keeps its identity. A guest's sign-in whose account is another's comes
+ * cleared is taken up again without a ceremony. Accounts-only apps confirm
+ * the cookie even when a previous bearer still names a live account. A guest's sign-in whose account is another's comes
  * back `{taken}`, that account, for the reader to take or leave. Fails open
  * as accountLives does: offline, the tab boots as it would have. `signedIn`
  * hears the session the device held and the one it takes up. */
@@ -102,7 +102,8 @@ export async function providersOffered(cfg) {
 }
 
 export async function adoptDeviceSession(cfg, signedIn = () => {}) {
-  if (!cfg.auth?.service || !sessionHinted()) return null;
+  const accountsOnly = cfg.auth?.required && cfg.auth.guests === false;
+  if (!cfg.auth?.service || (!sessionHinted() && (!accountsOnly || localStorage.getItem("pronto-token") === null))) return null;
   let held = null;
   try {
     held = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
@@ -110,12 +111,12 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
     if (!(error instanceof SyntaxError)) throw error;
   }
   const syncedReturn = (globalThis.location?.hash ?? "") === "#ways=synced";
-  if (held !== null && !held.user?.guest && !syncedReturn && await accountLives(held)) return null;
+  if (!accountsOnly && held !== null && !held.user?.guest && !syncedReturn && await accountLives(held)) return null;
   let res;
   let endpoint = `${cfg.auth.service}/session`;
   try {
     res = await fetch(endpoint, { method: "POST", credentials: "same-origin" });
-    if (res.status === 401 && held?.user?.guest) {
+    if (res.status === 401 && !accountsOnly && held?.user?.guest) {
       await res.body?.cancel();
       endpoint = `${cfg.auth.service}/session/adopt`;
       res = await fetch(endpoint, { method: "POST", credentials: "same-origin", headers: { Authorization: `Bearer ${held.token}` } });
@@ -127,25 +128,38 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
       }
     }
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
+    if (accountsOnly || !(error instanceof TypeError)) throw error;
     return null;
   }
   // Signed out elsewhere, or the link revoked: the hint is stale, and the
   // next boot need not ask.
   if (res.status === 401) {
-    if (storedSessionOwner() !== sessionOwner(held)) return null;
+    if (storedSessionOwner() !== sessionOwner(held)) {
+      if (accountsOnly) throw new Error("Account changed during sign-in");
+      return null;
+    }
+    if (accountsOnly) forgetSession();
     document.cookie = `${SESSION_HINT}=; Path=/; Max-Age=0`;
     return null;
   }
   if (res.status === 409) {
     const { user, offer } = await res.json();
-    return { taken: { user, offer } };
+    if (!accountsOnly) return { taken: { user, offer } };
+    if (storedSessionOwner() !== sessionOwner(held)) throw new Error("Account changed during sign-in");
+    endpoint = `${cfg.auth.service}/session/switch`;
+    res = await fetch(endpoint, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ offer }) });
   }
   if (!res.ok) throw new Error(`${res.status} POST ${endpoint}`);
   const fresh = await res.json();
-  if (storedSessionOwner() !== sessionOwner(held)) return null;
+  if (storedSessionOwner() !== sessionOwner(held)) {
+    if (accountsOnly) throw new Error("Account changed during sign-in");
+    return null;
+  }
   const same = sessionOwner(fresh) === sessionOwner(held);
-  if (!same) sessionStorage.removeItem(recoveryKey);
+  if (!same) {
+    if (accountsOnly) forgetSession();
+    else sessionStorage.removeItem(recoveryKey);
+  }
   if (syncedReturn) globalThis.history?.replaceState?.(globalThis.history.state, "", `${location.pathname}${location.search}`);
   // What the device knows of its own guest — that it wrote, that it was
   // shown — is no claim the cookie carries, and outlives a fresh token.

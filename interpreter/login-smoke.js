@@ -166,7 +166,7 @@ Deno.test({
   sanitizeResources: false,
   async fn() {
     const config = CONFIG_YAML.replace("required: true", "required: true\n  guests: false");
-    const { mount, asked } = boot({ config });
+    const { mount, asked } = boot({ config, provider: 401 });
     const payload = btoa(JSON.stringify({ sub: "old", role: "app_user", iss: "mecha:stack", acr: "0" }));
     localStorage.setItem("pronto-token", JSON.stringify({ token: `header.${payload}.sig`, user: { id: "old" } }));
     const { createShell } = await import("./shell.js");
@@ -190,11 +190,14 @@ Deno.test({
     globalThis.location.pathname = "/workers";
     let to;
     globalThis.location.replace = path => { to = path; };
-    const fetch = globalThis.fetch;
     const payload = btoa(JSON.stringify({ iss: "mecha:stack", role: "app_user", sub: "known" }));
     const token = `head.${payload}.sig`;
-    localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "known" } }));
+    const previous = btoa(JSON.stringify({ iss: "mecha:stack", role: "app_user", sub: "previous" }));
+    localStorage.setItem("pronto-token", JSON.stringify({ token: `head.${previous}.sig`, user: { id: "previous" } }));
+    sessionStorage.setItem("pronto-release-recovery", "private draft");
+    const fetch = globalThis.fetch;
     globalThis.fetch = (url, init) => {
+      if (String(url) === "/auth/session") return Promise.resolve(Response.json({ token, user: { id: "known" } }));
       if (String(url) !== "/crud/rpc/access_role") return fetch(url, init);
       assert.equal(init.headers.Authorization, "Bearer " + token);
       assert.equal(init.method, "POST");
@@ -203,6 +206,7 @@ Deno.test({
     const { createShell } = await import("./shell.js");
     await createShell({ config: "./shell.yaml", mount });
     assert.equal(to, "/household");
+    assert.equal(sessionStorage.getItem("pronto-release-recovery"), null);
     assert(!mount.querySelector(".shell-screen"));
     assert(!asked.some(req => req.includes("/electric/")));
   },

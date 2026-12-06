@@ -534,7 +534,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // keeps its account; a visitor tab adopts a guest session in place so
     // unsaved form input stays intact.
     addEventListener("storage", (e) => {
-      if (e.key !== "pronto-token" || (session === null && guestSession !== null)) return;
+      if ((e.key !== "pronto-token" && e.key !== null) || (session === null && guestSession !== null)) return;
       if (session === null && !cfg.auth?.required && e.newValue !== null) {
         const next = JSON.parse(e.newValue);
         if (next?.user?.guest) {
@@ -552,7 +552,12 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       if (sessionOwner(e.newValue === null ? null : JSON.parse(e.newValue)) !== sessionOwner(session)) location.reload();
     });
-    if (cfg.auth) await upgradeEarlierGuest(cfg);
+    if (cfg.auth?.required && cfg.auth.guests === false) {
+      sessionStorage.removeItem("pronto-token");
+      addEventListener("pagehide", (event) => { if (event.persisted) mount.hidden = true; });
+      addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+    }
+    else if (cfg.auth) await upgradeEarlierGuest(cfg);
     const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
     let clearedBadSession = false;
     if (offered !== null) Object.assign(cfg.auth, await offered);
