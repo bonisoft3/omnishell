@@ -160,6 +160,46 @@ Deno.test({
   },
 });
 
+// Regression: a judge read its edge through the kept-read cache, so a second
+// write after the edge row changed was refused with the first write's stale
+// answer (an attestation authorized a target, and the scan right after it was
+// refused as unauthorized until a second click).
+Deno.test({
+  name: "server validation reads each edge afresh, never a kept answer from an earlier judge",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fake = server();
+    let authorized = "no";
+    let reads = 0;
+    const source = `const f = ({ context, event }) => event.row.title !== "scan" || context.rows.owner[0]?.authorized === "yes"; f;`;
+    await withBrowser({ fetch: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/validation.js") return new Response(source);
+      if (url.pathname === "/crud/owner") {
+        reads++;
+        return Response.json([{ id: "reader", authorized }]);
+      }
+      return fake.fetch(input, init);
+    } }, async createStore => {
+      const store = createStore(fake.base, {
+        appBase: `${fake.base}/`, tables: ["note", "owner"], carriers: FIXTURE_CARRIERS,
+        read: { note: "lazy", owner: "lazy" },
+        validations: { note: { authorized: { src: "validation.js", on: ["insert", "update"], order: {insert: [0, 0], update: [0, 0]}, edges: [{ table: "owner", key: "id", from: "owner_id" }] } } },
+        schema: {
+          note: { durability: "server", fields: [{ name: "id", type: "string" }, { name: "owner_id", type: "string" }, { name: "title", type: "string" }] },
+          owner: { durability: "server", fields: [{ name: "id", type: "string" }, { name: "authorized", type: "string" }] },
+        },
+      });
+      await store.patch("note", [{ key: "n1", changes: { title: "attest" } }]);
+      authorized = "yes";
+      await store.patch("note", [{ key: "n1", changes: { title: "scan" } }]);
+      assert(fake.rows[0].title === "scan" && reads === 2, `the second judge reads the edge as it stands now (${reads} reads)`);
+      await Promise.all(Object.values(globalThis.__mechaClient.collections).map(collection => collection.cleanup()));
+    });
+  },
+});
+
 Deno.test({
   name: "server validation judges the standing row and bounded edge through CRUD before any batch update",
   sanitizeOps: false,

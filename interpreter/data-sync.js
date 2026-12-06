@@ -1033,8 +1033,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const want = String(edge.from === "$origin" ? userId() : produced[edge.from]);
       // The rows an edge reaches are asked of the server where the tab does
       // not hold their table whole: what it holds in part is not all of them.
+      // Uncached: a kept answer is a judge's stale verdict on a row an earlier
+      // write in this tab may have just changed.
       if (requestOnly(table) || requestOnly(edge.table) || lazy(edge.table)) {
-        return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}` });
+        return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}`, confirmed: true });
       }
       await ensurePrepared(edge.table);
       const c = await wholeCollection(edge.table, `validation ${table}.${name}`);
