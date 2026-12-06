@@ -35,6 +35,18 @@ const rig = (over: Record<string, unknown> = {}) => {
 };
 
 describe("events", () => {
+  it("records the variant snapshot available at the event", async () => {
+    let variants: Record<string, string> | undefined;
+    const { sender, posted } = rig({ flags: () => variants });
+    sender.page("/", "");
+    variants = {};
+    sender.track("empty", {});
+    variants = { banner: "blue" };
+    sender.track("assigned", {});
+    await sender.flush();
+    expect(posted.flat().map(event => event.flags)).toEqual([undefined, {}, { banner: "blue" }]);
+  });
+
   it("a page sends path and referrer once flushed on the timer", async () => {
     const { sender, posted, timers } = rig();
     sender.page("/cart", "/home");

@@ -13,9 +13,12 @@ export function renderTask(render: Render, request: Request, revision: string, r
   const queue = serially
   const draw = <T>(run: () => Promise<T>) => queue(async () => {
     if (!watchdog) return await run()
+    const document = Object.getOwnPropertyDescriptor(globalThis, 'document')
     const timer = setTimeout(() => {
       try {
         queue.close()
+        if (document) Object.defineProperty(globalThis, 'document', document)
+        else if (!Reflect.deleteProperty(globalThis, 'document')) throw new Error('cannot restore renderer document')
         serially = renderQueue(16)
       } finally { watchdog() }
     }, deadlineMs)
@@ -47,6 +50,7 @@ export function renderTask(render: Render, request: Request, revision: string, r
       const headersFor = (status: number) => ({
         'content-type': 'text/html; charset=utf-8',
         'cache-control': status === 200 ? 'public, no-cache, must-revalidate' : 'no-store',
+        ...(status === 503 ? { 'retry-after': '1' } : {}),
         vary: 'Accept-Language',
         etag, 'x-data-revision': revision, 'x-render-source': 'rendered',
       })

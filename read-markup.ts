@@ -65,7 +65,7 @@
 
 import { parseHTML } from "npm:linkedom@0.18.15";
 import { markupViolations } from "./interpreter/markup.js";
-import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenControl, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
+import { flagBindings, machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenControl, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
 import { machineShape, parseFilterSpec } from "./interpreter/fragment.js";
 
 /** A filter as descriptors, or null where the fragment is server-computed. */
@@ -83,6 +83,7 @@ export type MachineProjection = {
 };
 
 export type ScreenProjection = {
+  flagFields?: string[];
   handlers: string[];
   adapters: string[];
   reads: ScreenRead[];
@@ -120,7 +121,7 @@ export function projectScreen(html: string, actors: Record<string, unknown> = {}
     if (region.filter !== undefined) projection.filter = region.filter;
     return projection;
   });
-  return { handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], controls, machines };
+  return { ...(reads.some((r) => r.table === "flags") && { flagFields: flagBindings(html) }), handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], controls, machines };
 }
 
 export function splashErrors(html: string): string[] {

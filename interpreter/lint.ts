@@ -1235,6 +1235,30 @@ const COMPARISON = /\{\s*([\w.]+)\s*(?:===?|!==?|<=?|>=?)\s*['"]?([^{}'"]*?)['"]
 // JSON declarations, whose braces are objects rather than bindings.
 const DECLARATIONS = new Set(["data-machine", "data-project", "data-empty-row", "data-order"]);
 
+export function flagBindings(html: string): string[] {
+  const fields = new Set<string>();
+  walkTags<{ tag: string; table?: string }>(html, (tag, attrText, stack) => {
+    const { attr } = attrsOf(attrText);
+    const table = attr("data-live") ?? stack.findLast((frame) => frame.table !== undefined)?.table;
+    if (table === "flags") {
+      if (attr("data-live") === "flags") {
+        for (const col of (attr("data-select") ?? "").split(",").map(c => c.trim())) if (col && col !== "*") fields.add(col);
+        for (const col of new URLSearchParams(decode(attr("data-filter") ?? "")).keys()) {
+          if (col !== "limit" && col !== "offset") fields.add(col);
+        }
+      }
+      for (const [, name, dq, sq] of ` ${attrText}`.matchAll(ANY_ATTR)) {
+        if (DECLARATIONS.has(name)) continue;
+        for (const [, expr] of decode(dq ?? sq).matchAll(PLACEHOLDERS)) {
+          if (!expr.startsWith("param.") && !expr.startsWith("msg.")) fields.add(expr);
+        }
+      }
+    }
+    return { tag, table };
+  });
+  return [...fields].sort();
+}
+
 /** Every attribute that wraps a comparison in braces, as a refusal naming the
  * spelling that answers it: a binding interpolates a column and never
  * evaluates, so the comparison is a derived column (data-project). */

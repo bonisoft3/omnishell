@@ -26,7 +26,7 @@ import {
   not,
   or,
 } from "./vendor/mecha-client.js";
-import { canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
+import { ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
@@ -656,8 +656,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
   const deferPrivateReads = () => subjectlessVisitor && !pendingSession && !token();
+  const flagListeners = new Set();
   const visitorWaiters = new Set();
   const notifySessionAvailable = () => {
+    for (const wake of flagListeners) wake();
     for (const wake of [...visitorWaiters]) {
       visitorWaiters.delete(wake);
       wake();
@@ -755,7 +757,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // but built from a local factory rather than an Electric shape, so they are
   // listed apart from the tables the terminal subscribes.
   const local = cfg.local ?? {};
-  const tables = [...(cfg.tables ?? []), ...Object.keys(local)];
+  const liveFlags = !!cfg.flags?.length && !cfg.staticFlags;
+  const tables = [...(cfg.tables ?? []).filter(t => !cfg.flags || t !== "pronto_client_flags" || liveFlags), ...Object.keys(local)];
   // The carrier table the shell was served with (shell.yaml `carriers`); it
   // decides what canonical is, and the client converts into it. Bound on the
   // first question that needs it, because a store whose config declares no
@@ -776,7 +779,20 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     hostStorage?.kv ? { getItem: (k) => hostStorage.kv.get(k), setItem: (k, v) => hostStorage.kv.set(k, v) } : undefined
   );
   const provisional = cfg.provisional ?? globalThis.__omnishellProvisional ?? queuedProvisionally;
+  let flags, hasClientFlags;
+  let online = true;
+  const connected = state => { online = state; flags?.connected(state); };
+  const disconnected = () => connected(false);
+  const providerReady = liveFlags && import("./feature-flags.js").then(module => {
+    if (flagsClosed.signal.aborted) return;
+    hasClientFlags = module.hasClientFlags;
+    flags = module.clientFlagProvider(cfg.flags, () => currentSession()?.user?.id ?? null);
+    flags.connected(online);
+    for (const wake of flagListeners) wake();
+  });
+  if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
   const client = createClient({
+    ...(liveFlags && { onShapeConnection(table, state) { if (table === "pronto_client_flags") connected(state); } }),
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
     // sinks like note_progress key on their subject). Without it the synced
@@ -866,6 +882,61 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (c === undefined) throw new Error(`${site} reads ${table}, which has no collection`);
     if (!c.isReady()) await c.toArrayWhenReady();
     return c;
+  }
+
+  let previousSubject, resolvedFlags, dirtyFlags = true;
+  let waitingForFlags;
+  const flagsClosed = new AbortController();
+  const flagSubscription = liveFlags ? client.collections.pronto_client_flags.subscribeChanges(() => {
+    dirtyFlags = true;
+    resolvedFlags = undefined;
+    if (waitingForFlags && hasClientFlags(client.collections.pronto_client_flags.toArray, cfg.flags)) {
+      waitingForFlags.resolve();
+      waitingForFlags = undefined;
+    }
+  }, { includeInitialState: false }) : undefined;
+  async function waitForFlags(signal) {
+    if (!liveFlags) return;
+    const lifetime = signal ? AbortSignal.any([signal, flagsClosed.signal]) : flagsClosed.signal;
+    await withSignal(providerReady, lifetime);
+    const collection = await withSignal(wholeCollection("pronto_client_flags", "flags"), lifetime);
+    while (!hasClientFlags(collection.toArray, cfg.flags)) {
+      waitingForFlags ??= Promise.withResolvers();
+      await withSignal(waitingForFlags.promise, lifetime);
+    }
+  }
+  function flagSnapshot(required = false) {
+    if (cfg.staticFlags) return structuredClone(cfg.staticFlags);
+    if (!cfg.flags) return undefined;
+    if (!cfg.flags.length) return { values: {}, variants: {} };
+    const collection = client.collections.pronto_client_flags;
+    if (!flags || !collection?.isReady() || (dirtyFlags && !hasClientFlags(collection.toArray, cfg.flags))) {
+      if (required) throw new ClientFlagsPending("client flags have not synced");
+      return undefined;
+    }
+    const subject = currentSession()?.user?.id ?? null;
+    if (!resolvedFlags || previousSubject !== subject) {
+      if (dirtyFlags) {
+        flags.update(collection.toArray);
+        dirtyFlags = false;
+      }
+      resolvedFlags = flags.snapshot();
+      previousSubject = subject;
+    }
+    return structuredClone(resolvedFlags);
+  }
+
+  function flagRows(opts) {
+    const snapshot = flagSnapshot();
+    if (!snapshot) return undefined;
+    const row = snapshot.values;
+    const predicates = parseFilter(opts.filter);
+    if (!predicates) throw new ProgramError(`unsupported flags filter: ${opts.filter}`);
+    if (Number(new URLSearchParams(opts.filter).get("offset")) > 0 || parseLimit(opts.filter) === 0 || !predicates.every(test => test(row))) return [];
+    if (!opts.select || opts.select === "*") return [{ ...row }];
+    const columns = opts.select.split(",").map(col => col.trim());
+    for (const col of columns) if (!Object.hasOwn(row, col)) throw new ProgramError(`unknown flags column: ${col}`);
+    return [Object.fromEntries(columns.map(col => [col, row[col]]))];
   }
 
   function completeDemand(table) {
@@ -1792,6 +1863,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   const query = async (table, order, opts = {}, signal) => {
     signal?.throwIfAborted();
+    if (cfg.flags && table === "flags") {
+      await waitForFlags(signal);
+      return flagRows(opts);
+    }
     const { captureRead, ...readOpts } = opts ?? {};
     const deferred = deferPrivateReads() && needsSessionForRead(table, readOpts);
     // Bind capture to the render that asked, before an asynchronous read can
@@ -2229,6 +2304,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // its own writes included before the server has accepted them; undefined
   // where only a trip could answer it.
   function answer(table, order, opts = {}) {
+    if (cfg.flags && table === "flags") {
+      return flagRows(opts);
+    }
     order ??= opts.order;
     if (deferPrivateReads() && needsSessionForRead(table, opts)) return projectNow(table, []);
     if (owner(table, order, opts) !== "tab") return undefined;
@@ -2240,6 +2318,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // read only from the server, nor a read the server computes (a text search,
   // a join the tab cannot make).
   function answers(table, opts = {}) {
+    if (cfg.flags && table === "flags") return true;
     if (requestOnly(table) || client.collections[table] === undefined) return false;
     if (routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) === "server") return false;
     const preds = queryPredicates(table, opts.filter);
@@ -2396,6 +2475,21 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   function subscribe(table, fn, opts = {}) {
+    if (cfg.flags && (table === "flags" || opts.reads?.includes("flags"))) {
+      const wake = () => fn();
+      const stops = [];
+      const reads = (opts.reads ?? []).filter(t => t !== "flags");
+      if (table === "flags") {
+        for (const dependency of new Set(reads)) stops.push(subscribe(dependency, wake));
+      } else {
+        stops.push(subscribe(table, fn, { ...opts, reads }));
+      }
+      if (liveFlags) {
+        flagListeners.add(wake);
+        stops.push(subscribe("pronto_client_flags", wake));
+      }
+      return () => { flagListeners.delete(wake); for (const stop of stops) stop(); };
+    }
     if (deferPrivateReads() && needsSessionForRead(table, opts)) {
       if (!ensureWriteSession) return () => {};
       let stopped = false;
@@ -3247,6 +3341,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   const writing = (fn) => async (table, ...rest) => {
+    if (cfg.flags && ["flags", "pronto_client_flags"].includes(table)) throw new ProgramError(`${table} is read-only`);
     if (local[table] === undefined) {
       clearAllServed();
       // A server table's command has no outbox to wait in.
@@ -3256,6 +3351,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     return await fn(table, ...rest);
   };
   return {
+    flagSnapshot,
+    waitForFlags,
     query,
     answer,
     answers,
@@ -3326,6 +3423,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     tabSnapshot,
     restoreTabs,
     async close() {
+      flagsClosed.abort();
+      if (flagSubscription) stopper(flagSubscription)();
+      if (liveFlags) {
+        globalThis.removeEventListener?.("offline", disconnected);
+        flags?.close();
+      }
       clearAllServed();
       adoption = null;
       unwatchControl();

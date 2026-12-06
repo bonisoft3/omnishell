@@ -689,6 +689,7 @@ export function directionOf(tag) {
  * wrong. Everything under this is rethrown past the interpreter's outage
  * guard. */
 export class ProgramError extends Error {}
+export class ClientFlagsPending extends ProgramError {}
 
 /** A file the server did not answer: nothing arrived, or a server failed it,
  * as a door does mid-deploy (a 5xx). An outage rather than a program: asked

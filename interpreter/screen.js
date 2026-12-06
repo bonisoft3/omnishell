@@ -26,6 +26,7 @@ import {
   PLACEHOLDER,
   PLACEHOLDERS,
   ProgramError,
+  ClientFlagsPending,
   routeHref,
   routeParams,
   Unanswered,
@@ -3000,7 +3001,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         if (!fromId || fromId === toId) return;
         try {
           const state = { items: getRows().map((r) => ({ id: r.id, position: r.position })) };
-          const result = reduce({ context: state, event: { type: "move", fromId, toId } });
+          const result = await reduceWithFlags(reduce, { context: state, event: { type: "move", fromId, toId } });
+          if (held === "stopped") return;
           await apply(result.updates ?? [], deliver);
         } catch (err) {
           report(err);
@@ -3008,6 +3010,20 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         }
       });
     }
+  }
+
+  async function reduceWithFlags(reduce, input) {
+    Object.defineProperty(input.context, "flags", { enumerable: true, get: () => store.flagSnapshot?.(true)?.values ?? {} });
+    let result;
+    try { result = reduce(input); }
+    catch (error) {
+      if (!(error instanceof ClientFlagsPending)) throw error;
+      await store.waitForFlags(screenOpts.signal);
+      if (held === "stopped") return;
+      result = reduce(input);
+    }
+    if (typeof result?.then === "function") throw new Error(`handler for "${input.event.type}" returned a promise; a reduce returns its updates`);
+    return result;
   }
 
   // Any DOM event the app declared, reduced against the region's rows. Same
@@ -3322,11 +3338,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           event = { ...event, visit: seat.visitEpoch !== visitEpoch };
           seat.visitEpoch = visitEpoch;
         }
-        const result = reduce({ context: { items, rows, params: { ...ctx.params }, locale: currentLocale, get timeZone() { return ctx.timeZone; }, ssr: opts.mountUnits === false }, event });
-        // A promise is not a continuation command and cannot be a reduce.
-        if (typeof result?.then === "function") {
-          throw new Error(`handler for "${event.type}" returned a promise; a reduce returns its updates`);
-        }
+        const result = await reduceWithFlags(reduce, { context: { items, rows, params: { ...ctx.params }, locale: currentLocale, get timeZone() { return ctx.timeZone; }, ssr: opts.mountUnits === false }, event });
+        if (held === "stopped") return;
         if (automatic || reduce === rowsReduce) assertMutationWrites(result, mutationOutputs, region.dataset.live);
         if (!await applyUpdates(result?.updates ?? [], deliver, automatic ? mutationActive : undefined)) return;
         if (result?.effects && result.effects.length > 0) {
@@ -3757,7 +3770,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           const name = typeof ref === "string" ? ref : ref.type;
           const g = handlers.get(name);
           if (g === undefined) throw new Error(`machine guard "${name}" names no module`);
-          const value = g({ context: { items: [{ ...(run.effective ?? run.row), [machine.field]: run.guardState }] }, event: run.event }, typeof ref === "object" ? ref.params : undefined);
+          const value = g({ context: { get flags() { return store.flagSnapshot?.(true)?.values ?? {}; }, items: [{ ...(run.effective ?? run.row), [machine.field]: run.guardState }] }, event: run.event }, typeof ref === "object" ? ref.params : undefined);
           if (value && typeof value.then === "function") throw new Error(`machine guard "${name}" returned a promise`);
           return value;
         },
@@ -3766,7 +3779,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           run.patch ??= {};
           run.effective ??= { ...run.row };
           run.effects ??= [];
-          const raised = runAction(act, run.patch, run.effective, run.effects, { items: [run.row] }, run.event);
+          const raised = runAction(act, run.patch, run.effective, run.effects, { items: [run.row], get flags() { return store.flagSnapshot?.(true)?.values ?? {}; } }, run.event);
           if (raised === NO_FIELD) throw NO_FIELD;
           if (raised !== undefined) run.raised = raised;
         },
@@ -4024,7 +4037,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         const spec = node?.after ?? machine.states[stateName]?.after;
         if (spec === undefined) return;
         for (const [key, t] of Object.entries(spec)) {
-          const world = { items: row === undefined ? [] : [row] };
+          const world = { items: row === undefined ? [] : [row], get flags() { return store.flagSnapshot?.(true)?.values ?? {}; } };
           const ms = /^\d+$/.test(key) ? Number(key) : handlers.get(key)?.({ context: world, event: stamped({ type: "after" }) });
           if (typeof ms !== "number") {
             throw new Error(`machine after "${key}" is neither milliseconds nor a module returning them`);
@@ -4732,6 +4745,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       const renderPass = new Map();
       drawn = null;
       reading = true;
+      if (first && mounted.some(chart => {
+        const shape = machineShape(chart);
+        return shape.refs.length || [...shape.assignStrings].some(name => handlers.has(name));
+      })) await store.waitForFlags?.(screenOpts.signal);
       const stored = await store.query(table, opts.order, opts);
       reading = false;
       if (stopped) return;

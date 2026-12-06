@@ -321,7 +321,9 @@ confirm cleanup finished. `read-completed` and `read-failed` include the table a
 `readMs`, measuring acquisition wall time rather than database execution time.
 
 The Native Worker adapter retains its separate serial scheduler and snapshot
-contract; its watchdog no longer restores a process-global document.
+contract. On timeout its watchdog closes the queue and restores the ambient
+`document` property before admitting another render. If restoration fails,
+the queue stays closed.
 
 Docker and Compose run one `deno serve --parallel` instance behind one endpoint.
 Deno sizes its native worker pool from the available CPUs; release configuration

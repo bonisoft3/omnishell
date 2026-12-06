@@ -61,6 +61,42 @@ Deno.test('native SSR renders an app without locale configuration and preserves 
   }
 })
 
+Deno.test('native SSR reads client flag defaults from its public snapshot', async () => {
+  const keys = ['fetch', 'location', 'localStorage', 'CSS', 'requestAnimationFrame', '__mechaClient', '__prontoViews']
+  const saved = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  const cfg = {
+    app: 'Flag app', flags: ['title'], tables: ['pronto_client_flags'], schema: {},
+    routes: [{ path: '/', screen: 'home', ssr: 'ssr', nav: { strip: false }, files: { html: 'home.html', css: 'home.css', handlers: [] } }],
+  }
+  try {
+    const render = appRenderer({
+      '/shell/shell.json': JSON.stringify(cfg),
+      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/home.html': '<section class="screen" data-screen="home"><div data-live="flags"><h1 data-text="{title}"></h1></div></section>',
+      '/home.css': 'h1 { color: black }',
+    }, 'https://app.example')
+    const unseeded = await render('https://app.example/', { async read() { return [] } })
+    assert.equal(unseeded.status, 503)
+    const result = await render(new Request('https://app.example/', { headers: { 'accept-language': 'pt-BR' } }), {
+      async read(path) {
+        assert.equal(path, '/pronto_client_flags?select=id,definition,evaluators')
+        return [{ id: 'title', definition: { state: 'ENABLED', variants: { a: 'Welcome', b: 'Other' }, defaultVariant: 'a', targeting: 'b' }, evaluators: {} }]
+      },
+    })
+    assert.equal(result.status, 200)
+    const { document } = parseHTML(result.html)
+    assert.equal(document.documentElement.lang, 'en')
+    assert.equal(document.querySelector('[data-served] h1')?.textContent, 'Welcome')
+    assert.equal(document.querySelector('link[rel="canonical"]')?.getAttribute('href'), 'https://app.example/')
+    assert.equal(document.getElementById('pronto-reads'), null)
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})
+
 import { FIXTURE_CARRIERS } from '../interpreter/fixture-types.js'
 import { stripProgressiveReads, takeProgressiveReads } from '../interpreter/data-sync.js'
 

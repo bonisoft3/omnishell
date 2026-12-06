@@ -19,6 +19,7 @@
     "bundle:lint": "deno bundle --platform deno --format esm src/lint/eslint/index.ts -o dist/lint.mjs",
     "bundle:ses": "deno bundle --config interpreter/deno.json --frozen-lockfile --platform browser --format iife --minify interpreter/vendor/entry-ses.ts -o interpreter/vendor/ses.umd.min.js",
     "bundle:js-yaml": "deno bundle --config interpreter/deno.json --platform browser --format esm --minify interpreter/vendor/entry-js-yaml.ts -o interpreter/vendor/js-yaml.js",
+    "bundle:openfeature": "deno bundle --config interpreter/deno.json --frozen --platform browser --format esm --minify interpreter/vendor/entry-openfeature.ts -o interpreter/vendor/openfeature.js",
     "bundle:xstate": "deno bundle --config interpreter/deno.json --platform browser --format esm --minify interpreter/vendor/entry-xstate.ts -o interpreter/vendor/xstate.js",
     "bundle:morphlex": "deno run --allow-run=deno --allow-read --allow-write interpreter/vendor/bundle-morphlex.ts",
     "bundle:messages": "deno bundle --node-modules-dir=none --no-lock --platform browser --format esm --minify src/messages.ts -o interpreter/vendor/messages.js",

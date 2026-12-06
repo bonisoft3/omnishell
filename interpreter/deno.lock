@@ -7,6 +7,7 @@
     "jsr:@std/assert@1.0.8": "1.0.8",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.5": "1.0.14",
+    "npm:@openfeature/web-sdk@1.10.0": "1.10.0_@openfeature+core@1.12.0",
     "npm:@xstate/graph@3.0.4": "3.0.4_xstate@5.33.4",
     "npm:js-yaml@4.1.0": "4.1.0",
     "npm:js-yaml@5.5.0": "5.5.0",
@@ -47,6 +48,15 @@
     },
     "@endo/immutable-arraybuffer@2.0.0": {
       "integrity": "sha512-xvfJvo4CgETh6UjSKwhNsFLZrqrTf2k4ZFpcprEN2UtCQRSOk+CcLP70kFbrOesB2Z/c1z9MaUZDS1JY6IlnUg=="
+    },
+    "@openfeature/core@1.12.0": {
+      "integrity": "sha512-7PCPzyd1OC19begz30+CRknFB0ChtyaZUhk7YWrk+Bov1fpVw0HYkTXtoxxsvPfDZB9P9WsT7uixN+Z8f9+bcA=="
+    },
+    "@openfeature/web-sdk@1.10.0_@openfeature+core@1.12.0": {
+      "integrity": "sha512-qf+JmJSnaslhegNwoDDLn2Cf72P6cIobuAQPUb61MSkzJOZuVLU6f9pv/90FlLcK6UDtp6od//xZHW712rBrmg==",
+      "dependencies": [
+        "@openfeature/core"
+      ]
     },
     "@xstate/graph@3.0.4_xstate@5.33.4": {
       "integrity": "sha512-b12RA7E//+7FJVrD09Td+BhHRJbeKZnK+98xXBd+JmccG360xVP1lyzVhUZPgBgwPdmIGBJqhKzmWYJQ9c8ojQ==",

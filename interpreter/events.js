@@ -51,7 +51,7 @@ function batches(events) {
  * @param {{ getItem(k: string): string | null, setItem(k: string, v: string): void, removeItem(k: string): void }} opts.storage where pagehide keeps what it cannot name, read back at creation and sent from start()
  * @param {{ setTimeout: typeof setTimeout, clearTimeout: typeof clearTimeout }} [opts.timers]
  */
-export function createEventSender({ post, owner, now, uuid, beacon, target, storage, timers = globalThis }) {
+export function createEventSender({ post, owner, now, uuid, beacon, target, storage, flags, timers = globalThis }) {
   let buffer = [];
   let timer = null;
   const sender = { dropped: 0 };
@@ -60,7 +60,7 @@ export function createEventSender({ post, owner, now, uuid, beacon, target, stor
   const ask = (entry) => (entry.ready = owner().then(
     (who) => {
       if (entry.kept && who.user_id !== null) entry.dropped = true;
-      else entry.event = { message_id: entry.made.message_id, type: entry.made.type, name: entry.made.name, ...who, at: entry.made.at, properties: entry.made.properties };
+      else entry.event = { message_id: entry.made.message_id, type: entry.made.type, name: entry.made.name, ...who, at: entry.made.at, properties: entry.made.properties, ...(entry.made.flags && { flags: entry.made.flags }) };
     },
     (error) => void (entry.error = error),
   ));
@@ -71,7 +71,8 @@ export function createEventSender({ post, owner, now, uuid, beacon, target, stor
   // An event made here asks its owner now, so it is from who the session was
   // when it happened, not when it was sent.
   const add = (type, name, properties) => {
-    const entry = { made: { message_id: uuid(), type, name, at: new Date(now()).toISOString(), properties }, event: null, error: null, ready: null };
+    const variants = flags?.();
+    const entry = { made: { message_id: uuid(), type, name, at: new Date(now()).toISOString(), properties, ...(variants && { flags: { ...variants } }) }, event: null, error: null, ready: null };
     ask(entry);
     buffer.push(entry);
     deliver();

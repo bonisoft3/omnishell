@@ -457,6 +457,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // before any write mints a guest (events.js).
     const events = cfg.events
       ? createEventSender({
+        ...(cfg.flags && { flags: () => store?.flagSnapshot()?.variants }),
         post: async (batch) => {
           const res = await fetch("/e", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch }), keepalive: true });
           if (!res.ok) throw new Error(`/e answered ${res.status}`);
