@@ -37,7 +37,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -567,7 +567,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       // cheaper than that experience, and it is the read the auth plane
       // guarantees: app_user is the cluster's own table, written by the auth
       // service itself, so this holds for any app on this terminal.
-      if (stored && !(await accountLives(JSON.parse(stored)))) {
+      const saved = stored && JSON.parse(stored);
+      if (saved && (!admitsSession(cfg.auth, saved) || !(await accountLives(saved)))) {
         forgetSession();
       }
       const live = localStorage.getItem("pronto-token");
@@ -584,6 +585,14 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         // sign-in it gated and sits above every screen for the session.
         mount.replaceChildren();
         localStorage.setItem("pronto-token", JSON.stringify(session));
+      }
+      if (cfg.auth.entry) {
+        const { rpc, admit, redirect } = cfg.auth.entry;
+        const role = await postJson(`/crud/rpc/${rpc}`, {}, session.token);
+        if (role !== admit) {
+          location.replace(redirect);
+          return;
+        }
       }
     } else if (mintsGuests(cfg)) {
       let stored = localStorage.getItem("pronto-token");

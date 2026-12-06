@@ -261,6 +261,15 @@ bucket first, and the row carries only the resulting key. Validation is the
 platform's: the native constraint attributes the compiler derived from the same
 CEL that became the SQL check, with the message as markup beside the field.
 
+A file input carrying `data-image-file` contributes a JPEG data URL to its
+named field. The form provides an image with `data-file-preview`, a button
+with `data-file-remove`, and a localized `data-file-error` element. The
+picker's `data-pending` supplies the validity message during conversion.
+A caption input can use `data-file-caption` for the value to send with an
+uncaptioned image. JPEG, PNG and WebP inputs up to 16 MiB are decoded and
+re-encoded at a maximum edge of 2048 pixels and an encoded limit of 1 MiB.
+
+
 ## Links
 
 An internal link names a route, never a path. The terminal composes the address

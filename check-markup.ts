@@ -98,7 +98,7 @@ type SchemaEntity = {
   fields: SchemaField[];
   uniques?: { name: string; cols: string[]; where?: string }[];
 };
-type Shell = { conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; files?: { html?: string } })[]; hostDom?: Record<string, unknown>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
+type Shell = { auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; files?: { html?: string } })[]; hostDom?: Record<string, unknown>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
 
 
 /** The schema entry as the rules take it: they are written against a whole
@@ -137,7 +137,7 @@ export function screenFindings(
   sites: HatchSite[] = [],
   selectedHostDom: Set<string> = new Set(),
   actors: NonNullable<Shell["actors"]> = {},
-
+  serverRoutes: ReadonlySet<string> = new Set(),
 ): Finding[] {
   const out: Finding[] = [];
   const report = (message: string) => out.push({ severity: "error", path, message });
@@ -238,7 +238,7 @@ export function screenFindings(
   for (const why of read(() => templateArity(html)) ?? []) report(why);
   for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
   for (const why of read(() => unwitnessedControls(html, selectedHostDom)) ?? []) report(why);
-  for (const why of read(() => linkLint(html, routes)) ?? []) report(why);
+  for (const why of read(() => linkLint(html, routes, serverRoutes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];
   sites.push(...mounts);
   for (const why of hatchLint(mounts, units)) report(why);
@@ -328,6 +328,22 @@ async function shippedModules(appDir: URL): Promise<Set<string>> {
 
 export type Checked = { findings: Finding[]; checked: number };
 
+async function serverHatchRoutes(appDir: URL): Promise<Set<string>> {
+  const file = new URL(".pronto/edge-hatches.json", appDir);
+  let manifest: string;
+  try {
+    manifest = await Deno.readTextFile(file);
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) return new Set();
+    throw error;
+  }
+  const entries = JSON.parse(manifest);
+  if (!Array.isArray(entries) || entries.some((hatch) => typeof hatch?.edge?.route !== "string")) {
+    throw new Error(`Invalid edge hatch manifest: ${file.pathname}`);
+  }
+  return new Set(entries.map((hatch) => hatch.edge.route));
+}
+
 export async function checkApp(appDir: URL): Promise<Checked> {
   let shell: Shell;
   try {
@@ -354,7 +370,8 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     };
   }
 
-  const available = await shippedModules(appDir);
+  const [available, serverRoutes] = await Promise.all([shippedModules(appDir), serverHatchRoutes(appDir)]);
+  if (shell.auth?.entry?.redirect) serverRoutes.add(shell.auth.entry.redirect);
   const findings = schemaFindings(schema);
   const paths = new Map<string, string>();
   for (const route of routes) {
@@ -385,6 +402,7 @@ export async function checkApp(appDir: URL): Promise<Checked> {
         sites,
         selectedHostDom,
         shell.actors,
+        serverRoutes,
       ),
     );
   }

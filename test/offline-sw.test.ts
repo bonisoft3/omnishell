@@ -30,6 +30,7 @@ function cacheStorage() {
           store.set(key(req), new Response(body, response))
         },
         delete: async (req: Request) => store.delete(key(req)),
+        keys: async () => [...store.keys()].map((u) => new Request(u)),
       }
     },
     keys: async () => [...named.keys()],
@@ -474,5 +475,49 @@ describe("the offline service worker", () => {
   it("disables inherited navigationPreload on activate so bypassed OAuth callbacks are not replayed", async () => {
     const sw = worker("<p>ok</p>")
     expect(await sw.activate()).toBe(true)
+  })
+
+  it("bypasses /blobs and /img, skips caching non-HTML or attachment navigations, and purges poisoned entries on activate", async () => {
+    const storage = cacheStorage()
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0xe2, 0xe3])
+    const sw = worker(null, "public, max-age=3600", async (req) => {
+      const path = new URL(req.url).pathname
+      if (path === "/report.pdf") {
+        return new Response(pdfBytes, {
+          headers: { "Content-Type": "application/pdf", "Cache-Control": "public, max-age=3600" },
+        })
+      }
+      if (path === "/download") {
+        return new Response("<html>attachment</html>", {
+          headers: { "Content-Type": "text/html", "Content-Disposition": 'attachment; filename="a.html"', "Cache-Control": "public, max-age=3600" },
+        })
+      }
+      return new Response("<head></head><body>ok</body>", {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, no-cache" },
+      })
+    }, storage)
+
+    expect(await sw.raw("/blobs/mecha-objects/effects/sample.pdf", "navigate")).toBe(undefined)
+    expect(await sw.raw("/img/insecure/plain/a.png", "navigate")).toBe(undefined)
+
+    const pdfRes = await sw.raw("/report.pdf", "navigate")
+    const gotBytes = new Uint8Array(await pdfRes!.arrayBuffer())
+    await sw.settle()
+    expect([...gotBytes]).toEqual([...pdfBytes])
+    expect(sw.store.has("https://app.test/report.pdf")).toBe(false)
+
+    await sw.raw("/download", "navigate")
+    await sw.settle()
+    expect(sw.store.has("https://app.test/download")).toBe(false)
+
+    const entries = await storage.open("pronto-entries-v2")
+    await entries.put(new Request("https://app.test/blobs/old.pdf"), new Response("corrupt", { headers: { "Content-Type": "application/pdf" } }))
+    await entries.put(new Request("https://app.test/doc"), new Response("corrupt", { headers: { "Content-Type": "application/pdf" } }))
+    await entries.put(new Request("https://app.test/"), new Response("<head><meta name=\"pronto-kept\"></head><body>ok</body>", { headers: { "Content-Type": "text/html" } }))
+
+    await sw.activate()
+    expect(sw.store.has("https://app.test/blobs/old.pdf")).toBe(false)
+    expect(sw.store.has("https://app.test/doc")).toBe(false)
+    expect(sw.store.has("https://app.test/")).toBe(true)
   })
 })

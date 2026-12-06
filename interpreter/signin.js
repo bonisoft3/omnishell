@@ -13,6 +13,13 @@ export const sessionOwner = (session) => {
   const subject = claimsOf(session.token)?.sub ?? session.user?.id;
   return JSON.stringify(subject === undefined ? ["token", session.token] : ["subject", subject]);
 };
+export function admitsSession(auth, session) {
+  if (auth?.guests !== false) return true;
+  const claims = claimsOf(session?.token);
+  return Boolean(claims?.sub && claims.role === "app_user" && claims.iss === "mecha:stack" &&
+    claims.acr !== "0" && claims.guest !== true && !session.user?.guest);
+}
+
 /** A guest that wrote, whose work a sign-in elsewhere would leave behind. */
 export const keepsWork = (session) => Boolean(session?.user?.guest && session.committed);
 /** The subject a write is queued under while no guest can be minted: an id
@@ -584,7 +591,7 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
     </div>
     <div class="login-actions">
       <button type="submit" class="login-passkey"></button>
-      <button type="button" class="login-guest"></button>
+      ${cfg.auth?.guests === false ? "" : '<button type="button" class="login-guest"></button>'}
     </div>
   </form>`));
   // A provider's way in leaves the page, so it is a link, not a button: the
@@ -630,7 +637,8 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
   wrap.querySelector(".login-mark").textContent = [...(cfg.title ?? cfg.app)][0]?.toLocaleUpperCase() ?? "";
   wrap.querySelector(".login-hint").textContent = chrome("chrome_signin_hint");
   wrap.querySelector("button[type=submit]").textContent = chrome("chrome_signin");
-  wrap.querySelector(".login-guest").textContent = chrome("chrome_signin_guest");
+  const guest = wrap.querySelector(".login-guest");
+  if (guest) guest.textContent = chrome("chrome_signin_guest");
   let codeToggle = null;
   if (cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false) {
     codeToggle = document.createElement("button");
@@ -684,10 +692,7 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
         });
       });
     });
-    // Guest is terminal doctrine, rendered unconditionally: passkey ceremonies
-    // verify the server-pinned WEBAUTHN_ORIGIN, so on any other origin this is
-    // the only door that opens. Each click mints a fresh generated identity.
-    wrap.querySelector(".login-guest").addEventListener("click", async () => {
+    guest?.addEventListener("click", async () => {
       error.setAttribute("hidden", "");
       try {
         const s = await postJson(`${cfg.auth.service}/guest`, {});

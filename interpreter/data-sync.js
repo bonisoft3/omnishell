@@ -796,7 +796,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
         : cfg.schema?.[t]?.fields,
       durability: local[t],
-      access: cfg.access?.[t],
+      // An account-gated public declaration can have additional database
+      // policies. Mint its shape token and keep its cache per account.
+      access: cfg.auth?.guests === false && cfg.access?.[t]?.scope === "public" ? undefined : cfg.access?.[t],
       // mecha's client names the two modes in Electric's words.
       sync: lazy(t) ? "on-demand" : "eager",
     })),

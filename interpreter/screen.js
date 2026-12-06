@@ -2702,6 +2702,70 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     });
   }
 
+  function wireImageFile(form, picker) {
+    const preview = form.querySelector("[data-file-preview]");
+    const remove = form.querySelector("[data-file-remove]");
+    const error = form.querySelector("[data-file-error]");
+    let encoded = "";
+    let revision = 0;
+    function clear() {
+      revision++;
+      encoded = "";
+      preview.removeAttribute("src");
+      preview.hidden = true;
+      remove.hidden = true;
+      error.hidden = true;
+      picker.setCustomValidity("");
+    }
+    picker.addEventListener("change", async () => {
+      clear();
+      const current = revision;
+      const file = picker.files[0];
+      if (!file) return;
+      remove.hidden = false;
+      picker.setCustomValidity(picker.dataset.pending);
+      try {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 16 * 1024 * 1024) throw new Error("unsupported image");
+        const bitmap = await createImageBitmap(file);
+        let url;
+        try {
+          const canvas = form.ownerDocument.createElement("canvas");
+          const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "white";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          url = canvas.toDataURL("image/jpeg", 0.86);
+          if (url.length > 1048576) url = canvas.toDataURL("image/jpeg", 0.60);
+          if (!url.startsWith("data:image/jpeg;base64,") || url.length > 1048576) throw new Error("encoded image too large");
+        } finally { bitmap.close(); }
+        if (current !== revision) return;
+        encoded = url;
+        preview.src = url;
+        preview.hidden = false;
+        picker.setCustomValidity("");
+      } catch {
+        if (current !== revision) return;
+        error.hidden = false;
+        picker.setCustomValidity(error.textContent);
+      }
+    });
+    remove.addEventListener("click", () => {
+      picker.value = "";
+      clear();
+      picker.dispatchEvent(new form.ownerDocument.defaultView.Event("input", { bubbles: true }));
+      picker.focus();
+    });
+    form.addEventListener("reset", event => queueMicrotask(() => {
+      if (event.defaultPrevented) return;
+      clear();
+      form.closest("[popover]")?.hidePopover();
+    }));
+    return () => encoded;
+  }
+
   function wireForm(form, rowId, getCtx = () => ({ params, row: {} }), region) {
     // Once per form, and everything it acts on is read at the gesture: what
     // it declares, which a newer template may change, and the row and region
@@ -2713,6 +2777,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     }
     form._prontoForm = true;
     const wiring = () => form._prontoWiring;
+    const picker = form.querySelector("input[data-image-file]");
+    const image = picker && wireImageFile(form, picker);
     // The shell owns validation so the storyboard's validation-error state is
     // observable; native tooltips would swallow the submit instead.
     form.noValidate = true;
@@ -2739,6 +2805,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // A radio group shares one name; only the checked member speaks
           // (iterating all would leave the last radio's value).
           if (input.checked) out[input.name] = input.value;
+        } else if (input === picker) {
+          if (image()) out[input.name] = image();
+        } else if (input.hasAttribute("data-file-caption") && image?.() && !input.value.trim()) {
+          out[input.name] = input.dataset.fileCaption;
         } else if (input.type === "checkbox") out[input.name] = input.checked;
         else if (input.type === "file" && input.dataset.upload !== undefined) {
           // The blob goes to the store's object bucket first; the mutation

@@ -814,15 +814,34 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
   // --self-test must stay runnable with no permissions.
-  const { chromium } = await import("npm:playwright@1.65.1")
+  const { chromium, request } = await import("npm:playwright@1.65.1")
   const base = await baseUrl(appDir)
   const shell = shellDoc(await Deno.readTextFile(`${appDir}/shell/shell.yaml`))
   const routes = routesFrom(shell)
   const floors = floorsFrom(shell)
   const tiers = tiersFrom(shell)
-  // One guest for the resolver's reads and the browser's session alike,
-  // minted only where a cluster runs the auth service that mints it.
-  const session = tiers.server ? await guestSession(base) : undefined
+  let session: Session | undefined
+  let storageState: Awaited<ReturnType<import("npm:playwright@1.65.1").APIRequestContext["storageState"]>> | undefined
+  if (tiers.server) {
+    if ((shell.auth as {guests?:boolean} | undefined)?.guests === false) {
+      const dir = await Deno.realPath(appDir)
+      const { pathToFileURL } = await import("node:url")
+      const fixture = await import(pathToFileURL(dir + "/tests/visual-session.ts").href)
+      const client = await request.newContext({ ignoreHTTPSErrors: true })
+      try {
+        session = await fixture.visualSession(base, async (origin: string, path: string, data: unknown) => {
+          const response = await client.post(origin + "/auth/" + path, { data: JSON.stringify(data), headers: { Origin: origin, "Content-Type": "application/json" } })
+          if (!response.ok()) throw Error("auth/" + path + " returned " + response.status())
+          return response.json()
+        })
+        storageState = await client.storageState()
+      } finally {
+        await client.dispose()
+      }
+    } else {
+      session = await guestSession(base)
+    }
+  }
 
   const markup: Record<string, string> = {}
   for (const route of routes) {
@@ -840,7 +859,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   if (tabHoles.length) {
     const browser = await chromium.launch({ args: ["--ignore-certificate-errors"] })
     try {
-      const context = await browser.newContext()
+      const context = await browser.newContext({ storageState })
       try {
         if (session !== undefined) await context.addInitScript((s) => { if (window === window.top) localStorage.setItem("pronto-token", JSON.stringify(s)) }, session)
         for (const hole of tabHoles) {
@@ -1247,6 +1266,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   try {
     for (const { viewport, failure, jobs } of boards) {
       const context = await browser.newContext({
+        storageState,
         viewport: { width: viewport.width, height: viewport.height },
       })
       try {

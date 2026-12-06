@@ -63,6 +63,27 @@ Deno.test("markup host-DOM ownership requires manifest declaration and selection
   }
 });
 
+Deno.test("markup accepts the exact server hatch URL while shell routes still require data-route", async () => {
+  const { checkApp } = await import("../check-markup.ts");
+  const directory = await Deno.makeTempDir();
+  const app = new URL(`file://${directory}/`);
+  const screen = "shell/screens/chat.html";
+  try {
+    await Deno.mkdir(new URL("shell/screens/", app), { recursive: true });
+    await Deno.writeTextFile(new URL("shell/shell.yaml", app), JSON.stringify({ schema: {}, routes: [{ path: "/chat", screen: "chat", files: { html: screen } }] }));
+    const paths = ["/browser", "/browser/extra", "/browser?job=x", "/unknown", "/chat"];
+    await Deno.writeTextFile(new URL(screen, app), paths.map(path => `<a href="${path}">Open</a>`).join(""));
+    assertEquals((await checkApp(app)).findings.length, 5);
+    await Deno.mkdir(new URL(".pronto/", app));
+    await Deno.writeTextFile(new URL(".pronto/edge-hatches.json", app), JSON.stringify(["/browser", "/chat"].map(route => ({ edge: { route } }))));
+    const { findings } = await checkApp(app);
+    assertEquals(findings.length, 4);
+    for (const [i, path] of paths.slice(1).entries()) assertStringIncludes(findings[i].message, `href="${path}"`);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});
+
 Deno.test("a secret field's control is a password, which the browser keeps no draft of", () => {
   const schema = { payment: { durability: "server", fields: [
     { name: "id", type: "uuid", pk: true },

@@ -3,6 +3,7 @@
 // exercised — deno has no authenticator,
 // and the ceremony belongs to the auth service's own tests; the guest door
 // needs none, which is what makes the second case drivable here.
+import assert from "node:assert/strict";
 import { parseHTML } from "npm:linkedom@0.18.15";
 
 const CONFIG_YAML = `
@@ -156,6 +157,54 @@ Deno.test({
     const labels = [...form.querySelectorAll(".login-actions button")].map((b) => b.textContent);
     assert(labels.join("|") === "Continue with this device|Continue as guest", `device, guest; got ${labels}`);
     assert(localStorage.getItem("pronto-token") === null, "no session stored");
+  },
+});
+
+Deno.test({
+  name: "a person-only gate drops a previously issued guest token before mounting household screens",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const config = CONFIG_YAML.replace("required: true", "required: true\n  guests: false");
+    const { mount, asked } = boot({ config });
+    const payload = btoa(JSON.stringify({ sub: "old", role: "app_user", iss: "mecha:stack", acr: "0" }));
+    localStorage.setItem("pronto-token", JSON.stringify({ token: `header.${payload}.sig`, user: { id: "old" } }));
+    const { createShell } = await import("./shell.js");
+    createShell({ config: "./shell.yaml", mount });
+    await settle();
+    assert(mount.querySelector(".login-passkey"), "can sign in with a passkey");
+    assert(!mount.querySelector(".login-guest"), "guest admission is disabled");
+    assert(!mount.querySelector(".shell-screen"), "no household screen mounted");
+    assert(localStorage.getItem("pronto-token") === null, "old guest cleared");
+    assert(!asked.some((req) => req.includes("/crud/")), "guest never requests household data");
+  },
+});
+
+Deno.test({
+  name: "the entry RPC redirects a signed-in delegate before a deep-linked payroll screen reads data",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const config = CONFIG_YAML.replace("required: true", "required: true\n  guests: false\n  entry: {rpc: access_role, admit: employer, redirect: /household}");
+    const { mount, asked } = boot({ config });
+    globalThis.location.pathname = "/workers";
+    let to;
+    globalThis.location.replace = path => { to = path; };
+    const fetch = globalThis.fetch;
+    const payload = btoa(JSON.stringify({ iss: "mecha:stack", role: "app_user", sub: "known" }));
+    const token = `head.${payload}.sig`;
+    localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "known" } }));
+    globalThis.fetch = (url, init) => {
+      if (String(url) !== "/crud/rpc/access_role") return fetch(url, init);
+      assert.equal(init.headers.Authorization, "Bearer " + token);
+      assert.equal(init.method, "POST");
+      return Promise.resolve(Response.json("employee"));
+    };
+    const { createShell } = await import("./shell.js");
+    await createShell({ config: "./shell.yaml", mount });
+    assert.equal(to, "/household");
+    assert(!mount.querySelector(".shell-screen"));
+    assert(!asked.some(req => req.includes("/electric/")));
   },
 });
 
