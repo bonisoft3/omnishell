@@ -389,3 +389,19 @@ itself is the terminal's clock — `then` and `after` ([machines](machines.md)).
   target list per pass, and (morphdom) no `moveBefore`: disqualified, not
   deferred.
 - **incremental-dom** — out on maintenance alone.
+
+## Controlled time at the host boundary
+
+A declared host-DOM mount receives `time` alongside its store and abort signal:
+`now()` returns the current instant; `after(ms, fire, label?)` returns cancellation.
+Under `?clock=manual` it uses the terminal's held clock, so `__prontoClock.due()`
+exposes its labelled waits and `advance(ms)` delivers them with machine deadlines.
+The default label is `host-dom`; a hatch can identify its own wait kinds. The hatch
+owns cancellation when it unmounts. Raw host timers inside an external realm or
+worker do not become controlled merely because the parent URL is manual.
+
+The dependency-free `interpreter/time.js` core also serves isolated hatch fixtures.
+An advance delivers a snapshot of owed callbacks once; newly armed waits require
+another advance. A reset refuses outstanding waits. Real timers remain the normal
+production adapter. Logical time does not manufacture external responses: the
+driver must deliver their observed results in its selected history.

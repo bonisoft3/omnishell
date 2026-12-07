@@ -810,6 +810,23 @@ export async function motion(
   ) as string | null
 }
 
+/** Measures one already-loaded state; contrast may scroll and change appearance. */
+export async function measureVisualState(page: any, floors: Record<string, number>): Promise<VisualBug[]> {
+  const b = batchEvaluates(page) as never
+  const bugs = (await Promise.all([
+    checkInteractiveOverlap(b), checkHorizontalOverflow(b), checkVerticalFit(b),
+    checkUnstyledControls(b), checkClippedContent(b), checkFocusableInvisible(b),
+    checkConstrainedImages(b), checkViewportBounds(b),
+    checkTouchTargets(b, { minSize: floors.touch }), checkFocusOrder(b),
+    checkClippedControls(b), checkAlignmentDrift(b), checkGridBaseline(b),
+    checkWhiteSpace(b), checkEmptyStrip(b), checkCLS(b),
+  ])).flat()
+  bugs.push(...await checkContrast(page))
+  return bugs
+}
+
+export { armCLS }
+
 async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): Promise<number> {
   const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
@@ -1009,32 +1026,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
       }
       const p = page as never
       const b = batchEvaluates(page) as never
-      // theme-stability is absent by design: it toggles a `.dark` class,
-      // and pronto themes through prefers-color-scheme plus a `-dark`
-      // state suffix, so the toggle changes no computed colour and the
-      // check passes without measuring.
-      const bugs: VisualBug[] = (
-        await Promise.all([
-          checkInteractiveOverlap(b),
-          checkHorizontalOverflow(b),
-          checkVerticalFit(b),
-          checkUnstyledControls(b),
-          checkClippedContent(b),
-          checkFocusableInvisible(b),
-          checkConstrainedImages(b),
-          checkViewportBounds(b),
-          checkTouchTargets(b, { minSize: floors.touch }),
-          checkFocusOrder(b),
-          checkClippedControls(b),
-          checkAlignmentDrift(b),
-          checkGridBaseline(b),
-          checkWhiteSpace(b),
-          checkEmptyStrip(b),
-          checkCLS(b),
-        ])
-      ).flat()
-      // After the parallel batch: checkContrast says why.
-      bugs.push(...await checkContrast(p))
+      const bugs = await measureVisualState(page, floors)
       bugs.push(...analyzeConsole(console_, { ignore: IGNORE }))
       let consoleCursor = console_.messages.length
       // The sampler above and this settled read are one scan over one projection,

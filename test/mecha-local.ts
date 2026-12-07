@@ -14,7 +14,7 @@ const runners = new Map<string, Promise<Runner>>();
 
 // Each command starts with a fresh rules closure and budget, just like PLV8,
 // while reusing the compartment and hardened spec across invocations.
-export async function executeMecha(source: string, fuel: number, input: unknown): Promise<unknown> {
+export async function mechaExecutor(source: string, fuel: number): Promise<(input: unknown) => unknown> {
   let cached = runners.get(source);
   if (!cached) {
     let spent = 0;
@@ -30,8 +30,16 @@ export async function executeMecha(source: string, fuel: number, input: unknown)
       },
     }).then((make) => ({ reset, run: (json: string) => (make as () => (json: string) => string)()(json) }));
     runners.set(source, cached);
+    // Eviction releases the cache's reference; live sessions retain their runner.
+    if (runners.size > 32) runners.delete(runners.keys().next().value!);
   }
   const runner = await cached;
-  runner.reset(fuel);
-  return JSON.parse(runner.run(JSON.stringify(input)));
+  return input => {
+    runner.reset(fuel);
+    return JSON.parse(runner.run(JSON.stringify(input)));
+  };
+}
+
+export async function executeMecha(source: string, fuel: number, input: unknown): Promise<unknown> {
+  return (await mechaExecutor(source, fuel))(input);
 }

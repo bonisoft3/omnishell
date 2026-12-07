@@ -33,6 +33,7 @@ import {
   IMAGE_WIDTHS,
 } from "./fragment.js";
 import { evaluateRole } from "./jessie.js";
+import { createTime } from "./time.js";
 import { hostDomScreen } from "./host-dom.js";
 import { observeActor } from "./observe-actor.js";
 import { invokedActors } from "./invoked-actors.js";
@@ -294,8 +295,8 @@ if (TEMPO > 1 && typeof globalThis.document?.addEventListener === "function") {
 // waits themselves stay, so a mutation landing while a chain is waiting still
 // lands there.
 const MANUAL = params.get("clock") === "manual";
-const pending = new Set();
-let held = 0;
+const epoch = params.get("epoch");
+const { time, clock } = createTime({ manual: MANUAL, epoch: epoch === null ? Date.now() : Date.parse(epoch) });
 
 // How much the terminal still has in flight, for a driver outside the page.
 //
@@ -353,7 +354,7 @@ const busyOf = (shown) => {
 };
 globalThis.__prontoBusy = () => ({
   regions: busyOf(true) + (globalThis.__prontoStore?.wakes?.() ?? 0),
-  waits: pending.size,
+  waits: clock.due().length,
   syncing: globalThis.__prontoStore?.syncing?.() ?? 0,
 });
 // The seed's generators, declared ahead of the clock because a held clock can
@@ -378,15 +379,7 @@ if (MANUAL) {
   globalThis.__prontoClock = {
     // Returns how many waits are still outstanding, so a caller can tell a
     // table that is thinking from one that has stopped.
-    advance(ms) {
-      held += ms;
-      for (const w of [...pending]) {
-        if (w.at > held) continue;
-        pending.delete(w);
-        w.fire();
-      }
-      return pending.size;
-    },
+    advance: clock.advance,
     // Back to table time zero and the seed's first draw, so a second mount in
     // the same process replays the first one rather than continuing it. A
     // queued wait or a refresh in flight belongs to a screen still running:
@@ -394,21 +387,17 @@ if (MANUAL) {
     // for, so a dirty queue is refused, not cleared.
     reset() {
       const busy = busyOf(false);
-      if (pending.size > 0 || busy > 0) {
-        throw new Error(`reset over ${pending.size} waits, ${busy} regions`);
+      if (clock.due().length > 0 || busy > 0) {
+        throw new Error(`reset over ${clock.due().length} waits, ${busy} regions`);
       }
-      held = 0;
+      clock.reset();
       streams.clear();
       drawn = 0;
     },
     // What is queued and how far off each is, soonest first, so a driver can
     // jump to the next thing that happens instead of stepping toward it, and
     // can tell a metronome from a wait that ends.
-    due() {
-      return [...pending]
-        .map((w) => ({ in: w.at - held, label: w.label }))
-        .sort((a, b) => a.in - b.in);
-    },
+    due: clock.due,
     // Jumps to the soonest wait and returns the due() entries that fired, so a
     // driver steps to the next thing that happens instead of guessing a number
     // of milliseconds. Waits sharing the instant fire together; an empty queue
@@ -429,24 +418,13 @@ if (MANUAL) {
 // clock with an unlabelled wait could only answer "something". `cancelling`
 // is handed the wait's cancel: a cancelled wait never comes due, and a held
 // clock stops counting it.
-const rest = (ms, label, cancelling) => {
-  if (!MANUAL) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      cancelling?.(() => clearTimeout(timer));
-    });
-  }
-  if (label?.kind === undefined) throw new Error(`a held wait of ${ms}ms names no kind`);
-  return new Promise((fire) => {
-    const wait = { at: held + ms, fire, label };
-    pending.add(wait);
-    cancelling?.(() => pending.delete(wait));
-  });
-};
+const rest = (ms, label, cancelling) => new Promise(resolve => {
+  const cancel = time.after(ms, resolve, label);
+  cancelling?.(cancel);
+});
 // The clock the screen reads, not the one the host runs: a held clock answers
 // from where the caller advanced it, so a row stamped {now} lands on the same
 // instant in every run. `?epoch` names that start; unset it starts at zero.
-const epoch = params.get("epoch");
 // A `timestamp` type is six fractional digits; toISOString spells three, so
 // the stamp is padded rather than left a spelling the column refuses and every
 // other holder of the same instant disagrees with.
@@ -456,29 +434,29 @@ const now = () => {
   // A held clock with no start would stamp 1970, which reads as a fixture
   // mistake rather than a missing knob — so the screen says which it is.
   if (epoch === null) throw new Error("a held clock stamps {now} only from an ?epoch");
-  return stamp(Date.parse(epoch) + held);
+  return stamp(time.now());
 };
 // The same clock for a host that runs server-shaped timers in the page: mecha's
 // page cluster sweeps its schedules and resumes its computations on it, so
 // advance() steps them with the screen's own waits, due() lists them and
 // `waits` counts them. Its instant starts at `?epoch`, or where the page
 // loaded without one. Absent on the real clock, where the host keeps its own.
-const loaded = Date.now();
 // The instant an event happened, in milliseconds: every event a handler meets
 // carries it as `at`, read off this clock, so a replay hands each handler the
 // instant it had the first time.
-const instant = () => (MANUAL ? (epoch === null ? loaded : Date.parse(epoch)) + held : Date.now());
-const stamped = (event) => (event.at === undefined ? { ...event, at: instant() } : event);
-export const heldTime = MANUAL
-  ? {
-    now: instant,
-    after: (ms, fire) => {
-      let cancel = () => {};
-      rest(ms, { kind: "cluster" }, (c) => { cancel = c; }).then(fire);
-      return () => cancel();
-    },
-  }
-  : undefined;
+const stamped = (event) => (event.at === undefined ? { ...event, at: time.now() } : event);
+export const heldTime = MANUAL ? {
+  now: time.now,
+  after: (ms, fire, label = { kind: "cluster" }) => {
+    let cancel;
+    rest(ms, label, (value) => { cancel = value; }).then(fire);
+    return () => cancel();
+  },
+} : undefined;
+const hostDomTime = {
+  now: time.now,
+  after: (ms, fire, label = { kind: "host-dom" }) => time.after(ms, fire, label),
+};
 const streamOf = (actor) => {
   let stream = streams.get(actor);
   if (stream === undefined) {
@@ -5496,7 +5474,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   opts.signal?.addEventListener("abort", abortScreen, { once: true });
   cleanups.push(() => opts.signal?.removeEventListener("abort", abortScreen));
   const mountHostDom = () => {
-    try { hostDom.start(screen, { messages: opts.messages, params, store }); }
+    try { hostDom.start(screen, { messages: opts.messages, params, store, time: hostDomTime }); }
     catch (error) {
       try { stopScreen(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], "screen mount failed"); }
       throw error;
