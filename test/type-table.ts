@@ -5,12 +5,12 @@
 // interpreter/fixture-types.js instead, which the image carries.
 //
 // Host-only: no image here carries an app to read a shell from.
-import { parse } from "jsr:@std/yaml@1";
 import { carriers, types } from "../interpreter/vendor/mecha-client.js";
+import { loadShell } from "../load-shell.ts";
 
-const SHELL = new URL("../../../apps/realworld/shell/shell.yaml", import.meta.url);
+const APP = new URL("../../../apps/realworld/", import.meta.url);
 
-const parsed = parse(await Deno.readTextFile(SHELL)) as { types?: unknown; carriers?: unknown };
+const parsed = await loadShell(APP, { inlineSeed: false }) as { types?: unknown; carriers?: unknown };
 export const typeTable = (parsed.types ?? parsed.carriers) as never;
 export const carrierTable = typeTable;
 const binder = types ?? carriers;

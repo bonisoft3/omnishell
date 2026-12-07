@@ -1051,6 +1051,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // first write tries again. A store that keeps no reads renders a document
   // on the server (keepReads below), where there is no worker to keep them
   // and a store per render, so its modules load on a write, if one comes.
+  const seedUrl = (target) => {
+    const resolved = globalThis.document ? assetURL(target).href : target;
+    return typeof base === "string" && base !== "" && !/^[a-z]+:/i.test(resolved)
+      ? `${base.replace(/\/$/, "")}${resolved.startsWith("/") ? "" : "/"}${resolved}`
+      : resolved;
+  };
   let unwatchControl = () => {};
   if (cfg.keepReads !== false) {
     for (const table of Object.keys(validations)) predicatesFor(table).catch(() => {});
@@ -1066,6 +1072,21 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     }
     // A validation runs in the cage, so the worker keeps the cage's bundle too.
     if (sources.length > 0) sources.push(sesAddress());
+    const seedSources = [];
+    for (const target of Object.values(cfg.seedFiles ?? {})) {
+      if (typeof target !== "string") continue;
+      try {
+        seedSources.push(seedUrl(target));
+      } catch {
+        // A seed with no address fails its table's load, which says so.
+      }
+    }
+    if (seedSources.length > 0) {
+      if (globalThis.navigator?.serviceWorker?.controller != null) {
+        for (const url of seedSources) fetch(url).catch(() => {});
+      }
+      sources.push(...seedSources);
+    }
     unwatchControl = refetchOnControl(globalThis.navigator?.serviceWorker, sources, (url) => fetch(url));
   }
 
@@ -1292,11 +1313,27 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // row's own. Called only where the store is built, which is what makes the
   // empty collection the whole ledger #Entity.seed relies on.
   async function seed(table) {
-    const rows = restoredTabs.has(table) ? restoredTabs.get(table) : cfg.seed?.[table];
-    if (rows === undefined) return;
+    const restored = restoredTabs.has(table);
+    let rows = restored ? restoredTabs.get(table) : cfg.seed?.[table];
+    const seedFile = !restored && rows === undefined ? cfg.seedFiles?.[table] : undefined;
+    if (rows === undefined && seedFile === undefined) return;
     const c = client.collections[table];
     if (c === undefined) throw new Error(`seed on unknown table: ${table}`);
     if (!c.isReady()) await c.toArrayWhenReady();
+    if ((c.toArray?.length ?? 0) > 0) return;
+    if (seedFile !== undefined) {
+      const url = seedUrl(seedFile);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`seed ${table}: fetch ${url} failed with HTTP ${res.status}`);
+      const text = await res.text();
+      rows = text.split("\n").map((line) => line.trim()).filter(Boolean).map((line, i) => {
+        try {
+          return JSON.parse(line);
+        } catch (err) {
+          throw new Error(`seed ${table}: ${url}:${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      });
+    }
     const key = keyOf(table);
     for (const row of rows) {
       if (row[key] === undefined) throw new Error(`seed ${table}: a row carries no ${key}`);

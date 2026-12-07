@@ -10,7 +10,7 @@ Every `data-*` the terminal answers, and the one rule that keeps the list from
 being the whole story. How to use them is [GUIDE.md](GUIDE.md).
 
 **A screen is interpreted, not compiled**, so the file a reviewer signs is the
-file that runs ([rejected](#rejected)). `shell/shell.yaml` carries no screen
+file that runs ([rejected](#rejected)). `.pronto/shell/` carries no screen
 semantics: every one lives in the markup where a reviewer reads it. Being
 reviewed source, screen markup is not filtered by the renderer's allowlist, so
 the platform's own primitives — `popover` (`popover="auto"` / `popovertarget`),

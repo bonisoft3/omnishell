@@ -28,6 +28,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseHTML } from "linkedom";
 import { controlProperties } from "./server/linkedom-controls.ts";
+import { loadShell } from "./load-shell.ts";
 
 type Route = { path: string; screen: string; prerender?: boolean; files: { html: string; css: string } };
 type Shell = {
@@ -42,7 +43,7 @@ const parse = (html: string) => (parseHTML(html) as unknown as { document: unkno
  * `origin`. */
 export async function renderDocuments(appDir: URL, origin: string): Promise<Map<string, string>> {
   const read = (rel: string) => Deno.readTextFile(new URL(rel, appDir));
-  const cfg: Shell = JSON.parse(await read("shell/shell.json"));
+  const cfg: Shell = await loadShell(appDir, { inlineSeed: true }) as Shell;
   const entry = await read("shell/index.html");
 
   // The interpreter's ambient world, as a browser would hand it one: a screen

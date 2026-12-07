@@ -19,6 +19,7 @@ import {
   type NativeScreenAssetRef,
 } from "../runtime/swr-cache.ts";
 import { createStore } from "../interpreter/data-sync.js";
+import { loadShell } from "../load-shell.ts";
 
 const snapcardsDir = new URL("../../../apps/snapcards/", import.meta.url);
 const CORE_SCREENS = ["cards", "generate", "explore", "deck", "card", "about"] as const;
@@ -271,7 +272,13 @@ describe("Snapcards 6 core screens -> DivKit compilation & headless reconciliati
   });
 
   it("persists Snapcards offline UGC (`card_set`, `favorite` upsert, `device`) in SQLite across cold reboot and adopts provisional UUID on guest promotion", async () => {
-    const shellJson = JSON.parse(await Deno.readTextFile(new URL("shell/shell.json", snapcardsDir)));
+    const shellJson = await loadShell(snapcardsDir, { inlineSeed: false }) as {
+      carriers?: unknown;
+      tables: string[];
+      schema: Record<string, { durability?: string; fields?: Array<{ name: string; type: string }> }>;
+      access: Record<string, unknown>;
+      uniques: Record<string, unknown>;
+    };
     expect(shellJson.schema.favorite.durability).toBe("offline");
     expect(shellJson.tables.includes("favorite")).toBe(true);
 

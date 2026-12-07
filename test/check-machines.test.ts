@@ -79,7 +79,7 @@ Deno.test({
           routes: [{ path: "/", screen: "home", files: { html: "shell/home.html", css: "shell/home.css", handlers: [handler] } }],
           endowments: granted ? { [handler]: ["Statechart"] } : {},
         };
-        await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify(shell));
+        await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell));
         await Deno.writeTextFile(`${dir}/shell/home.css`, "");
         await Deno.writeTextFile(`${dir}/${handler}`, 'const step = Statechart({initial:"a", states:{a:{final:true,on:{}}}}, {guard:()=>true,reduce:(row)=>row}); ({context,event})=>({updates:[]});');
         await Deno.writeTextFile(`${dir}/shell/home.html`, `<section data-screen="home"><div data-live="toggle" data-on-mutation="step" data-machine='{"field":"state","initial":"off","states":{"off":{"on":{"click":"on"}},"on":{"on":{"click":"off"}}}}'><template data-item><button>Toggle</button></template></div></section>`);
@@ -116,7 +116,7 @@ Deno.test({
         const seed = Object.fromEntries(charts.map((_, i) => [`item${i}`, [{ id: "one", state: "a" }]]));
         const schema = Object.fromEntries(charts.map((_, i) => [`item${i}`, { fields: [{name:"id",type:"string"}, {name:"state",type:"string"}] }]));
         const shell = { local, seed, schema, actors: {observer:{via:"observe",field:"value",event:"signal:source",suffix:false}}, routes:[{path:"/",screen:"home",files:{html:"shell/home.html",css:"shell/home.css",handlers:[]}}] };
-        await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify(shell));
+        await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell));
         await Deno.writeTextFile(`${dir}/shell/home.css`, "");
         const regions = charts.map((chart, i) => `<div data-live="item${i}" data-machine='${JSON.stringify(chart)}'><template data-item><button>Go</button></template></div>`).join("");
         await Deno.writeTextFile(`${dir}/shell/home.html`, `<section data-screen="home">${regions}</section>`);
@@ -217,7 +217,7 @@ Deno.test({
           seed: { item: [{ id: "one", state: "no", period: seed }] },
           routes: [{ path: "/", screen: "home", files: { html: "shell/home.html", css: "shell/home.css", handlers: Object.keys(handlers) } }],
         };
-        await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify(shell));
+        await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell));
         await Deno.writeTextFile(`${dir}/shell/home.css`, "");
         for (const [path, source] of Object.entries(handlers)) await Deno.writeTextFile(`${dir}/${path}`, source);
         await Deno.writeTextFile(`${dir}/shell/home.html`, `<section data-screen="home"><div data-live="item" data-filter="id=eq.one" data-machine='${JSON.stringify(chart)}'><button id="go">Go</button></div></section>`);

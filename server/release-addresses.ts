@@ -19,6 +19,7 @@ import * as cssTree from 'npm:css-tree@3.2.1'
 import { skeletonRoutes } from '../interpreter/preloads.js'
 import { hasStrip, stripRoutes } from '../interpreter/chrome.js'
 import { servesGuests } from '../interpreter/document.js'
+import { materializeShellTree } from '../load-shell.ts'
 import { compileCatalog } from '../interpreter/vendor/messages.js'
 
 const origin = 'https://release.invalid'
@@ -97,6 +98,7 @@ const ENTRY = /<script\b[^>]*\b(?:type="module"[^>]*\bsrc=|data-pronto-boot=)/
 
 /** Addresses `out` in place and rewrites its entries to their release. */
 export async function addressRelease(out: string, options: AddressOptions = {}): Promise<Release> {
+  await materializeShellTree(out, { inlineSeed: false })
   const files = new Map<string, Uint8Array>()
   const entries: string[] = []
   const decoder = new TextDecoder('utf-8', { fatal: true })

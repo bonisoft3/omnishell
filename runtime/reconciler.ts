@@ -1372,18 +1372,45 @@ export function emitNativeHostRuntimeJs(): string {
       (["8", "9", "a", "b"][Math.floor(Math.random() * 4)]) + randomHex(3) + "-" + randomHex(12);
   }
 
+  function parseSeedJsonl(raw, name) {
+    const out = [];
+    const lines = String(raw).split("\\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      try {
+        out.push(JSON.parse(line));
+      } catch (err) {
+        throw new Error("Invalid JSONL seed " + name + ":" + (i + 1) + ": " + (err && err.message ? err.message : String(err)));
+      }
+    }
+    return out;
+  }
+
+  function applySeeds(tableName, seedRows) {
+    if (!Array.isArray(seedRows)) return;
+    const existing = readTable(tableName);
+    if (existing.length === 0) {
+      const pk = entityPks[tableName] || "id";
+      for (const r of seedRows) {
+        const rk = r[pk] || "default";
+        writeRow(tableName, rk, r, "");
+      }
+    }
+  }
+
   // Seed declared local rows (e.g. play_session, print_config, device) on first boot if absent.
   if (shell.seed && typeof shell.seed === "object") {
     for (const [tableName, seedRows] of Object.entries(shell.seed)) {
-      if (!Array.isArray(seedRows)) continue;
-      const existing = readTable(tableName);
-      if (existing.length === 0) {
-        const pk = entityPks[tableName] || "id";
-        for (const r of seedRows) {
-          const rk = r[pk] || "default";
-          writeRow(tableName, rk, r, "");
-        }
-      }
+      applySeeds(tableName, seedRows);
+    }
+  }
+  if (shell.seedFiles && typeof shell.seedFiles === "object") {
+    for (const [tableName, seedPath] of Object.entries(shell.seedFiles)) {
+      if (shell.seed && Object.prototype.hasOwnProperty.call(shell.seed, tableName)) continue;
+      const raw = readCachedAsset(String(seedPath));
+      if (!raw) throw new Error("Missing seed in cache: " + seedPath);
+      applySeeds(tableName, parseSeedJsonl(raw, seedPath));
     }
   }
   const bootDevice = readTable("device")[0];

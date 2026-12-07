@@ -40,7 +40,6 @@ import {
 import { screenEnv } from "../interpreter/fragment.js";
 import { drawStrip, hasStrip, offersSignin, signinBox } from "../interpreter/chrome.js";
 import { resolveMachineMarkup } from "../interpreter/lint.ts";
-import { load as parseYaml } from "../interpreter/vendor/js-yaml.js";
 import { cssRules, hasSurfaceRules, mergeSheets, routeSheet, unstyledWidgets, type VRoot } from "./visibility.ts";
 
 export type BatteryAppReport = {
@@ -150,7 +149,8 @@ export async function runStorybookBatteryForApp(
   const i18n = await appI18n(appUrl);
 
   const chartBindings = await appChartBindings(appUrl);
-  const shellCfg = parseYaml(await Deno.readTextFile(join(appDir, "shell/shell.yaml"))) as {
+  const { loadShell } = await import("../load-shell.ts");
+  const shellCfg = await loadShell(appDir, { inlineSeed: false }) as {
     routes?: { nav?: unknown }[];
     auth?: unknown;
   };

@@ -43,6 +43,7 @@
       "terminal.cue",
       "project-native.ts",
       "read-markup.ts",
+      "load-shell.ts",
       "render-documents.ts",
       "server/**/*",
       "offline-first-sw.js"
@@ -155,6 +156,7 @@
           "terminal.cue",
           "project-native.ts",
           "read-markup.ts",
+          "load-shell.ts",
           "render-documents.ts",
           "server/**/*",
           "offline-first-sw.js",
@@ -202,6 +204,7 @@
               "instrument.ts",
               "project-native.ts",
               "read-markup.ts",
+              "load-shell.ts",
               "render-documents.ts",
               "server/**/*",
               "runtime/**/*",
@@ -320,6 +323,7 @@
           "terminal.cue",
           "project-native.ts",
           "read-markup.ts",
+          "load-shell.ts",
           "render-documents.ts",
           "server/**/*",
           "offline-first-sw.js"
@@ -362,6 +366,7 @@
           "terminal.cue",
           "project-native.ts",
           "read-markup.ts",
+          "load-shell.ts",
           "render-documents.ts",
           "server/**/*",
           "offline-first-sw.js"
@@ -404,6 +409,7 @@
           "terminal.cue",
           "project-native.ts",
           "read-markup.ts",
+          "load-shell.ts",
           "render-documents.ts",
           "server/**/*",
           "offline-first-sw.js"

@@ -28,7 +28,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   })
 
   /** A shell.yaml of the given tier, with whatever else the case declares. */
-  const tier = (server: boolean, yaml = "") => tiersFrom(`server: ${server}\n${yaml}`)
+  const tier = (server: boolean, extra: Record<string, unknown> = {}) => tiersFrom({ server, ...extra })
 
   /** A reader that records every query and answers from a table of canned rows. */
   const reader = (answers: Record<string, Record<string, unknown>[]> = {}) => {
@@ -97,7 +97,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   it("does not retry immutable seed holes or failed API reads", async () => {
     const plans = [plan("/a/:id", "id", "a", "id")]
     const unavailable = reader()
-    const result = await resolveReadyParams(plans, tier(false, "local:\n  a: device\n"), unavailable.api, 1000)
+    const result = await resolveReadyParams(plans, tier(false, { local: { a: "device" } }), unavailable.api, 1000)
     expect(result.unresolved).toEqual([{ route: "/a/:id", param: "id" }])
     expect(unavailable.calls).toEqual([])
     await expect(resolveReadyParams(plans, tier(true), unavailable.api, 1000)).rejects.toThrow("502")
@@ -127,35 +127,17 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   })
 
   it("reads the tier off shell.yaml: the server fact, and the local tables with their seed", () => {
-    const device = tier(false, "local:\n  theme: tab\nseed:\n  theme:\n    - id: light\n")
+    const device = tier(false, { local: { theme: "tab" }, seed: { theme: [{ id: "light" }] } })
     expect(device).toEqual({ local: { theme: "tab" }, seed: { theme: [{ id: "light" }] }, server: false })
     // pronto emits `local:` and `seed:` only when non-empty, so their absence
     // is the emitted statement that every table is a server one; `server:` is
     // always emitted, and a file without it is not a shell.yaml.
-    expect(() => tiersFrom("local:\n  theme: tab\n")).toThrow("no server:")
+    expect(() => tiersFrom({ local: { theme: "tab" } })).toThrow("no server:")
     expect(tier(true)).toEqual({ local: {}, seed: {}, server: true })
   })
 
   it("resolves a device table from its seed and never asks the API", async () => {
-    const tiers = tier(
-      false,
-      [
-        "local:",
-        "  theme: tab",
-        "  reading: device",
-        "seed:",
-        "  theme:",
-        "    - id: light",
-        "    - id: dark",
-        "  reading:",
-        "    - id: r1",
-        "      pos: 3",
-        "    - id: r2",
-        "      pos: 7",
-        "    - id: r3",
-        "      pos: 5",
-      ].join("\n"),
-    )
+    const tiers = tier(false, { local: { theme: "tab", reading: "device" }, seed: { theme: [{ id: "light" }, { id: "dark" }], reading: [{ id: "r1", pos: 3 }, { id: "r2", pos: 7 }, { id: "r3", pos: 5 }] } })
     const { api, calls } = reader()
     const { params, unresolved } = await resolveParams(
       [
@@ -176,7 +158,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   })
 
   it("a device table with no seed row is a reported hole", async () => {
-    const tiers = tier(false, "local:\n  theme: tab\n")
+    const tiers = tier(false, { local: { theme: "tab" } })
     const { api, calls } = reader()
     const { params, unresolved } = await resolveParams([plan("/theme/:theme", "theme", "theme", "id")], tiers, api)
     expect(params.size).toBe(0)
@@ -196,7 +178,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   it("a read the store computes on the server goes through the API even over a device table", async () => {
     // fragment.js translates neither an fts expression nor an embed path, so the
     // terminal reads those through /crud whatever the table's tier is.
-    const tiers = tier(false, "local:\n  article: tab\nseed:\n  article:\n    - id: a1\n      title: Dragons\n")
+    const tiers = tier(false, { local: { article: "tab" }, seed: { article: [{ id: "a1", title: "Dragons" }] } })
     // The words the index answers are read off the indexed column itself — a
     // tsvector prints its lexemes — never off a `title` the table may not have.
     const { api, calls } = reader({
@@ -217,7 +199,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
   })
 
   it("the whole region filter decides the tier, and an `is` binding reads locally", async () => {
-    const tiers = tier(false, "local:\n  note: tab\nseed:\n  note:\n    - id: n1\n      done: true\n")
+    const tiers = tier(false, { local: { note: "tab" }, seed: { note: [{ id: "n1", done: true }] } })
     const { api, calls } = reader({ note: [{ id: "srv" }] })
     const { params } = await resolveParams(
       [
@@ -255,7 +237,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
 
   it("a seed row that omits the column does not answer, and a cursor takes the extreme of the rest", async () => {
     // resolveParams's open-map rule: n1 omits pos, n4 carries it null.
-    const tiers = tier(false, "local:\n  note: tab\nseed:\n  note:\n    - id: n1\n    - id: n2\n      pos: 3\n    - id: n3\n      pos: 7\n    - id: n4\n      pos: null\n")
+    const tiers = tier(false, { local: { note: "tab" }, seed: { note: [{ id: "n1" }, { id: "n2", pos: 3 }, { id: "n3", pos: 7 }, { id: "n4", pos: null }] } })
     const { api, calls } = reader()
     const { params, unresolved } = await resolveParams(
       [
@@ -271,7 +253,7 @@ describe("check-visual param resolution follows the app's declared tier", () => 
     expect(params.get("/at/:pos")).toEqual({ pos: "3" })
     expect(unresolved).toEqual([])
     expect(calls).toEqual([])
-    const bare = tier(false, "local:\n  note: tab\nseed:\n  note:\n    - id: n1\n")
+    const bare = tier(false, { local: { note: "tab" }, seed: { note: [{ id: "n1" }] } })
     const r2 = await resolveParams([plan("/at/:pos", "pos", "note", "pos")], bare, api)
     expect(r2.unresolved).toEqual([{ route: "/at/:pos", param: "pos" }])
   })
@@ -312,40 +294,12 @@ describe("check-visual param resolution follows the app's declared tier", () => 
 
     // On device tier, narrowing by already-resolved :deck picks the matching card
     // and reports an unresolved hole (without falling back) when no card matches :deck.
-    const deviceMatching = tier(
-      false,
-      [
-        "local:",
-        "  card_set: device",
-        "  flashcard: device",
-        "seed:",
-        "  card_set:",
-        "    - id: deck-2",
-        "  flashcard:",
-        "    - set_id: deck-1",
-        "      front: wrong",
-        "    - set_id: deck-2",
-        "      front: right",
-      ].join("\n"),
-    )
+    const deviceMatching = tier(false, { local: { card_set: "device", flashcard: "device" }, seed: { card_set: [{ id: "deck-2" }], flashcard: [{ set_id: "deck-1", front: "wrong" }, { set_id: "deck-2", front: "right" }] } })
     const matched = await resolveParams(plans, deviceMatching, reader().api)
     expect(matched.unresolved).toEqual([])
     expect(matched.params.get("/explore/:deck/:card")).toEqual({ deck: "deck-2", card: "right" })
 
-    const deviceDisjoint = tier(
-      false,
-      [
-        "local:",
-        "  card_set: device",
-        "  flashcard: device",
-        "seed:",
-        "  card_set:",
-        "    - id: deck-2",
-        "  flashcard:",
-        "    - set_id: deck-1",
-        "      front: wrong",
-      ].join("\n"),
-    )
+    const deviceDisjoint = tier(false, { local: { card_set: "device", flashcard: "device" }, seed: { card_set: [{ id: "deck-2" }], flashcard: [{ set_id: "deck-1", front: "wrong" }] } })
     const disjoint = await resolveParams(plans, deviceDisjoint, reader().api)
     expect(disjoint.unresolved).toEqual([{ route: "/explore/:deck/:card", param: "card" }])
     expect(disjoint.params.get("/explore/:deck/:card")).toEqual({ deck: "deck-2" })

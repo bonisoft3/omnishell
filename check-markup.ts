@@ -31,8 +31,8 @@
 // exit 1 when any finding is reported.
 
 import { DOMParser } from "npm:linkedom@0.18.15";
+import { loadShell } from "./load-shell.ts";
 import { parseMarkup } from "./interpreter/markup.js";
-import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import {
   behaviorLint,
   type Entity,
@@ -303,7 +303,7 @@ export function schemaFindings(schema: Record<string, SchemaEntity>): Finding[] 
       if (u.where !== undefined && parseFilterSpec(u.where) === null) {
         out.push({
           severity: "error",
-          path: "shell/shell.yaml",
+          path: "shell/shell.json",
           message: `"${table}" uniques "${u.name}" where "${u.where}" is outside the translatable fragment subset`,
         });
       }
@@ -347,12 +347,12 @@ async function serverHatchRoutes(appDir: URL): Promise<Set<string>> {
 export async function checkApp(appDir: URL): Promise<Checked> {
   let shell: Shell;
   try {
-    shell = parseYaml(await Deno.readTextFile(new URL("shell/shell.yaml", appDir))) as Shell;
+    shell = await loadShell(appDir, { inlineSeed: false }) as Shell;
   } catch (err) {
     // The one file this check cannot do without. Unreadable or malformed, it
     // is a finding in the format the verb reads rather than a stack trace: a
     // run that cannot read the schema has graded nothing.
-    return { findings: [{ severity: "error", path: "shell/shell.yaml", message: said(err) }], checked: 0 };
+    return { findings: [{ severity: "error", path: ".pronto/shell/index.json", message: said(err) }], checked: 0 };
   }
   const schema = shell.schema;
   const routes = shell.routes;
@@ -363,8 +363,8 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     return {
       findings: [{
         severity: "error",
-        path: "shell/shell.yaml",
-        message: `no ${schema === undefined ? "schema" : "routes"}: in shell.yaml; run plugins/pronto/write.ts`,
+        path: "shell/shell.json",
+        message: `no ${schema === undefined ? "schema" : "routes"}: in shell.json; run plugins/pronto/write.ts`,
       }],
       checked: 0,
     };
@@ -406,10 +406,10 @@ export async function checkApp(appDir: URL): Promise<Checked> {
       ),
     );
   }
-  for (const why of unhandledRaises(sites, units)) findings.push({ severity: "error", path: "shell/shell.yaml", message: why });
+  for (const why of unhandledRaises(sites, units)) findings.push({ severity: "error", path: "shell/shell.json", message: why });
   // A declared conversion no link names is one Google expects and never hears.
   for (const name of links.filter((n) => !linked.has(n))) {
-    findings.push({ severity: "error", path: "shell/shell.yaml", message: `link conversion "${name}" is declared, and no screen's <a data-conversion="${name}"> reports it` });
+    findings.push({ severity: "error", path: "shell/shell.json", message: `link conversion "${name}" is declared, and no screen's <a data-conversion="${name}"> reports it` });
   }
   return { findings, checked: paths.size };
 }
@@ -431,7 +431,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   const want = [
     // The schema's own, before any screen: the partial unique that witnesses
     // nothing because nothing can read its predicate.
-    'shell.yaml: "note" uniques "one-pinned" where "title=fts.rain" is outside the translatable fragment subset',
+    'shell.json: "note" uniques "one-pinned" where "title=fts.rain" is outside the translatable fragment subset',
     "arity.html: template[data-item] in [data-live=\"note\"] holds 2 elements",
     'behavior.html: data-machine: "ledger.stamp" is outputOnly, and an assign writes it',
     'behavior.html: data-machine: "ledger.code" is immutable, and an effect\'s update writes it',
@@ -441,7 +441,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     "control.html: <button class=\"act\"> is wired to nothing",
     'format.html: data-text-format="number" reads {title}, which is text on "note"',
     'format.html: data-text-format="number" reads {body}, which is text on "detail"',
-    'hatch.html: data-hatch="ghost" names no unit in shell.yaml',
+    'hatch.html: data-hatch="ghost" names no unit in shell.json',
     'hatch.html: data-hatch="oracle" is fed the row of "note", which its ports do not read (reads: detail)',
     'hatch.html: data-hatch="oracle" handles "echo", which its ports do not raise (raises: answer, verdict)',
     'hatch.html: data-hatch="oracle" binds no data-prop-body, a key of its memo',
@@ -449,7 +449,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'kinds.html: region "note": data-when="kind=eq.quote": "quote" is not a declarable kind (note, link)',
     'link.html: <a href="/note/um"> writes an internal path by hand',
     'link.html: <a href="#/note/um"> writes an internal path by hand',
-    'link.html: data-route="ghost" names no route in shell.yaml',
+    'link.html: data-route="ghost" names no route in shell.json',
     'link.html: data-route="detail" fills no :id of "/note/:id"',
     'link.html: data-param-id on data-route="sound" names no :param of "/"',
     'machine.html: data-machine: "missing" name no module under shell/handlers/',
@@ -459,7 +459,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'slot.html: slot region "note" (filter "kind=eq.note") may bind more than one row',
     'unknown.html: reads "ghost", which the emitted schema does not declare',
     'writes.html: region "note": "step" is written in 2 spellings',
-    'shell.yaml: unit "oracle" raises "verdict", which no data-hatch mount handles',
+    'shell.json: unit "oracle" raises "verdict", which no data-hatch mount handles',
   ];
   const orchestrated = got.length === want.length && want.every((w, i) => got[i].startsWith(w));
   if (!orchestrated) {

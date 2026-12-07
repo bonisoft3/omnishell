@@ -31,7 +31,13 @@ const withCopy = async (change: (app: string) => Promise<void>, use: (app: URL) 
         } else await Deno.copyFile(new URL(path, APP), `${app}/${path}`)
       }
     }
-    for (const dir of ["shell/", "messages/"]) {
+    for (const dir of ["shell/", "messages/", ".pronto/shell/"]) {
+      try {
+        await Deno.stat(new URL(dir, APP))
+      } catch (e) {
+        if (e instanceof Deno.errors.NotFound) continue
+        throw e
+      }
       await Deno.mkdir(`${app}/${dir}`, { recursive: true })
       await copy(dir)
     }
@@ -172,7 +178,9 @@ describe("a prerendered document", () => {
   // emitted only where it differs, is what a reader sees after the dash.
   it("ends its title in the app's display name when the shell carries one", async () => {
     await withCopy(async (app) => {
-      const shell = `${app}/shell/shell.json`
+      const splitIndex = `${app}/.pronto/shell/index.json`
+      const legacy = `${app}/shell/shell.json`
+      const shell = await Deno.stat(splitIndex).then(() => splitIndex, () => legacy)
       await Deno.writeTextFile(shell, JSON.stringify({ ...JSON.parse(await Deno.readTextFile(shell)), title: "Truco" }))
     }, async (app) => {
       const d = parseHTML((await renderDocuments(app, ORIGIN)).get("/ca/regles")!).document

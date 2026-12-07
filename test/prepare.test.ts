@@ -27,7 +27,7 @@ Deno.test('file preparation preserves release bytes from a relocated installatio
   try {
     const omni = path.join(root, 'installed omnishell')
     await Deno.mkdir(omni)
-    for (const dir of ['server', 'interpreter', 'components']) await cp(path.join(installed, dir), path.join(omni, dir), { recursive: true })
+    for (const entry of ['server', 'interpreter', 'components', 'load-shell.ts']) await cp(path.join(installed, entry), path.join(omni, entry), { recursive: true })
     const direct = await fixture(root, 'direct')
     const external = await fixture(root, 'external')
     const binding = { htmlSuffix: '.txt', iceServers: [{ urls: 'stun:example.invalid' }] }

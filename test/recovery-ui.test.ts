@@ -229,7 +229,7 @@ Deno.test("checkI18n requires CHROME_KEYS.recovery only when shell.auth.recovery
 			routes: [{ path: "/", screen: "home", files: { html: "shell/screens/home.html", css: "shell/screens/home.css" } }],
 			auth: { required: false, providers: [], recovery: { delay: "24h", codes: true } },
 		};
-		await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify(baseShell));
+		await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(baseShell));
 		await Deno.writeTextFile(`${dir}/messages/en.json`, JSON.stringify({}));
 		await Deno.writeTextFile(`${dir}/messages/es.json`, JSON.stringify({}));
 		const { findings: missing } = await checkApp(pathToFileURL(dir + "/"));

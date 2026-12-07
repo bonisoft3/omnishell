@@ -6,6 +6,7 @@ import { expandTemplates } from "./expand-templates.ts";
 import { parseHTML } from "npm:linkedom@0.18.15";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadShell } from "./load-shell.ts";
 
 type Status = "satisfied" | "violation" | "unchecked";
 export type Obligation = AriaObligation | {
@@ -227,7 +228,7 @@ export function analyzeScreen(path: string, html: string, styles: Record<string,
 
 type Route = { screen: string; files: { html: string; css: string; shared?: string[]; renderers?: string[] } };
 export async function checkApp(appDir: URL): Promise<Report> {
-  const shell = JSON.parse(await Deno.readTextFile(new URL("shell/shell.json", appDir))) as { routes: Route[]; cortex?: { actors?: Record<string, unknown> } };
+  const shell = await loadShell(appDir, { inlineSeed: false }) as { routes: Route[]; cortex?: { actors?: Record<string, unknown> } };
   const obligations: Obligation[] = [];
   for (const route of shell.routes) {
     const path = route.files.html.replace(/^\//, "");

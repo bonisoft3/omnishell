@@ -47,7 +47,6 @@
 
 import fc from "npm:fast-check@4.11.0";
 import { sharedInputs, type PropertyFor } from "./battery-inputs.ts";
-import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import { buildEndowments, ensureSes, evaluateCaged, SAFE_ENDOWMENTS } from "./interpreter/jessie.js";
 import { type BehaviorField, machineRegions, resolveMachineMarkup, scanScreen } from "./interpreter/lint.ts";
 import { machineCandidates, RESERVED_LEAVES } from "./interpreter/fragment.js";
@@ -59,6 +58,7 @@ import {
   selfTest as arbitrarySelfTest,
 } from "./arbitrary.ts";
 import { fuelMeter, instrument, METER, selfTest as instrumentSelfTest } from "./instrument.ts";
+import { loadShell } from "./load-shell.ts";
 
 type Finding = { severity: string; path: string; message: string };
 type BatteryInput = { state: unknown; event: unknown };
@@ -517,23 +517,23 @@ export type Checked = { findings: Finding[]; exercised: Exercised[] };
 export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promise<Checked> {
   let shell: Shell;
   try {
-    shell = parseYaml(await Deno.readTextFile(new URL("shell/shell.yaml", appDir))) as Shell;
+    shell = await loadShell(appDir, { inlineSeed: false }) as Shell;
   } catch (err) {
     // The one file this check cannot do without. Unreadable or malformed, it
     // is a finding in the format the verb reads rather than a stack trace: a
     // run that cannot enumerate has exercised nothing.
-    return { findings: [{ severity: "error", path: "shell/shell.yaml", message: said(err) }], exercised: [] };
+    return { findings: [{ severity: "error", path: ".pronto/shell/index.json", message: said(err) }], exercised: [] };
   }
   const schema = shell.schema;
   if (schema === undefined) {
-    // An emitted key, so its absence is a file that is not a shell.yaml rather
+    // An emitted key, so its absence is a file that is not a shell.json rather
     // than an app that declares no entities — and every generator below would
     // be drawing from nothing.
     return {
       findings: [{
         severity: "error",
-        path: "shell/shell.yaml",
-        message: "no schema: in shell.yaml; run plugins/pronto/write.ts",
+        path: "shell/shell.json",
+        message: "no schema: in shell.json; run plugins/pronto/write.ts",
       }],
       exercised: [],
     };
@@ -614,7 +614,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
     // and a run that drew an empty world would report every module sound.
     findings.push({
       severity: "error",
-      path: "shell/shell.yaml",
+      path: "shell/shell.json",
       message: `${handlers.size} module(s) declared and no table in schema: to draw a world from`,
     });
   } else {
@@ -626,7 +626,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
         // reference that would have said which literals does not exist.
         findings.push({
           severity: "error",
-          path: "shell/shell.yaml",
+          path: "shell/shell.json",
           message: `a route lists ${path}, which no screen names`,
         });
         continue;
@@ -649,7 +649,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       if (entity === undefined) {
         findings.push({
           severity: "error",
-          path: "shell/shell.yaml",
+          path: "shell/shell.json",
           message: `validations "${name}" is filed under "${table}", which the emitted schema does not declare`,
         });
         continue;

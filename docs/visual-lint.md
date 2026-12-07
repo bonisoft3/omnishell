@@ -12,7 +12,7 @@ suite, running an app's Jessie modules with no page at all.
 
 ## What it checks
 
-[`check-visual.ts`](../check-visual.ts) opens every route in `shell/shell.yaml`
+[`check-visual.ts`](../check-visual.ts) opens every route in `.pronto/shell/`
 against the running app at phone, tablet, laptop and desktop sizes, waits for each to settle, and
 runs the shared checks in [`src/lint/playwright/checks/`](../src/lint/playwright/checks/)
 plus a placeholder scan of its own. Findings are `{severity, path, message}`,

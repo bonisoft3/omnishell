@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { parseHTML } from 'linkedom'
 import { appRenderer } from '../server/worker-document.ts'
+import { loadShell } from '../load-shell.ts'
 
 Deno.test('Golaberto team and player stream their heading before local folds settle', async () => {
   const root = new URL('../../../apps/golaberto/', import.meta.url)
@@ -15,9 +16,13 @@ Deno.test('Golaberto team and player stream their heading before local folds set
   await collect('shell/')
   await collect('messages/')
   assets['/index.html'] = await Deno.readTextFile(new URL('shell/index.html', root))
-  const cfg = JSON.parse(assets['/shell/shell.json'])
+  const cfg = await loadShell(root, { inlineSeed: false }) as {
+    routes: Array<{ screen: string; streamMutationPrefix?: boolean }>
+    schema: Record<string, { fields: Array<{ name: string }> }>
+  }
+  assets['/shell/shell.json'] = JSON.stringify(cfg)
   // Exercise emitted opt-ins, rather than changing route configuration in the test.
-  for (const screen of ['equipe', 'jogador']) assert.equal(cfg.routes.find((r: {screen: string}) => r.screen === screen).streamMutationPrefix, true)
+  for (const screen of ['equipe', 'jogador']) assert.equal(cfg.routes.find((r) => r.screen === screen)?.streamMutationPrefix, true)
   const keys = ['fetch', 'location', 'localStorage', 'CSS', 'requestAnimationFrame', '__mechaClient', '__prontoViews']
   const saved = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
   try {

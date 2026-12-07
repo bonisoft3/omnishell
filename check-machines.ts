@@ -345,7 +345,7 @@ function resolveParams(
   cluster: Cluster,
 ): Record<string, string> {
   const { path } = route;
-  if (path === undefined) throw new Error(`shell.yaml route "${route.screen}" states no path`);
+  if (path === undefined) throw new Error(`shell.json route "${route.screen}" states no path`);
   const { plans, unplanned } = paramPlans([{ path }], { [path]: html });
   const params: Record<string, string> = {};
   // The walk is of the bare address: an optional `:name?` is blank there, and

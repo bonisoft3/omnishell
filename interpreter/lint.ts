@@ -1134,7 +1134,7 @@ export function hatchLint(sites: HatchSite[], units: Record<string, UnitPorts>):
   for (const s of sites) {
     const unit = units[s.unit];
     if (unit === undefined) {
-      out.push(`data-hatch="${s.unit}" names no unit in shell.yaml`);
+      out.push(`data-hatch="${s.unit}" names no unit in shell.json`);
       continue;
     }
     if (s.table !== undefined && !unit.ports.reads.includes(s.table)) {
@@ -1775,7 +1775,7 @@ export function linkLint(html: string, routes: LinkRoute[], serverRoutes: Readon
     if (PLACEHOLDER.test(screen)) continue;
     const route = byScreen.get(screen);
     if (route === undefined) {
-      out.push(`data-route="${screen}" names no route in shell.yaml`);
+      out.push(`data-route="${screen}" names no route in shell.json`);
       continue;
     }
     const holes = holesOf(route.path, { required: true });

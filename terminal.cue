@@ -1,6 +1,6 @@
 // The virtual terminal, published as CUE: omnishell's unconfigured shell for
 // one app — the entry page and the static-file wiring the cluster's proxy
-// serves, against default entrypoints (shell/shell.yaml, the interpreter at
+// serves, against default entrypoints (.pronto/shell/, the interpreter at
 // /omnishell/interpreter/). Configure or override by unification; pin or fork
 // this package to version the terminal independently of the app.
 @extern(embed)
@@ -474,7 +474,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// it, so deferring it moves a first paint later by its whole chain.
 		// What stays off loads only on a path a first paint does not take:
 		// storybook.js under ?storybook, ses when a handler first runs,
-		// js-yaml for a shell.yaml config, morphlex when a template changes
+		// js-yaml for legacy YAML shell configs, morphlex when a template changes
 		// under a mounted screen, kinetic, prng and game-inputs for a kinetic
 		// child and its mount, its sound seat, the rollback session, its channel and GGRS for
 		// a duel, and the
@@ -567,6 +567,14 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		messages: [...#Path]
 		messages: *[] | [...#Path]
 
+		// Split shell config fragments emitted by pronto under `.pronto/shell/`.
+		shellSchemaTables: [...string]
+		shellSchemaTables: *[] | [...string]
+		shellRouteScreens: [...string]
+		shellRouteScreens: *[] | [...string]
+		shellSeedTables:   [...string]
+		shellSeedTables:   *[] | [...string]
+
 		// The addresses answered with a document rendered before any request
 		// (render-documents.ts), each at documents<address>/index.html in the
 		// app's tree and served where a door resolving `{path}/index.html`
@@ -652,8 +660,16 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 				}
 				{file: T.surface.boot, target: "/srv/\(T.surface.boot)", watch: true}
 				{file: T.surface.sw, target: "/srv/\(T.surface.sw)", watch: true}
-				{file: "shell/shell.yaml", target: "/srv/shell/shell.yaml", watch: true}
-				{file: "shell/shell.json", target: "/srv/shell/shell.json", watch: true}
+				{file: ".pronto/shell/index.json", target: "/srv/.pronto/shell/index.json", watch: true}
+				for t in T.surface.shellSchemaTables {
+					{file: ".pronto/shell/schema/\(t).json", target: "/srv/.pronto/shell/schema/\(t).json", watch: true}
+				}
+				for s in T.surface.shellRouteScreens {
+					{file: ".pronto/shell/routes/\(s).json", target: "/srv/.pronto/shell/routes/\(s).json", watch: true}
+				}
+				for t in T.surface.shellSeedTables {
+					{file: ".pronto/shell/seed/\(t).jsonl", target: "/srv/shell/seed/\(t).jsonl", watch: true}
+				}
 				{file: "shell/design.css", target: "/srv/shell/design.css", watch: true}
 			],
 			[for s in T.surface.screens for kind in ["html", "css"] {
@@ -703,7 +719,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 				watch:  true
 			}],
 			[for a in T.surface.documents {
-				file:   "documents\(strings.TrimSuffix(a, "/"))/index.html"
+				file:   ".pronto/documents\(strings.TrimSuffix(a, "/"))/index.html"
 				target: "/srv\(strings.TrimSuffix(a, "/"))/index.html"
 				watch:  true
 			}],

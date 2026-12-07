@@ -53,7 +53,7 @@ Deno.test("markup host-DOM ownership requires manifest declaration and selection
       [{ checkout: {} }, [{ path: "/print", screen: "print" }], false],
       [{ checkout: {} }, [{ path: "/print", screen: "print", hatches: ["checkout"] }, { path: "/other", screen: "print" }], false],
     ] as const) {
-      await Deno.writeTextFile(new URL("shell/shell.yaml", app), JSON.stringify({ schema: {}, hostDom, routes: routes.map(route => ({ ...route, files: { html: "shell/screens/print.html" } })) }));
+      await Deno.writeTextFile(new URL("shell/shell.json", app), JSON.stringify({ schema: {}, hostDom, routes: routes.map(route => ({ ...route, files: { html: "shell/screens/print.html" } })) }));
       const result = await checkApp(app);
       assertEquals(result.checked, 1);
       assertEquals(result.findings.length === 0, accepted, JSON.stringify(result.findings));
@@ -70,7 +70,7 @@ Deno.test("markup accepts the exact server hatch URL while shell routes still re
   const screen = "shell/screens/chat.html";
   try {
     await Deno.mkdir(new URL("shell/screens/", app), { recursive: true });
-    await Deno.writeTextFile(new URL("shell/shell.yaml", app), JSON.stringify({ schema: {}, routes: [{ path: "/chat", screen: "chat", files: { html: screen } }] }));
+    await Deno.writeTextFile(new URL("shell/shell.json", app), JSON.stringify({ schema: {}, routes: [{ path: "/chat", screen: "chat", files: { html: screen } }] }));
     const paths = ["/browser", "/browser/extra", "/browser?job=x", "/unknown", "/chat"];
     await Deno.writeTextFile(new URL(screen, app), paths.map(path => `<a href="${path}">Open</a>`).join(""));
     assertEquals((await checkApp(app)).findings.length, 5);

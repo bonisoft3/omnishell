@@ -13,7 +13,6 @@
 
 import { parseHTML } from "npm:linkedom@0.18.15";
 import "npm:fake-indexeddb@6.2.8/auto";
-import { load as parseYaml } from "../interpreter/vendor/js-yaml.js";
 import { screenEnv } from "../interpreter/fragment.js";
 import { type Call, fakeDataSync, type FakeDataSync } from "./data-sync-fake.ts";
 import "../interpreter/vendor/ses.umd.min.js";
@@ -151,16 +150,13 @@ export type Cluster = {
 const shellCache = new Map<string, Promise<Record<string, unknown>>>();
 
 function appShell(appDir: URL): Promise<Record<string, unknown>> {
-  const url = new URL("shell/shell.yaml", appDir).href;
+  const url = appDir.href;
   const hit = shellCache.get(url);
   if (hit !== undefined) return hit;
-  const loaded = Deno.readTextFile(new URL(url)).then(
-    (text) => parseYaml(text) as Record<string, unknown>,
-    (err) => {
-      shellCache.delete(url);
-      throw err;
-    },
-  );
+  const loaded = import("../load-shell.ts").then(({ loadShell }) => loadShell(appDir, { inlineSeed: true })).catch((err) => {
+    shellCache.delete(url);
+    throw err;
+  });
   shellCache.set(url, loaded);
   return loaded;
 }

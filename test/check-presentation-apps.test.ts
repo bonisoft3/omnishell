@@ -1,11 +1,15 @@
 import { analyzeScreen, checkApp } from "../check-presentation.ts";
 import { resolveMachineMarkup } from "../interpreter/lint.ts";
+import { loadShell } from "../load-shell.ts";
 import { assertEquals } from "jsr:@std/assert@1.0.19";
 
 Deno.test("a synthetic selector on the Snapcards tree leaves removal unchecked", async () => {
   const root = new URL("../../../apps/snapcards/", import.meta.url);
-  const shell = JSON.parse(await Deno.readTextFile(new URL("shell/shell.json", root)));
-  const route = shell.routes.find((r: { screen: string }) => r.screen === "generate");
+  const shell = await loadShell(root, { inlineSeed: false }) as {
+    routes: { screen: string; files: { html: string; css: string } }[];
+    cortex: { actors?: Record<string, unknown> };
+  };
+  const route = shell.routes.find((r) => r.screen === "generate")!;
   const html = resolveMachineMarkup(await Deno.readTextFile(new URL(route.files.html, root)), shell.cortex.actors, route.screen);
   const css = await Deno.readTextFile(new URL(route.files.css, root));
   const marker = '.studio-container[data-status="failed"] { color: red; }';

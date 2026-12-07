@@ -134,6 +134,7 @@ _omnishell: bayt.#project & {
 				"instrument.ts",
 				"project-native.ts",
 				"read-markup.ts",
+				"load-shell.ts",
 				// The two renderers the tests import: the one a build runs and
 				// the one a cluster serves.
 				"render-documents.ts",
@@ -156,7 +157,7 @@ _omnishell: bayt.#project & {
 		// omnishell has no separate integration suite.
 		"test": sayt.test & mise.exec & {
 			srcs: exclude: _monorepoOnlyTests
-			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
+			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "load-shell.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
 			cmd: _smokeCmd
 		}
 
@@ -166,7 +167,7 @@ _omnishell: bayt.#project & {
 		// (no docker socket needed).
 		"integrate": sayt.integrate & mise.exec & {
 			srcs: exclude: _monorepoOnlyTests
-			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
+			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "load-shell.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
 			dockerfile: {
 				from: ref: ":build"
 			}
@@ -282,6 +283,7 @@ _runtimeTree: [
 	"test/storybook-injector.ts",
 	"test/canonical.ts",
 	"check-visual.ts",
+	"load-shell.ts",
 	"base-url.ts",
 	"read-markup.ts",
 	"render-documents.ts",

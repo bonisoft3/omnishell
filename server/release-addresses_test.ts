@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { parseHTML } from 'npm:linkedom@0.18.15'
 import { addressRelease, parseIceServers } from './release-addresses.ts'
+import { loadShell } from '../load-shell.ts'
 import { compileCatalog } from '../interpreter/vendor/messages.js'
 
 const cfg = { routes: [{ path: '/regras', nav: { label: 'Regras' }, files: { html: 'shell/screens/regras.html', css: 'shell/screens/regras.css' } }] }
@@ -152,5 +153,113 @@ Deno.test('ICE servers are RTCIceServer entries or refused', () => {
   assert.deepEqual(parseIceServers('[]'), [])
   for (const text of ['{"urls":"stun:a"}', '["stun:a"]', '[{"url":"stun:a"}]', '[{"urls":[]}]', '[{"urls":"turn:b","credential":1}]']) {
     assert.throws(() => parseIceServers(text), /not a list of RTCIceServer/, text)
+  }
+})
+
+Deno.test('split .pronto/shell is assembled with seedFiles and addressed /shell/seed/*.jsonl', async () => {
+  const out = await tree()
+  try {
+    await Deno.remove(path.join(out, 'shell/shell.json'))
+    await Deno.mkdir(path.join(out, '.pronto/shell/routes'), { recursive: true })
+    await Deno.mkdir(path.join(out, '.pronto/shell/schema'), { recursive: true })
+    await Deno.mkdir(path.join(out, '.pronto/shell/seed'), { recursive: true })
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/index.json'), JSON.stringify({
+      tables: ['notes'],
+      routeOrder: ['regras'],
+      seedTables: ['notes'],
+    }))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/routes/regras.json'), JSON.stringify(cfg.routes[0]))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/schema/notes.json'), JSON.stringify({ durability: 'device', fields: [{ name: 'id', type: 'text', pk: true }] }))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/seed/notes.jsonl'), `${JSON.stringify({ id: '1' })}\n${JSON.stringify({ id: '2' })}\n`)
+
+    await Deno.mkdir(path.join(out, 'shell/seed'), { recursive: true })
+    await Deno.writeTextFile(path.join(out, 'shell/seed/notes.jsonl'), '{"id":"stale"}\n')
+    const release = await addressRelease(out)
+    const addressedShell = JSON.parse(await Deno.readTextFile(path.join(out, release.imports['/shell/shell.json'])))
+    assert.equal(addressedShell.seed, undefined)
+    assert.deepEqual(addressedShell.seedFiles, { notes: '/shell/seed/notes.jsonl' })
+    assert.equal(addressedShell.routeOrder, undefined)
+    assert.equal(addressedShell.seedTables, undefined)
+    assert.deepEqual(addressedShell.routes, cfg.routes)
+    assert.equal(await Deno.readTextFile(path.join(out, release.imports['/shell/seed/notes.jsonl'])), '{"id":"1"}\n{"id":"2"}\n')
+    assert.equal(await Deno.stat(path.join(out, '.pronto')).catch(() => null), null)
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+})
+
+Deno.test('materializeShellTree rejects missing declared seed assets without creating shell/seed or removing .pronto/shell', async () => {
+  const out = await tree()
+  try {
+    await Deno.remove(path.join(out, 'shell/shell.json'))
+    await Deno.mkdir(path.join(out, '.pronto/shell/routes'), { recursive: true })
+    await Deno.mkdir(path.join(out, '.pronto/shell/schema'), { recursive: true })
+    await Deno.mkdir(path.join(out, '.pronto/shell/seed'), { recursive: true })
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/index.json'), JSON.stringify({
+      tables: ['notes', 'other'],
+      routeOrder: ['regras'],
+      seedTables: ['notes', 'other'],
+    }))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/routes/regras.json'), JSON.stringify(cfg.routes[0]))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/schema/notes.json'), JSON.stringify({ durability: 'device', fields: [] }))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/schema/other.json'), JSON.stringify({ durability: 'tab', fields: [] }))
+    await Deno.writeTextFile(path.join(out, '.pronto/shell/seed/other.jsonl'), '{"id":"1"}\n')
+    await assert.rejects(() => addressRelease(out), /missing declared seed asset for notes: \/shell\/seed\/notes\.jsonl/)
+    assert.ok((await Deno.stat(path.join(out, '.pronto/shell/index.json'))).isFile)
+    assert.equal(await Deno.stat(path.join(out, 'shell/seed')).catch(() => null), null)
+    await Deno.mkdir(path.join(out, 'shell/seed'))
+    await Deno.writeTextFile(path.join(out, 'shell/seed/notes.jsonl'), '{"id":"stale"}\n')
+    await assert.rejects(() => addressRelease(out), /missing declared seed asset for notes/)
+    assert.ok((await Deno.stat(path.join(out, '.pronto/shell/index.json'))).isFile)
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+})
+
+Deno.test('assembleShellFromDir rejects missing schema directory, missing table schema, and stray schema fragments', async () => {
+  const dir = await Deno.makeTempDir()
+  try {
+    await Deno.mkdir(path.join(dir, '.pronto/shell/routes'), { recursive: true })
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/routes/regras.json'), JSON.stringify(cfg.routes[0]))
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/index.json'), JSON.stringify({
+      tables: ['notes'],
+      routeOrder: ['regras'],
+    }))
+    await assert.rejects(() => loadShell(dir), /missing schema\/ directory for tables: notes/)
+
+    await Deno.mkdir(path.join(dir, '.pronto/shell/schema'), { recursive: true })
+    await assert.rejects(() => loadShell(dir), /missing schema fragment\(s\): notes/)
+
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/schema/notes.json'), JSON.stringify({ durability: 'device', fields: [] }))
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/schema/stray.json'), JSON.stringify({ durability: 'tab', fields: [] }))
+    await assert.rejects(() => loadShell(dir), /unexpected schema fragment\(s\) not declared in index\.json: stray/)
+  } finally {
+    await Deno.remove(dir, { recursive: true })
+  }
+})
+
+Deno.test('loadShell propagates missing split fragment errors instead of falling back to shell/shell.json', async () => {
+  const dir = await Deno.makeTempDir()
+  try {
+    await Deno.mkdir(path.join(dir, 'shell'), { recursive: true })
+    await Deno.writeTextFile(path.join(dir, 'shell/shell.json'), JSON.stringify({ app: 'stale', routes: [] }))
+    await Deno.mkdir(path.join(dir, '.pronto/shell/routes'), { recursive: true })
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/index.json'), JSON.stringify({
+      tables: [],
+      routeOrder: ['missing'],
+    }))
+    await assert.rejects(() => loadShell(dir), Deno.errors.NotFound)
+
+    await Deno.mkdir(path.join(dir, '.pronto/shell/schema'), { recursive: true })
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/schema/notes.json'), JSON.stringify({ durability: 'device', fields: [] }))
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/routes/missing.json'), JSON.stringify({ path: '/', screen: 'missing', files: {} }))
+    await Deno.writeTextFile(path.join(dir, '.pronto/shell/index.json'), JSON.stringify({
+      tables: ['notes'],
+      routeOrder: ['missing'],
+      seedTables: ['notes'],
+    }))
+    await assert.rejects(() => loadShell(dir, { inlineSeed: true }), Deno.errors.NotFound)
+  } finally {
+    await Deno.remove(dir, { recursive: true })
   }
 })

@@ -117,24 +117,12 @@ Deno.test("battery honors each module's declared Statechart grant", async () => 
     for (const name of ["allowed", "denied"]) await Deno.writeTextFile(`${dir}/shell/handlers/${name}.js`, `({ context, event }) => { ${body} return {updates: []}; }`);
     await Deno.writeTextFile(`${dir}/shell/validations/allowed.js`, `({ context, event }) => { ${body} return true; }`);
     await Deno.writeTextFile(`${dir}/shell/screens/home.html`, '<main data-live="note"><button data-on-click="allowed"></button><button data-on-click="denied"></button></main>');
-    await Deno.writeTextFile(`${dir}/shell/shell.yaml`, `
-schema:
-  note:
-    durability: device
-    fields:
-      - {name: id, type: text, pk: true}
-routes:
-  - screen: home
-    files:
-      html: shell/screens/home.html
-      handlers: [shell/handlers/allowed.js, shell/handlers/denied.js]
-validations:
-  note:
-    allowed: {src: shell/validations/allowed.js}
-endowments:
-  shell/handlers/allowed.js: [Statechart]
-  shell/validations/allowed.js: [Statechart]
-`);
+    await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify({
+      schema: { note: { durability: "device", fields: [{ name: "id", type: "text", pk: true }] } },
+      routes: [{ screen: "home", files: { html: "shell/screens/home.html", handlers: ["shell/handlers/allowed.js", "shell/handlers/denied.js"] } }],
+      validations: { note: { allowed: { src: "shell/validations/allowed.js" } } },
+      endowments: { "shell/handlers/allowed.js": ["Statechart"], "shell/validations/allowed.js": ["Statechart"] },
+    }));
     const checked = await checkApp(new URL(`file://${dir}/`), { numRuns: 2 });
     const allowed = checked.exercised.find((run) => run.path === "shell/handlers/allowed.js");
     const validation = checked.exercised.find((run) => run.path === "shell/validations/allowed.js");
@@ -188,7 +176,7 @@ Deno.test("battery exercises a module referenced only by an effect input", async
       effect: { op: "create", entity: "job", values: { input: { type: "input", params: { column: "ready" } }, invalid: { type: "world" } } },
     } } } } };
     await Deno.writeTextFile(`${dir}/shell/screens/home.html`, `<main data-live="form" data-machine='${JSON.stringify(chart)}'></main>`);
-    await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify({
+    await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify({
       schema: { form: { durability: "device", fields: [{ name: "id", type: "text", pk: true }, { name: "ready", type: "bool" }] } },
       routes: [{ screen: "home", files: { html: "shell/screens/home.html", handlers: ["shell/handlers/input.js", "shell/handlers/world.js"] } }],
     }));
@@ -215,7 +203,7 @@ Deno.test("named delays receive only the held row and after event", async () => 
     }`);
     const chart = {field:"phase",initial:"a",states:{a:{after:{delay:"a"}}}};
     await Deno.writeTextFile(`${dir}/shell/screens/home.html`, `<div data-live="form" data-machine='${JSON.stringify(chart)}'></div>`);
-    await Deno.writeTextFile(`${dir}/shell/shell.yaml`, JSON.stringify({schema:{form:{durability:"device",fields:[{name:"id",type:"text",pk:true}]}},routes:[{screen:"home",files:{html:"shell/screens/home.html",handlers:["shell/handlers/delay.js"]}}]}));
+    await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify({schema:{form:{durability:"device",fields:[{name:"id",type:"text",pk:true}]}},routes:[{screen:"home",files:{html:"shell/screens/home.html",handlers:["shell/handlers/delay.js"]}}]}));
     const result = await checkApp(new URL(`file://${dir}/`), { numRuns: 20 });
     assert.deepEqual(result.findings, []);
     assert.equal(result.exercised[0].delay, true);

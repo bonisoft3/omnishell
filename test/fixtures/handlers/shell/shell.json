@@ -1,0 +1,63 @@
+{
+  "routes": [
+    {
+      "path": "/",
+      "screen": "sound",
+      "files": {
+        "html": "shell/screens/sound.html",
+        "css": "shell/screens/sound.css",
+        "handlers": [
+          "shell/handlers/sound.js",
+          "shell/handlers/not-a-reduce.js",
+          "shell/handlers/reaches-for-ambient.js",
+          "shell/handlers/absent.js"
+        ],
+        "renderers": [
+          "shell/renderers/sound.js"
+        ]
+      }
+    },
+    {
+      "path": "/again",
+      "screen": "again",
+      "files": {
+        "html": "shell/screens/again.html",
+        "css": "shell/screens/again.css",
+        "handlers": [
+          "shell/handlers/sound.js"
+        ]
+      }
+    }
+  ],
+  "validations": {
+    "favorite": {
+      "sound": {
+        "src": "shell/validations/sound.js",
+        "edges": [
+          {
+            "table": "article",
+            "key": "id",
+            "from": "article_id"
+          }
+        ]
+      }
+    }
+  },
+  "pipelines": [
+    {
+      "fold": "pipelines/sound-fold.js",
+      "name": "sound-fold",
+      "to": "sink"
+    },
+    {
+      "fold": "pipelines/partial-fold.js",
+      "name": "partial-fold",
+      "to": "sink"
+    },
+    {
+      "fold": "pipelines/function-fold.js",
+      "name": "function-fold",
+      "to": "sink"
+    }
+  ]
+}

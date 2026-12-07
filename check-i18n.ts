@@ -9,7 +9,6 @@
 //   deno run check-i18n.ts --self-test
 //
 import { parseHTML } from "npm:linkedom@0.18.15";
-import { parse as parseYaml } from "jsr:@std/yaml@1.3.0";
 import { renderStorybook, stopStorybook } from "./interpreter/storybook.js";
 import { directionOf, PLACEHOLDER, PLACEHOLDERS, requiredParams } from "./interpreter/fragment.js";
 // The terminal's own copy table, so the keys required here are the keys the
@@ -17,6 +16,7 @@ import { directionOf, PLACEHOLDER, PLACEHOLDERS, requiredParams } from "./interp
 import { CHROME_KEYS, providerKey } from "./interpreter/chrome.js";
 import { controlProperties } from "./server/linkedom-controls.ts";
 import { type MessageNode, compileCatalog, parseMessage } from "./src/messages.ts";
+import { loadShell } from "./load-shell.ts";
 
 export type Finding = { severity: string; path: string; message: string };
 
@@ -107,19 +107,17 @@ const shapeOf = (pattern: string) => pattern.split("/").map((s) => (s.startsWith
 export async function checkApp(appDir: URL): Promise<{ findings: Finding[] }> {
   const findings: Finding[] = [];
 
-  let shellText: string;
+  let shell: ShellConfig;
   try {
-    shellText = await Deno.readTextFile(new URL("shell/shell.yaml", appDir));
+    shell = await loadShell(appDir, { inlineSeed: false }) as ShellConfig;
   } catch (err) {
     findings.push({
       severity: "error",
-      path: "shell/shell.yaml",
-      message: `cannot read shell/shell.yaml: ${(err as Error).message}`,
+      path: ".pronto/shell/index.json",
+      message: `cannot read shell config: ${(err as Error).message}`,
     });
     return { findings };
   }
-
-  const shell = parseYaml(shellText) as ShellConfig;
   const i18n = shell.i18n;
   // An app that declares no i18n block has one language and no URL table.
   if (i18n === undefined) return { findings };
@@ -127,7 +125,7 @@ export async function checkApp(appDir: URL): Promise<{ findings: Finding[] }> {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) {
     findings.push({
       severity: "error",
-      path: "shell/shell.yaml",
+      path: "shell/shell.json",
       message: `i18n.locales is a map of BCP 47 tag to {path}; ${JSON.stringify(declared)} is not one`,
     });
     return { findings };
@@ -206,7 +204,7 @@ export function checkLocalizedUrls(
   messages: Record<string, Catalog>,
 ): Finding[] {
   const findings: Finding[] = [];
-  const shellPath = "shell/shell.yaml";
+  const shellPath = "shell/shell.json";
   const report = (path: string, message: string) => findings.push({ severity: "error", path, message });
   const tags = Object.keys(i18n.locales);
 
@@ -492,7 +490,7 @@ export function checkChrome(
   messages: Record<string, Catalog>,
 ): Finding[] {
   const findings: Finding[] = [];
-  const shellPath = "shell/shell.yaml";
+  const shellPath = "shell/shell.json";
   const report = (path: string, message: string) => findings.push({ severity: "error", path, message });
   const tags = Object.keys(shell.i18n?.locales ?? {});
   if (tags.length === 0) return findings;

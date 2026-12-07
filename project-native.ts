@@ -4,8 +4,8 @@
 //   2. Rust `winio` Elm-like (init / update / render) widget trees (Desktop: macOS, Windows, Linux GTK/Qt)
 //   3. Headless Omnishell native engine bundle (QuickJS / JavaScriptCore)
 
-import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadShell } from "./load-shell.ts";
 
 type HtmlAttr = { name: string; value: string };
 
@@ -2870,9 +2870,7 @@ export async function projectAppNative(
   options: { origin?: string; locale?: string; viewportWidthDp?: number; themeMode?: "light" | "dark" | "auto" } = {},
 ): Promise<NativeAppProjection> {
   const dirPath = fileURLToPath(appDir).replace(/\/+$/, "");
-  const shellPath = `${dirPath}/shell/shell.yaml`;
-  const shellText = await Deno.readTextFile(shellPath);
-  const shell = (parseYaml(shellText) || {}) as {
+  const shell = (await loadShell(dirPath, { inlineSeed: false })) as {
     app?: string;
     i18n?: { default?: string; locales?: string[] | Record<string, unknown> };
     cortex?: { actors?: Record<string, unknown> };

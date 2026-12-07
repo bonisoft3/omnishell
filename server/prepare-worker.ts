@@ -21,7 +21,7 @@ export async function prepareWorker(publicDir: string, generated: string) {
       const name = prefix + '/' + entry.name
       if (name === '/docs' || name === '/omnishell') continue
       if (entry.isDirectory) await walk(path.join(dir, entry.name), name)
-      else if (/\.(js|json|css|html|txt)$/.test(name)) assets[name] = await Deno.readTextFile(path.join(dir, entry.name))
+      else if (/\.(js|json|jsonl|css|html|txt)$/.test(name)) assets[name] = await Deno.readTextFile(path.join(dir, entry.name))
     }
   }
   await walk(publicDir)

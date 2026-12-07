@@ -2,10 +2,11 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseHTML } from "npm:linkedom@0.18.15";
 import { checkAria, type AriaObligation } from "./check-aria.ts";
+import { loadShell } from "./load-shell.ts";
 
 export async function checkApp(appDir: string): Promise<{ obligations: AriaObligation[]; checked: number }> {
   const dir = pathToFileURL(resolve(appDir) + "/");
-  const shell = JSON.parse(await Deno.readTextFile(new URL("shell/shell.json", dir))) as { routes: { files: { html: string } }[] };
+  const shell = await loadShell(dir, { inlineSeed: false }) as { routes: { files: { html: string } }[] };
   const paths = [...new Set(shell.routes.map(route => route.files.html))].sort();
   if (paths.length === 0) throw new Error("No screen HTML declared in shell/shell.json");
   const obligations: AriaObligation[] = [];
