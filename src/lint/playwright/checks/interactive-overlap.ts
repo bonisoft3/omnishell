@@ -7,6 +7,25 @@ export async function checkInteractiveOverlap(page: Page): Promise<VisualBug[]> 
   return page.evaluate(() => {
     const bugs: Array<{ rule: string; description: string; severity: "critical" | "major" | "minor"; element?: string }> = []
     const interactives = document.querySelectorAll('button, a[href], input, textarea, select, [role="button"], [tabindex="0"]')
+    // Multiple sibling showModal() dialogs stack in opening order rather than DOM order;
+    // pick the topmost interactive dialog via hit-testing so inert underneath dialogs are skipped.
+    const modals = [...document.querySelectorAll("dialog:modal")]
+    let modal: Element | null = null
+    if (modals.length === 1) {
+      modal = modals[0]
+    } else if (modals.length > 1) {
+      const topHits = modals.filter((candidate) => {
+        const box = candidate.getBoundingClientRect()
+        if (box.width <= 0 || box.height <= 0) return false
+        const cx = Math.max(0, Math.min(box.left + box.width / 2, window.innerWidth - 1))
+        const cy = Math.max(0, Math.min(box.top + box.height / 2, window.innerHeight - 1))
+        const hit = document.elementFromPoint(cx, cy)
+        return Boolean(hit && (hit === candidate || candidate.contains(hit)))
+      })
+      modal = topHits.find((candidate) =>
+        !topHits.some((other) => other !== candidate && candidate.contains(other))
+      ) ?? topHits[0] ?? modals[modals.length - 1]
+    }
 
     const clippedAway = (el: Element): boolean => {
       for (let a: Element | null = el; a; a = a.parentElement) {
@@ -28,7 +47,7 @@ export async function checkInteractiveOverlap(page: Page): Promise<VisualBug[]> 
       if (!htmlEl.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true })) continue
       if (htmlEl.offsetWidth === 0 || htmlEl.offsetHeight === 0) continue
       // Unreachable by pointer: see touch-targets.ts.
-      if (htmlEl.closest("[inert]") || clippedAway(htmlEl)) continue
+      if (htmlEl.closest("[inert]") || (modal && !modal.contains(htmlEl)) || clippedAway(htmlEl)) continue
 
       const rect = htmlEl.getBoundingClientRect()
       if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue

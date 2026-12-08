@@ -46,6 +46,7 @@
 // exit 1 when any finding above the advisory band is reported.
 
 import fc from "npm:fast-check@4.11.0";
+import { celEnv, isCelError, parse as parseCel, plan as planCel } from "npm:@bufbuild/cel@0.5.0";
 import { sharedInputs, type PropertyFor } from "./battery-inputs.ts";
 import { buildEndowments, ensureSes, evaluateCaged, SAFE_ENDOWMENTS } from "./interpreter/jessie.js";
 import { type BehaviorField, machineRegions, resolveMachineMarkup, scanScreen } from "./interpreter/lint.ts";
@@ -62,6 +63,119 @@ import { loadShell } from "./load-shell.ts";
 
 type Finding = { severity: string; path: string; message: string };
 type BatteryInput = { state: unknown; event: unknown };
+
+export type HandlerExample = {
+  state: Record<string, unknown>;
+  event: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  expect?: string;
+  throws?: string;
+};
+
+export type HandlerContract = {
+  reads?: string[];
+  writes?: string[];
+  requires?: string;
+  ensures?: Record<string, string>;
+  examples?: HandlerExample[];
+};
+
+type CelJson = null | boolean | number | string | CelJson[] | { [key: string]: CelJson };
+const CEL_ENV = celEnv();
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function celJson(value: unknown): CelJson {
+  if (value === undefined || value === null || typeof value === "boolean" || typeof value === "string") return value ?? null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (Array.isArray(value)) return value.map(celJson);
+  if (typeof value === "object") {
+    const out: { [key: string]: CelJson } = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = celJson(v);
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function compileCel(expr: string, label: string): (bindings: Record<string, CelJson>) => boolean {
+  const evaluate = planCel(CEL_ENV, parseCel(expr));
+  return (bindings) => {
+    const out = evaluate(bindings);
+    if (isCelError(out)) throw new Error(`${label}: ${out.message}`);
+    if (typeof out !== "boolean") throw new Error(`${label}: expected boolean, got ${typeof out}`);
+    return out;
+  };
+}
+
+const PROXY_SKIP = new Set(["toJSON", "constructor", "then", "valueOf", "toString", "inspect", "__proto__"]);
+function guardRows(rows: Record<string, unknown>, allowed: Set<string>): Record<string, unknown> {
+  return new Proxy(rows, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && !PROXY_SKIP.has(prop) && !allowed.has(prop)) {
+        throw new Error(`handler read undeclared table "${prop}"`);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
+function applyUpdates(
+  beforeRows: Record<string, Record<string, unknown>[]>,
+  defaultTable: string | undefined,
+  value: unknown,
+): Record<string, Record<string, unknown>[]> {
+  const after = structuredClone(beforeRows);
+  if (!isPlainRecord(value) || !Array.isArray(value.updates)) return after;
+  for (const update of value.updates) {
+    if (!isPlainRecord(update) || typeof update.op !== "string") continue;
+    const entity = typeof update.entity === "string" ? update.entity : defaultTable;
+    if (entity === undefined) continue;
+    const list = after[entity] ?? (after[entity] = []);
+    const id = update.id;
+    const index = list.findIndex((row) => row.id === id);
+    if (update.op === "delete") {
+      if (index === -1) throw new Error(`delete targets missing row "${entity}.${String(id)}"`);
+      list.splice(index, 1);
+    } else if (update.op === "patch") {
+      if (index === -1) throw new Error(`patch targets missing row "${entity}.${String(id)}"`);
+      list[index] = { ...list[index], ...(isPlainRecord(update.row) ? update.row : {}) };
+    } else if (update.op === "put") {
+      const base = index === -1
+        ? (isPlainRecord(update.absent) ? update.absent : {})
+        : list[index];
+      const next = { ...base, ...(isPlainRecord(update.row) ? update.row : {}), ...(id === undefined ? {} : { id }) };
+      if (index === -1) list.push(next);
+      else list[index] = next;
+    } else if (update.op === "insert") {
+      list.push({ ...(isPlainRecord(update.row) ? update.row : {}), ...(id === undefined ? {} : { id }) });
+    }
+  }
+  return after;
+}
+
+function checkWritesFrame(
+  value: unknown,
+  table: string | undefined,
+  fieldsOf: (table: string) => Column[] | undefined,
+  allowed: readonly string[],
+): void {
+  const allowsCol = (at: string, col: string) =>
+    allowed.includes("*") || allowed.includes(`${at}.*`) || allowed.includes(at) || allowed.includes(`${at}.${col}`) ||
+    (at === table && allowed.includes(col));
+  for (const { at, col } of columnsWritten(value, table, fieldsOf)) {
+    if (!allowsCol(at, col)) throw new Error(`handler wrote undeclared target "${at}.${col}"`);
+  }
+  if (isPlainRecord(value) && Array.isArray(value.updates)) {
+    for (const update of value.updates) {
+      if (!isPlainRecord(update) || update.op !== "delete") continue;
+      const at = typeof update.entity === "string" ? update.entity : table;
+      if (at !== undefined && !allowed.includes("*") && !allowed.includes(`${at}.*`) && !allowed.includes(at)) {
+        throw new Error(`handler deleted undeclared table "${at}"`);
+      }
+    }
+  }
+}
 
 /** Whether a run's findings fail the verb. Nothing this check reports is a
  * fact about the checker — a module either survives the inputs its own schema
@@ -305,8 +419,14 @@ function columnsWritten(value: unknown, table: string | undefined, fieldsOf: (ta
   if (typeof value !== "object" || value === null) return out;
   type Written = { op: string; entity?: string; columns?: unknown };
   const { updates, effects } = value as { updates?: unknown; effects?: unknown };
+  const updatesList = Array.isArray(updates) ? updates as (Written & { row?: unknown; absent?: unknown })[] : [];
   const writes: Write[] = [
-    ...(Array.isArray(updates) ? updates as (Written & { row?: unknown })[] : []).map((u) => ({ op: u.op, changes: u.op === "patch", at: u.entity, columns: u.row })),
+    ...updatesList.flatMap((u) => [
+      { op: u.op, changes: u.op === "patch", at: u.entity, columns: u.row },
+      ...(u.op === "put" && isPlainRecord(u.absent)
+        ? [{ op: u.op, changes: false, at: u.entity, columns: u.absent }]
+        : []),
+    ]),
     ...(Array.isArray(effects) ? effects as (Written & { values?: unknown })[] : []).map((e) => ({ op: `${e.op} effect`, changes: e.op === "update", at: e.entity, columns: e.values })),
   ];
   for (const w of writes) {
@@ -338,6 +458,9 @@ export async function exercise(
   endowments: string[] = [],
   fieldsOf: (table: string) => Column[] | undefined = () => undefined,
   concernOf: Concern = () => undefined,
+  contract?: HandlerContract,
+  schemaTables: readonly string[] = [],
+  runExamples = true,
 ): Promise<Exercised> {
   const runs = options.numRuns ?? RUNS;
   const meter = fuelMeter(options.fuelLimit ?? FUEL);
@@ -363,6 +486,49 @@ export async function exercise(
   // one has written into the next reader's chart.
   const params = site.params === undefined ? undefined : deepFreeze(structuredClone(site.params));
 
+  let requiresFn: ((b: Record<string, CelJson>) => boolean) | undefined;
+  const ensuresFns: [string, (b: Record<string, CelJson>) => boolean][] = [];
+  const compiledExamples: {
+    index: number;
+    sample: BatteryInput;
+    expect?: (b: Record<string, CelJson>) => boolean;
+    throws?: string;
+    params?: Record<string, unknown>;
+  }[] = [];
+  if (contract) {
+    try {
+      if (contract.requires !== undefined) requiresFn = compileCel(contract.requires, "requires");
+      for (const [name, expr] of Object.entries(contract.ensures ?? {})) {
+        ensuresFns.push([name, compileCel(expr, `ensures "${name}"`)]);
+      }
+      if (runExamples) {
+        for (const [index, ex] of (contract.examples ?? []).entries()) {
+          const rawRows = isPlainRecord(ex.state.rows) ? ex.state.rows : {};
+          const fullRows: Record<string, unknown[]> = {};
+          for (const t of schemaTables) fullRows[t] = Array.isArray(rawRows[t]) ? rawRows[t] as unknown[] : [];
+          for (const [t, list] of Object.entries(rawRows)) {
+            if (Array.isArray(list)) fullRows[t] = list;
+          }
+          const normState = {
+            items: Array.isArray(ex.state.items) ? ex.state.items : (site.table ? fullRows[site.table] ?? [] : []),
+            ...ex.state,
+            rows: fullRows,
+          };
+          compiledExamples.push({
+            index,
+            sample: { state: normState, event: ex.event },
+            ...(ex.expect === undefined ? {} : { expect: compileCel(ex.expect, `example[${index}].expect`) }),
+            ...(ex.throws === undefined ? {} : { throws: ex.throws }),
+            ...(ex.params === undefined ? {} : { params: deepFreeze(structuredClone(ex.params)) }),
+          });
+        }
+      }
+    } catch (err) {
+      return result(0, said(err));
+    }
+  }
+  const allowedReads = contract?.reads ? new Set(contract.reads) : undefined;
+
   let target: (...args: unknown[]) => unknown;
   try {
     await ensureSes();
@@ -378,68 +544,156 @@ export async function exercise(
     return result(0, `${role} source does not end in a function`);
   }
 
-  const call = (state: unknown, event: unknown) => site.delay ? target({ context: state, event }) : target({ context: state, event }, params);
   let maxFuel = 0;
-  const details = fc.check(
-    propertyFor(({ state, event }) => {
-      const frozenState = deepFreeze(structuredClone(state));
-      const frozenEvent = deepFreeze(structuredClone(event));
+  let satisfiedCount = 0;
 
+  const checkSample = (
+    state: unknown,
+    event: unknown,
+    effectiveParams: unknown,
+    example?: (typeof compiledExamples)[number],
+  ) => {
+    const frozenBase = deepFreeze(structuredClone(state));
+    const frozenState = allowedReads && isPlainRecord(frozenBase) && isPlainRecord(frozenBase.rows)
+      ? Object.freeze({ ...frozenBase, rows: guardRows(frozenBase.rows, allowedReads) })
+      : frozenBase;
+    const frozenEvent = deepFreeze(structuredClone(event));
+    const call = (s: unknown, e: unknown) =>
+      site.delay ? target({ context: s, event: e }) : target({ context: s, event: e }, effectiveParams);
+
+    if (example?.throws !== undefined) {
       meter.reset();
-      const first = call(frozenState, frozenEvent);
-      const firstFuel = meter.consumed();
-      if (firstFuel > maxFuel) maxFuel = firstFuel;
-
-      const wrong = shape(first);
-      if (wrong !== null) throw new Error(wrong);
-      if (role === "handler") {
-        const note = uncharted(first);
-        if (note !== null) advice.add(note);
+      let caught: unknown;
+      let threw = false;
+      try {
+        call(frozenState, frozenEvent);
+      } catch (err) {
+        threw = true;
+        caught = err;
       }
-
-      meter.reset();
-      const second = call(frozenState, frozenEvent);
-      if (meter.consumed() !== firstFuel) {
-        throw new Error(`the same input cost ${firstFuel} steps and then ${meter.consumed()}`);
+      const fuel = meter.consumed();
+      if (fuel > maxFuel) maxFuel = fuel;
+      if (!threw) {
+        throw new Error(`example[${example.index}] expected throw matching ${JSON.stringify(example.throws)}`);
       }
-      if (JSON.stringify(first) !== JSON.stringify(second)) {
-        throw new Error("the same input answered twice, differently");
+      const msg = said(caught);
+      if (!msg.includes(example.throws)) {
+        throw new Error(`example[${example.index}] threw ${JSON.stringify(msg)}, expected ${JSON.stringify(example.throws)}`);
       }
+      return;
+    }
 
-      if (role === "handler" || role === "validation") {
-        const s = state as Record<string, unknown>;
-        const hasMultiRows = s.rows !== null && typeof s.rows === "object" &&
-          Object.values(s.rows as Record<string, unknown>).some((v) => Array.isArray(v) && v.length > 1);
-        if (hasMultiRows) {
-          const revClone = structuredClone(state) as Record<string, unknown>;
-          if (revClone.rows !== null && typeof revClone.rows === "object") {
-            const rowsObj = revClone.rows as Record<string, unknown>;
-            for (const [k, v] of Object.entries(rowsObj)) {
-              if (Array.isArray(v)) rowsObj[k] = [...v].reverse();
-            }
-          }
-          const reversedState = deepFreeze(revClone);
-          meter.reset();
-          let reversed: unknown;
-          try {
-            reversed = call(reversedState, frozenEvent);
-          } catch (err) {
-            throw new Error(`on reversed row order: ${said(err)}`);
-          }
-          const revFuel = meter.consumed();
-          if (revFuel > maxFuel) maxFuel = revFuel;
-          const revWrong = shape(reversed);
-          if (revWrong !== null) throw new Error(`on reversed row order: ${revWrong}`);
-          if (role === "handler") {
-            const note = uncharted(reversed);
-            if (note !== null) advice.add(note);
+    if (requiresFn) {
+      const ok = requiresFn({ state: celJson(state), event: celJson(event), params: celJson(effectiveParams ?? {}) });
+      if (!ok) {
+        if (example !== undefined) throw new Error("example violates requires");
+        fc.pre(false);
+      }
+      satisfiedCount++;
+    }
+
+    meter.reset();
+    const first = call(frozenState, frozenEvent);
+    const firstFuel = meter.consumed();
+    if (firstFuel > maxFuel) maxFuel = firstFuel;
+
+    const wrong = shape(first);
+    if (wrong !== null) throw new Error(wrong);
+    if (role === "handler") {
+      const note = uncharted(first);
+      if (note !== null) advice.add(note);
+    }
+
+    meter.reset();
+    const second = call(frozenState, frozenEvent);
+    if (meter.consumed() !== firstFuel) {
+      throw new Error(`the same input cost ${firstFuel} steps and then ${meter.consumed()}`);
+    }
+    if (JSON.stringify(first) !== JSON.stringify(second)) {
+      throw new Error("the same input answered twice, differently");
+    }
+
+    if ((role === "handler" || role === "validation") && site.leaf !== true) {
+      const s = state as Record<string, unknown>;
+      const hasMultiRows = s.rows !== null && typeof s.rows === "object" &&
+        Object.values(s.rows as Record<string, unknown>).some((v) => Array.isArray(v) && v.length > 1);
+      if (hasMultiRows) {
+        const revClone = structuredClone(state) as Record<string, unknown>;
+        if (revClone.rows !== null && typeof revClone.rows === "object") {
+          const rowsObj = revClone.rows as Record<string, unknown>;
+          for (const [k, v] of Object.entries(rowsObj)) {
+            if (Array.isArray(v)) rowsObj[k] = [...v].reverse();
           }
         }
+        const revFrozen = deepFreeze(revClone);
+        const reversedState = allowedReads && isPlainRecord(revFrozen) && isPlainRecord(revFrozen.rows)
+          ? Object.freeze({ ...revFrozen, rows: guardRows(revFrozen.rows, allowedReads) })
+          : revFrozen;
+        meter.reset();
+        let reversed: unknown;
+        try {
+          reversed = call(reversedState, frozenEvent);
+        } catch (err) {
+          throw new Error(`on reversed row order: ${said(err)}`);
+        }
+        const revFuel = meter.consumed();
+        if (revFuel > maxFuel) maxFuel = revFuel;
+        const revWrong = shape(reversed);
+        if (revWrong !== null) throw new Error(`on reversed row order: ${revWrong}`);
+        if (role === "handler") {
+          const note = uncharted(reversed);
+          if (note !== null) advice.add(note);
+        }
       }
+    }
+
+    if (contract) {
+      if (contract.writes !== undefined) {
+        checkWritesFrame(first, site.table, fieldsOf, contract.writes);
+      }
+      const rawBefore = isPlainRecord(frozenBase) && isPlainRecord(frozenBase.rows)
+        ? frozenBase.rows
+        : (site.table && isPlainRecord(frozenBase) && Array.isArray(frozenBase.items) ? { [site.table]: frozenBase.items } : {});
+      const before: Record<string, Record<string, unknown>[]> = {};
+      for (const [tableName, tableRows] of Object.entries(rawBefore)) {
+        if (Array.isArray(tableRows)) before[tableName] = tableRows.filter(isPlainRecord);
+      }
+      const after = applyUpdates(before, site.table, first);
+      const bindings = {
+        before: celJson(before),
+        state: celJson(frozenBase),
+        event: celJson(frozenEvent),
+        params: celJson(effectiveParams ?? {}),
+        result: celJson(first),
+        after: celJson(after),
+      };
+      for (const [name, fn] of ensuresFns) {
+        if (!fn(bindings)) throw new Error(`ensures "${name}" failed`);
+      }
+      if (example?.expect && !example.expect(bindings)) {
+        throw new Error(`example[${example.index}] expect failed`);
+      }
+    }
+  };
+
+  for (const example of compiledExamples) {
+    try {
+      checkSample(example.sample.state, example.sample.event, example.params ?? params, example);
+    } catch (err) {
+      return result(maxFuel, [said(err), `  on ${JSON.stringify(example.sample)}`].join("\n"));
+    }
+  }
+
+  const details = fc.check(
+    propertyFor(({ state, event }) => {
+      checkSample(state, event, params);
       return true;
     }),
     { numRuns: runs, seed: options.seed ?? SEED },
   );
+  if (contract?.requires !== undefined && satisfiedCount === 0) {
+    return result(maxFuel, "requires was satisfied by 0 inputs; narrow schema bounds or add examples");
+  }
   if (!details.failed) return result(maxFuel);
   // The module's own words first, and the input it said them on after: a
   // finding a reader has to unwrap a property runner's framing from is a
@@ -540,6 +794,16 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
   }
 
   const entities = entitiesOf(schema);
+  const schemaTables = Object.values(entities).map((e) => e.table);
+  let contracts: Record<string, HandlerContract> = {};
+  try {
+    const checkInputs = JSON.parse(await Deno.readTextFile(new URL(".pronto/check-inputs.json", appDir)));
+    if (isPlainRecord(checkInputs.handlers)) contracts = checkInputs.handlers as Record<string, HandlerContract>;
+  } catch (err) {
+    if (!(err instanceof Deno.errors.NotFound)) {
+      return { findings: [{ severity: "error", path: ".pronto/check-inputs.json", message: said(err) }], exercised: [] };
+    }
+  }
   const findings: Finding[] = [];
   const exercised: Exercised[] = [];
 
@@ -566,7 +830,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       inputs: fc.Arbitrary<BatteryInput>;
       propertyFor: PropertyFor<BatteryInput>;
     }>();
-    for (const site of sites) {
+    for (const [siteIndex, site] of sites.entries()) {
       const key = keyOf(site);
       let inputs: fc.Arbitrary<{ state: unknown; event: unknown }>;
       let propertyFor: PropertyFor<BatteryInput>;
@@ -594,7 +858,21 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
         exercised.push({ path, role, table: site.table, params: site.params, runs: 0, maxFuel: 0, error: said(err) });
         continue;
       }
-      exercised.push(await exercise(path, role, source, inputs, site, options, propertyFor, shell.endowments?.[path] ?? [], (t) => schema[t]?.fields, concernOf));
+      exercised.push(await exercise(
+        path,
+        role,
+        source,
+        inputs,
+        site,
+        options,
+        propertyFor,
+        shell.endowments?.[path] ?? [],
+        (t) => schema[t]?.fields,
+        concernOf,
+        role === "handler" ? contracts[path] : undefined,
+        schemaTables,
+        siteIndex === 0,
+      ));
       const remaining = uses.get(key)! - 1;
       uses.set(key, remaining);
       if (remaining === 0) inputStreams.delete(key);
@@ -875,6 +1153,244 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   ];
   for (const [given, want] of gate) {
     if (fails(given) !== want) failures.push(`the verb gate on ${JSON.stringify(given.map((f) => f.severity))}`);
+  }
+
+  // Handler contracts: writes frame, reads table proxy, CEL ensures, anti-vacuity requires, and examples.
+  const contractInput = fc.record({
+    state: fc.record({ rows: fc.record({ draft: fc.array(fc.record({ id: fc.constant("d"), text: fc.string({ maxLength: 8 }), secret: fc.string({ maxLength: 8 }) }), { minLength: 1, maxLength: 1 }), extra: fc.constant([]) }), items: fc.constant([]) }),
+    event: fc.record({ type: fc.constantFrom("edit", "noop"), value: fc.string({ maxLength: 8 }) }),
+  });
+  const writeViolation = await exercise(
+    "contract-writes",
+    "handler",
+    `({ context, event }) => ({ updates: [{ op: "patch", entity: "draft", id: "d", row: { secret: "x" } }] });`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 5 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    { writes: ["draft.text"] },
+    ["draft", "extra"],
+  );
+  if (!writeViolation.error?.includes('handler wrote undeclared target "draft.secret"')) {
+    failures.push(`contract writes check missed undeclared write: ${JSON.stringify(writeViolation.error)}`);
+  }
+  const readViolation = await exercise(
+    "contract-reads",
+    "handler",
+    `({ context }) => { void context.rows.extra; return { updates: [] }; };`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 5 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    { reads: ["draft"] },
+    ["draft", "extra"],
+  );
+  if (!readViolation.error?.includes('handler read undeclared table "extra"')) {
+    failures.push(`contract reads check missed undeclared read: ${JSON.stringify(readViolation.error)}`);
+  }
+  const ensuresViolation = await exercise(
+    "contract-ensures",
+    "handler",
+    `({ context, event }) => ({ updates: [{ op: "patch", entity: "draft", id: "d", row: { text: event.value } }] });`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 10 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    {
+      reads: ["draft"],
+      writes: ["draft.text"],
+      ensures: { "stays non-empty": 'after.draft.all(r, r.text != "")' },
+    },
+    ["draft", "extra"],
+  );
+  if (!ensuresViolation.error?.includes('ensures "stays non-empty" failed')) {
+    failures.push(`contract ensures check missed violation: ${JSON.stringify(ensuresViolation.error)}`);
+  }
+  const vacuousRequires = await exercise(
+    "contract-vacuous",
+    "handler",
+    `() => ({ updates: [] });`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 5 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    { requires: 'event.type == "never"' },
+    ["draft", "extra"],
+  );
+  if (!vacuousRequires.error?.includes("requires was satisfied by 0 inputs")) {
+    failures.push(`contract requires anti-vacuity missed 0-hit run: ${JSON.stringify(vacuousRequires.error)}`);
+  }
+  const exampleOnly = await exercise(
+    "contract-example",
+    "handler",
+    `({ context, event }) => event.type === "special" ? { updates: [{ op: "patch", entity: "draft", id: "d", row: { text: "ok" } }] } : { updates: [] };`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 5 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    {
+      reads: ["draft"],
+      writes: ["draft.text"],
+      ensures: { "special sets ok": 'event.type != "special" || after.draft.exists(r, r.text == "ok")' },
+      examples: [{
+        state: { rows: { draft: [{ id: "d", text: "", secret: "" }] } },
+        event: { type: "special" },
+        expect: 'result.updates.size() == 1 && after.draft[0].text == "ok"',
+      }],
+    },
+    ["draft", "extra"],
+  );
+  if (exampleOnly.error !== undefined) {
+    failures.push(`contract example run failed unexpectedly: ${JSON.stringify(exampleOnly.error)}`);
+  }
+
+  const throwsPass = await exercise(
+    "contract-throws-pass",
+    "handler",
+    `({ event }) => { if (event.type === "boom") throw new Error("missing place_answer row"); return { updates: [] }; };`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 3 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    {
+      examples: [{
+        state: { rows: { draft: [{ id: "d", text: "", secret: "" }] } },
+        event: { type: "boom" },
+        throws: "missing place_answer",
+      }],
+    },
+    ["draft", "extra"],
+  );
+  if (throwsPass.error !== undefined) {
+    failures.push(`throws example failed unexpectedly: ${JSON.stringify(throwsPass.error)}`);
+  }
+
+  const throwsMiss = await exercise(
+    "contract-throws-miss",
+    "handler",
+    `() => ({ updates: [] });`,
+    contractInput,
+    { table: "draft" },
+    { numRuns: 3 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    {
+      examples: [{
+        state: { rows: { draft: [{ id: "d", text: "", secret: "" }] } },
+        event: { type: "boom" },
+        throws: "missing place_answer",
+      }],
+    },
+    ["draft", "extra"],
+  );
+  if (!throwsMiss.error?.includes('expected throw matching "missing place_answer"')) {
+    failures.push(`throws example did not catch missing throw: ${JSON.stringify(throwsMiss.error)}`);
+  }
+
+  const multiParamLeaf = await exercise(
+    "contract-multi-param-leaf",
+    "handler",
+    `({ context }, params) => params?.mode === "a" ? "alpha" : String(context.items?.[0]?.id ?? "beta");`,
+    fc.record({ state: fc.record({ items: fc.constant([{ id: "d" }]), rows: fc.constant({ draft: [{ id: "d" }] }) }), event: fc.constant({}) }),
+    { table: "draft", leaf: true },
+    { numRuns: 3 },
+    undefined,
+    [],
+    undefined,
+    () => undefined,
+    {
+      examples: [
+        { state: { items: [{ id: "d" }] }, event: {}, params: { mode: "a" }, expect: 'result == "alpha"' },
+        { state: { items: [{ id: "d" }] }, event: {}, params: { mode: "b" }, expect: 'result == "d"' },
+      ],
+    },
+    ["draft", "extra"],
+  );
+  if (multiParamLeaf.error !== undefined) {
+    failures.push(`multi-param leaf examples failed unexpectedly: ${JSON.stringify(multiParamLeaf.error)}`);
+  }
+
+  const putAbsentSchema = {
+    rows: {
+      draft: {
+        kind: "object",
+        fields: {
+          id: { kind: "string" },
+          text: { kind: "string" },
+          secret: { kind: "string" },
+          seed_note: { kind: "string" },
+        },
+      },
+    },
+  } as const;
+  const putAbsentInput = fc.record({
+    rows: fc.record({ draft: fc.constant([{ id: "existing", text: "old", secret: "", seed_note: "keep" }]) }),
+    event: fc.constant({}),
+  }).map(({ rows, event }) => ({ state: { rows }, event }));
+
+  const putAbsentPass = await exercise(
+    "contract-put-absent-pass",
+    "handler",
+    `() => ({ updates: [
+      { op: "put", entity: "draft", id: "new-row", row: { text: "created" }, absent: { seed_note: "fresh" } },
+      { op: "put", entity: "draft", id: "existing", row: { text: "updated" }, absent: { seed_note: "ignored" } },
+    ] });`,
+    putAbsentInput,
+    { table: "draft" },
+    { numRuns: 2 },
+    undefined,
+    [],
+    (table) => Object.keys(putAbsentSchema.rows[table as keyof typeof putAbsentSchema.rows]?.fields ?? {}).map((name) => ({ name })),
+    () => undefined,
+    {
+      writes: ["draft.text", "draft.seed_note"],
+      ensures: {
+        "insert-uses-absent": 'after["draft"].exists(r, r.id == "new-row" && r.seed_note == "fresh")',
+        "existing-keeps-value": 'after["draft"].exists(r, r.id == "existing" && r.seed_note == "keep" && r.text == "updated")',
+      },
+    },
+    ["draft"],
+  );
+  if (putAbsentPass.error !== undefined) {
+    failures.push(`put absent contract failed unexpectedly: ${JSON.stringify(putAbsentPass.error)}`);
+  }
+
+  const putAbsentUndeclared = await exercise(
+    "contract-put-absent-undeclared",
+    "handler",
+    `() => ({ updates: [{ op: "put", entity: "draft", id: "new-row", row: { text: "created" }, absent: { seed_note: "sneaky" } }] });`,
+    putAbsentInput,
+    { table: "draft" },
+    { numRuns: 2 },
+    undefined,
+    [],
+    (table) => Object.keys(putAbsentSchema.rows[table as keyof typeof putAbsentSchema.rows]?.fields ?? {}).map((name) => ({ name })),
+    () => undefined,
+    { writes: ["draft.text"] },
+    ["draft"],
+  );
+  if (!putAbsentUndeclared.error?.includes('wrote undeclared target "draft.seed_note"')) {
+    failures.push(`put absent undeclared write was not caught: ${JSON.stringify(putAbsentUndeclared.error)}`);
   }
 
   return { failures };
