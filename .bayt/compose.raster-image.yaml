@@ -15,16 +15,6 @@ services:
     ports:
     - 127.0.0.1::8091
     scale: 0
-  plugins_omnishell-raster-image_bayt:
-    build:
-      context: ".."
-      dockerfile: .bayt/Dockerfile.raster-image
-      target: raster-image_bayt
-      args:
-        BUILDKIT_SYNTAX: >-
-          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-    image: bayt-plugins_omnishell-raster-image_bayt:latest
-    scale: 0
   plugins_omnishell-raster-image_srcs:
     build:
       context: ".."
@@ -34,4 +24,14 @@ services:
         BUILDKIT_SYNTAX: >-
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
     image: bayt-plugins_omnishell-raster-image_srcs:latest
+    scale: 0
+  plugins_omnishell-raster-image_bayt:
+    build:
+      context: ".."
+      dockerfile: .bayt/Dockerfile.raster-image
+      target: raster-image_bayt
+      args:
+        BUILDKIT_SYNTAX: >-
+          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+    image: bayt-plugins_omnishell-raster-image_bayt:latest
     scale: 0

@@ -16,19 +16,6 @@ services:
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
     image: bayt-plugins_omnishell-bundle:${BAYT_IMAGE_TAG:-${COMPOSE_PROJECT_NAME}}
     scale: 0
-  plugins_omnishell-bundle_bayt:
-    build:
-      additional_contexts:
-        plugins_omnishell-setup_bayt: service:plugins_omnishell-setup_bayt
-        libraries_mecha-setup_bayt: service:libraries_mecha-setup_bayt
-      context: ".."
-      dockerfile: .bayt/Dockerfile.bundle
-      target: bundle_bayt
-      args:
-        BUILDKIT_SYNTAX: >-
-          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-    image: bayt-plugins_omnishell-bundle_bayt:latest
-    scale: 0
   plugins_omnishell-bundle_srcs:
     build:
       additional_contexts:
@@ -52,4 +39,17 @@ services:
       additional_contexts:
         plugins_omnishell-bundle: service:plugins_omnishell-bundle
     image: bayt-plugins_omnishell-bundle_outs:latest
+    scale: 0
+  plugins_omnishell-bundle_bayt:
+    build:
+      additional_contexts:
+        plugins_omnishell-setup_bayt: service:plugins_omnishell-setup_bayt
+        libraries_mecha-setup_bayt: service:libraries_mecha-setup_bayt
+      context: ".."
+      dockerfile: .bayt/Dockerfile.bundle
+      target: bundle_bayt
+      args:
+        BUILDKIT_SYNTAX: >-
+          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+    image: bayt-plugins_omnishell-bundle_bayt:latest
     scale: 0

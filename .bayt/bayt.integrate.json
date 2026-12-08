@@ -430,6 +430,7 @@
   ],
   "cache": {
     "full": false,
+    "remote": "none",
     "similar": false
   }
 }
