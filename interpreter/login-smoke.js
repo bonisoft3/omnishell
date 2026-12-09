@@ -118,7 +118,7 @@ function boot({ config = CONFIG_YAML, catalogue = null, guestFails = false, cook
     }
     if (u.endsWith(".html")) return Promise.resolve(new Response(SCREEN_HTML));
     if (u.endsWith(".css")) return Promise.resolve(new Response(""));
-    if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google", "apple"] }));
+    if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google", "apple", "facebook"] }));
     // A consenting app with a server records the choice and the landing's clicks.
     if (u.endsWith("/crud/rpc/record_consent") || u.endsWith("/crud/rpc/record_attribution")) return Promise.resolve(new Response(null, { status: 204 }));
     return Promise.reject(new Error(`unexpected fetch ${u}`));
@@ -328,7 +328,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    const { mount, asked } = boot({ config: PROVIDER_YAML });
+    const { mount, asked } = boot({ config: PROVIDER_YAML.replace("providers: [google]", "providers: [google, facebook]") });
     const { createShell } = await import("./shell.js");
     createShell({ config: "./shell.yaml", mount });
     await settle();
@@ -345,6 +345,14 @@ Deno.test({
       google.getAttribute("href") === "/auth/oidc/google/start?return=%2F%3Fpage%3D2",
       `the start, returning here, got ${google.getAttribute("href")}`,
     );
+    const facebook = form.querySelector('.login-provider[data-provider="facebook"]');
+    assert(facebook?.textContent === "Continue with Facebook", `the Facebook word, got ${facebook?.textContent}`);
+    assert(
+      facebook.getAttribute("href") === "/auth/oidc/facebook/start?return=%2F%3Fpage%3D2",
+      `the Facebook start, returning here, got ${facebook.getAttribute("href")}`,
+    );
+    const { providerName } = await import("./chrome.js");
+    assert(providerName("facebook") === "Facebook", `the panel names Facebook by its own name, got ${providerName("facebook")}`);
     // The passkey's gesture and the guest door are as they were.
     const labels = [...form.querySelectorAll(".login-actions button")].map((b) => b.textContent);
     assert(labels.join("|") === "Continue with this device|Continue as guest", `buttons unchanged, got ${labels}`);
