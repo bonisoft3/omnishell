@@ -25,7 +25,7 @@ import { startConsent } from "./consent.js";
 import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
 import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
 import { startConversions } from "./conversions.js";
-import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered } from "./fragment.js";
+import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered, withHome } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
 import { compileCatalog } from "./vendor/messages.js";
 import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
@@ -173,7 +173,9 @@ export function shellPreferredLanguages(served, document, navigator) {
   return served && document.documentElement.lang ? [document.documentElement.lang] : navigator?.languages;
 }
 
-export async function createShell({ config, mount, preload = true, hostDomModules }) {
+// `home` names the screen this entry renders at `/`, where one config backs
+// several entries that each open on their own screen (withHome, fragment.js).
+export async function createShell({ config, mount, preload = true, hostDomModules, home }) {
   const budget = renderBudget();
   revalidateFirstNavigation();
   installModalInert(document);
@@ -361,9 +363,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     let running = releaseOf(document);
     let initialFields = captureFields(served ?? mount);
     const text = await fetchText(configUrl);
-    const cfg = configUrl.pathname.endsWith(".json")
+    const cfg = withHome(configUrl.pathname.endsWith(".json")
       ? JSON.parse(text)
-      : (await import("./vendor/js-yaml.js")).load(text);
+      : (await import("./vendor/js-yaml.js")).load(text), home);
     const rowAttachments = createRowAttachments(Object.fromEntries(Object.entries(cfg.cortex?.actors ?? {}).filter(([, binding]) => binding.via === "rows")));
     // A served document's head already says what it is.
     if (served === null) document.title = cfg.title ?? cfg.app;

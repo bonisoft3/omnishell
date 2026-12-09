@@ -980,6 +980,31 @@ export function routeAt(cfg, pathname, search, preferred) {
   return null;
 }
 
+/** The route table as one entry serves it, where that entry names its own home
+ * screen: one config can back several entries (a host each, say), and each
+ * entry's `/` is its own. The home screen gains a route at `/` ahead of every
+ * other, so `/` renders it and a link to it is `/`; its own route stays, so an
+ * address already handed out still arrives. A route whose pattern was `/` is
+ * shadowed there, so it leaves the strip rather than link to the home. Done to
+ * the table once, at load, so the router, the links, the strip and the preloads
+ * read one answer. No home leaves the table as it is. */
+export function withHome(cfg, home) {
+  if (home === undefined || home === null || home === "") return cfg;
+  const route = cfg.routes?.find((r) => r.screen === home);
+  if (route === undefined) throw new ProgramError(`home names "${home}", which is no route of this app`);
+  if (requiredParams(route.path).length > 0) {
+    throw new ProgramError(`home names "${home}", whose route takes params and so has no address of its own`);
+  }
+  const root = { ...route, path: "/" };
+  if (route.paths !== undefined) root.paths = Object.fromEntries(Object.keys(route.paths).map((locale) => [locale, "/"]));
+  const atRoot = (r) => r.path === "/" || Object.values(r.paths ?? {}).includes("/");
+  const offStrip = (r) => ({ ...r, nav: { ...r.nav, strip: false } });
+  return {
+    ...cfg,
+    routes: [root, ...cfg.routes.map((r) => (r === route || atRoot(r) ? offStrip(r) : r))],
+  };
+}
+
 export const COALESCE_CONTROLS = new Set(["select", "order", "limit", "offset"]);
 const COALESCE_AGGREGATE = /\b(?:count|sum|avg|max|min)\(\)/;
 const PROGRESSIVE_READ_PREFIX = "<!--pronto-read:";

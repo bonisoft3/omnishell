@@ -285,6 +285,16 @@ from the route table and the page's locale (`routeHref`,
 | `data-locale="<tag>"` | address the link in that locale instead of the page's — a language switcher is the same link in another locale |
 | `data-locale-current` | on a link naming a locale, `aria-current` (the attribute's value, or `page`) when that locale is the page's |
 
+An entry's boot may name the screen its `/` renders: `createShell({config, mount,
+home: "<screen>"})`, so one config can back several entries (one per host, say)
+that each open on their own screen, with no redirect. The home answers `/` (and
+each locale's root) ahead of every other route and a link to it is `/`; its own
+route still answers. A route whose pattern was `/` is shadowed there and leaves
+the strip; a link to it now reaches the home. A home that names no route, or one
+whose route takes a required param, is a `ProgramError` (`withHome`,
+`interpreter/fragment.js`). The server renderer reads the config alone, so an
+entry with a home does not serve a prerendered `/`.
+
 ## Behaviour
 
 | Attribute | Meaning |
