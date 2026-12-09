@@ -31,7 +31,13 @@ const withCopy = async (change: (app: string) => Promise<void>, use: (app: URL) 
         } else await Deno.copyFile(new URL(path, APP), `${app}/${path}`)
       }
     }
-    for (const dir of ["shell/", "messages/"]) {
+    for (const dir of ["shell/", "messages/", ".pronto/shell/"]) {
+      try {
+        await Deno.stat(new URL(dir, APP))
+      } catch (e) {
+        if (e instanceof Deno.errors.NotFound) continue
+        throw e
+      }
       await Deno.mkdir(`${app}/${dir}`, { recursive: true })
       await copy(dir)
     }
@@ -92,12 +98,14 @@ describe("a prerendered document", () => {
     })
 
     it(`draws the strip a guest sees at ${address}`, () => {
-      // truco puts no route on its strip but declares auth and no provider, so
-      // its one way in is the device, which only the browser can say it asks
-      // alone: Sign in is drawn hidden, and the boot shows it where it can.
+      // truco puts no route on its strip but declares auth and Google, so Sign
+      // in is drawn from the first paint onto a panel holding Google; the
+      // device's way in, which only the browser can say it asks alone, is
+      // drawn hidden, and the boot shows it where it can.
       const strip = doc(address).querySelectorAll("body > nav")
       expect(strip.length).toBe(1)
-      expect(strip[0].querySelector(".shell-me > .shell-signin[hidden]")).not.toBe(null)
+      expect(strip[0].querySelector(".shell-me > .shell-signin:not([hidden])")).not.toBe(null)
+      expect(strip[0].querySelector('.shell-signin-panel[hidden] .shell-provider[data-provider="google"]')).not.toBe(null)
       expect(strip[0].querySelector('.shell-signin-panel[hidden] .shell-passkey[data-auth-action="accounts"][hidden]')).not.toBe(null)
     })
 
@@ -149,7 +157,9 @@ describe("a prerendered document", () => {
     ].join("\n")
     await withCopy(async (app) => {
       const entry = `${app}/shell/index.html`
-      await Deno.writeTextFile(entry, (await Deno.readTextFile(entry)).replace('<link rel="icon" href="data:,">', `<link rel="icon" href="data:,">\n${card}`))
+      // In place of the card the app carries: beside it, a title would be said twice.
+      const bare = (await Deno.readTextFile(entry)).replace(/^<meta (property="og:|name="twitter:)[^\n]*\n/gm, "")
+      await Deno.writeTextFile(entry, bare.replace('<link rel="icon" href="data:,">', `<link rel="icon" href="data:,">\n${card}`))
     }, async (app) => {
       const d = parseHTML((await renderDocuments(app, ORIGIN)).get("/ca/regles")!).document
       const content = (selector: string) => [...d.querySelectorAll(selector)].map((m) => m.getAttribute("content"))
@@ -161,6 +171,35 @@ describe("a prerendered document", () => {
       expect(content('meta[property="og:image"]')).toEqual([`${ORIGIN}/card.png`])
       expect(content('meta[name="twitter:image"]')).toEqual(["https://cdn.example/card.png"])
       expect(d.querySelectorAll('link[rel="canonical"]').length).toBe(1)
+    })
+  })
+
+  // meta.name is the app's identifier (a Worker's, a slot's); meta.title,
+  // emitted only where it differs, is what a reader sees after the dash.
+  it("ends its title in the app's display name when the shell carries one", async () => {
+    await withCopy(async (app) => {
+      const splitIndex = `${app}/.pronto/shell/index.json`
+      const legacy = `${app}/shell/shell.json`
+      const shell = await Deno.stat(splitIndex).then(() => splitIndex, () => legacy)
+      await Deno.writeTextFile(shell, JSON.stringify({ ...JSON.parse(await Deno.readTextFile(shell)), title: "Truco" }))
+    }, async (app) => {
+      const d = parseHTML((await renderDocuments(app, ORIGIN)).get("/ca/regles")!).document
+      expect(d.querySelector("title")?.textContent).toBe("Com es juga — Truco")
+      expect(d.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBe("Com es juga — Truco")
+    })
+  })
+
+  it("keeps rendered forms inactive until the browser wires them", async () => {
+    await withCopy(async (app) => {
+      const file = `${app}/shell/screens/regras.html`
+      const html = await Deno.readTextFile(file)
+      await Deno.writeTextFile(file, html.replace("</section>", '<form id="ready-later" data-action="create" data-entity="note"><input name="title"><button>Save</button></form></section>'))
+    }, async (app) => {
+      const d = parseHTML((await renderDocuments(app, ORIGIN)).get("/regras")!).document
+      const form = d.getElementById("ready-later")!
+      expect(form.hasAttribute("inert")).toBe(true)
+      expect(form.getAttribute("aria-busy")).toBe("true")
+      expect(form.hasAttribute("data-form-pending")).toBe(true)
     })
   })
 

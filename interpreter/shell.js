@@ -1,4 +1,6 @@
+import { purgeEntries, revalidateFirstNavigation } from "./revalidation.js";
 import { parseMarkup } from "./markup.js";
+import { renderBudget } from "./render.js";
 // createShell: the omnishell entry for pronto-emitted apps. Reads the file
 // map (shell.yaml), boots the store, mounts the route matching the location
 // path, and hands the screen to the interpreter. No build step exists on
@@ -18,11 +20,15 @@ import { parseMarkup } from "./markup.js";
 // bypasses it entirely: the fixture adapter runs without the cluster, so no auth
 // service exists to sign against.
 
-import { chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes } from "./chrome.js";
-import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, screenEnv, Unanswered } from "./fragment.js";
+import { chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes, supportsPasskeys } from "./chrome.js";
+import { startConsent } from "./consent.js";
+import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
+import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
+import { startConversions } from "./conversions.js";
+import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
 import { compileCatalog } from "./vendor/messages.js";
-import { filesMoved, planRelease } from "./release-plan.js";
+import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
 import { replayEarlyGestures, takeEarlyGestures } from "./early-replay.js";
 import { navFeedback } from "./nav-feedback.js";
 import { createRowAttachments } from "./row-attachments.js";
@@ -31,15 +37,12 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, nameForm, nameTaken, postJson, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
 // is shown again.
 const RELEASE_CHECK_MS = 5 * 60 * 1000;
-// The worker's copies of entries (offline-first-sw.js), dropped whole when the
-// page restarts into a newer release: each names the older one.
-const ENTRY_CACHE = "pronto-entries-v1";
 // A release's map as served in an entry, read without parsing the document,
 // which the policy's Trusted Types forbid on a string.
 const SERVED_MAP = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>/;
@@ -51,25 +54,33 @@ const SERVED_MAP = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>
  * shows the copy it was written with. A request that never answered is no
  * answer: it rejects whoever waits on it, and the next to ask asks again.
  *
- * `heard` takes a newer release's copy once the
- * one asked has landed, so the older cannot land after it; `taken` counts what
- * has been taken, which a screen compares with what it was last written in. */
+ * `heard` takes a newer release's copy, in the caller's task, of a locale
+ * `settle` saw answered; one still in flight when the map moved is asked again
+ * at the newer address, so the older cannot land after it. `dropped` names the
+ * keys a newer copy no longer holds. `taken` counts what has been taken, which a
+ * screen compares with what it was last written in. */
 function catalogues(appBase, i18n) {
   const messages = {};
   const witnessed = {};
+  const said = {};
   const asked = new Map();
   const answered = new Set();
   let taken = 0;
   const declared = i18n?.locales ? localeTable(i18n) : {};
   const urlOf = (loc) => new URL(`messages/${loc}.json`, appBase);
+  const askedAt = (pathname) => [...asked.keys()].find((l) => urlOf(l).pathname === pathname);
   const take = (loc, text) => {
-    messages[loc] = compileCatalog(JSON.parse(text));
+    said[loc] = JSON.parse(text);
+    messages[loc] = compileCatalog(said[loc]);
     witnessed[loc] = templateHash(text);
     taken++;
   };
   const load = async (loc, init) => {
-    const res = await fetch(assetURL(urlOf(loc)), init);
-    if (res.ok) take(loc, await res.text());
+    const at = assetURL(urlOf(loc)).href;
+    const res = await fetch(at, init);
+    const text = res.ok ? await res.text() : null;
+    if (assetURL(urlOf(loc)).href !== at) return load(loc, init);
+    if (text !== null) take(loc, text);
     answered.add(loc);
   };
   const ensure = (loc) => {
@@ -91,14 +102,14 @@ function catalogues(appBase, i18n) {
     // yield before it mounts, or a second navigation can land between the two.
     answered: (loc) => loc === undefined || !Object.hasOwn(declared, loc) || answered.has(loc),
     all: () => Promise.all(Object.keys(declared).map(ensure)),
-    heard: async (pathname, text) => {
-      const loc = [...asked.keys()].find((l) => urlOf(l).pathname === pathname);
-      if (loc === undefined) return false;
-      // Whoever asked for it hears how its request ended.
-      await Promise.allSettled([asked.get(loc)]);
-      if (witnessed[loc] === templateHash(text)) return false;
-      take(loc, text);
-      return true;
+    settle: () => Promise.allSettled([...asked.values()]),
+    dropped: (pathname, text) => {
+      const loc = askedAt(pathname);
+      return loc === undefined || said[loc] === undefined ? [] : wordsDropped(said[loc], JSON.parse(text));
+    },
+    heard: (pathname, text) => {
+      const loc = askedAt(pathname);
+      if (loc !== undefined && answered.has(loc) && witnessed[loc] !== templateHash(text)) take(loc, text);
     },
     taken: () => taken,
   };
@@ -109,9 +120,12 @@ function catalogues(appBase, i18n) {
 // answer, and fetches what nothing reads.
 export function installModalInert(document) {
   const modalInert = new Map();
+  const selector = '[role="dialog"][aria-modal="true"]';
+  const modals = new Set(document.querySelectorAll(selector));
   const esc = document.defaultView?.CSS?.escape ?? ((s) => String(s).replace(/["\\]/g, "\\$&"));
   const syncModalInert = () => {
-    const modal = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+    const modal = [...modals]
+      .sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & 2 ? 1 : -1)
       .find((el) => el.checkVisibility({ checkVisibilityCSS: true, contentVisibilityAuto: true }) && el.getClientRects().length);
     const next = new Set();
     for (let node = modal; node?.parentElement; node = node.parentElement) {
@@ -131,9 +145,25 @@ export function installModalInert(document) {
       el.inert = true;
     }
   };
-  new document.defaultView.MutationObserver(syncModalInert).observe(document.body, {
+  // Hydration changes thousands of nodes unrelated to modal visibility.
+  // Maintain the candidates from deltas instead of rescanning the document.
+  new document.defaultView.MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === "attributes" && ["role", "aria-modal"].includes(record.attributeName)) {
+        if (record.target.matches(selector)) modals.add(record.target);
+        else modals.delete(record.target);
+      }
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(selector)) modals.add(node);
+        for (const modal of node.querySelectorAll(selector)) modals.add(modal);
+      }
+    }
+    for (const modal of modals) if (!document.body.contains(modal)) modals.delete(modal);
+    syncModalInert();
+  }).observe(document.body, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ["data-status", "hidden", "class", "style", "aria-modal"],
+    attributeFilter: ["data-status", "hidden", "class", "style", "role", "aria-modal"],
   });
   document.addEventListener("change", syncModalInert, true);
   syncModalInert();
@@ -144,7 +174,19 @@ export function shellPreferredLanguages(served, document, navigator) {
 }
 
 export async function createShell({ config, mount, preload = true, hostDomModules }) {
+  const budget = renderBudget();
+  revalidateFirstNavigation();
   installModalInert(document);
+  const landedClicks = (() => {
+    try {
+      return persistLandingClicks(new URL(location.href), Date.now(), sessionStorage);
+    } catch (err) {
+      if ((typeof DOMException !== "undefined" && err instanceof DOMException) || err instanceof ReferenceError) {
+        return landingClicks(new URL(location.href), Date.now());
+      }
+      throw err;
+    }
+  })();
   let initialDraftOwner = storedSessionOwner();
   const editedFields = new WeakSet();
   const morphDrafts = new Map();
@@ -257,7 +299,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   let served = mount.querySelector(":scope > .shell-screen[data-served]");
   let servedStrip = mount.previousElementSibling?.localName === "nav" ? mount.previousElementSibling : null;
   const servedCas = document.querySelector('meta[name="pronto-cas"]')?.getAttribute("content");
+  const dismissSplash = () => document.getElementById("pronto-splash")?.remove();
   const banner = (err) => {
+    dismissSplash();
     if (!mount.querySelector(".shell-screen .screen")) mount.replaceChildren();
     mount.querySelector(":scope > [data-shell-error]")?.remove();
     const pre = document.createElement("pre");
@@ -322,7 +366,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       : (await import("./vendor/js-yaml.js")).load(text);
     const rowAttachments = createRowAttachments(Object.fromEntries(Object.entries(cfg.cortex?.actors ?? {}).filter(([, binding]) => binding.via === "rows")));
     // A served document's head already says what it is.
-    if (served === null) document.title = cfg.app;
+    if (served === null) document.title = cfg.title ?? cfg.app;
 
     const search = new URLSearchParams(location.search);
     // This app's own reading of an address, at the terminal's preferences.
@@ -374,6 +418,98 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       });
       return { storybook: true, stop: book.stop };
     }
+    // The choice and the landing's clicks become rows once a store reaches a
+    // session, for an app with a server: one that signs its readers in, or
+    // whose tables a guest is minted for. A failed record is an unhandled
+    // rejection, as any background write's.
+    let store = null;
+    let openStore = null;
+    const storeOpened = new Promise((resolve) => { openStore = resolve; });
+    let fallbackVisitorId = null;
+    const visitorId = () => {
+      try {
+        const existing = sessionStorage?.getItem?.("pronto-visitor-id");
+        if (existing) return existing;
+        const created = JSON.stringify(["visitor", crypto.randomUUID()]);
+        sessionStorage?.setItem?.("pronto-visitor-id", created);
+        return created;
+      } catch (err) {
+        if ((typeof DOMException !== "undefined" && err instanceof DOMException) || err instanceof ReferenceError) {
+          return (fallbackVisitorId ??= JSON.stringify(["visitor", crypto.randomUUID()]));
+        }
+        throw err;
+      }
+    };
+    const recorder = cfg.consent && (cfg.auth?.required || (cfg.tables?.length ?? 0) > 0)
+      ? createRecorder({
+        clicks: landedClicks,
+        storage: localStorage,
+        context: () => ({ user_agent: globalThis.navigator.userAgent, page: location.origin + location.pathname }),
+        http: async (url, init) => (await storeOpened, store).http(url, init),
+        owner: async () => {
+          await storeOpened;
+          return session ? sessionOwner(session) : null;
+        },
+      })
+      : null;
+    // The app's own measurement, for an app that declares meta.events: the
+    // session's owner is who an event is from, or an ephemeral visitor id
+    // before any write mints a guest (events.js).
+    const events = cfg.events
+      ? createEventSender({
+        ...(cfg.flags && { flags: () => store?.flagSnapshot()?.variants }),
+        post: async (batch) => {
+          const res = await fetch("/e", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch }), keepalive: true });
+          if (!res.ok) throw new Error(`/e answered ${res.status}`);
+        },
+        owner: () => ownerOf({ session, pending: guestSession, opened: storeOpened, current: async () => session ?? (guestSession ? await guestSession : null), idOf: sessionOwner, visitorId }),
+        now: Date.now,
+        uuid: () => crypto.randomUUID(),
+        beacon: (url, body) => navigator.sendBeacon(url, body),
+        target: globalThis,
+        storage: sessionStorage,
+      })
+      : null;
+    if (events && cfg.events.actions) {
+      document.addEventListener("pronto:action", (e) => {
+        const { route, written } = currentRoute();
+        const { name, properties } = actionTrack(e.detail, routePattern(route, written));
+        events.track(name, properties);
+      });
+      document.addEventListener("pronto:intent", (e) => {
+        const { route, params, written } = currentRoute();
+        const { name, properties } = intentTrack(e.detail.type, params, routePattern(route, written));
+        events.track(name, properties);
+      });
+    }
+    // Read only for an app that measures itself: an app without events
+    // touches nothing of the page's history.
+    let referrer = events ? referrerOf(document.referrer) : "";
+    // Before any screen, so the tag hears the reader's consent before any
+    // event; the entry's bridge (pronto's meta.ads.buy.google) is its `gtag`.
+    // An app whose destinations are server-side alone (Meta's) has no tag,
+    // and the choice is only recorded.
+    if (cfg.consent) {
+      if (cfg.consent.tag && typeof globalThis.gtag !== "function") throw new Error("consent names a tag, and the entry carries no tag bridge to state it to");
+      const locale = arriving?.locale ?? cfg.i18n?.default;
+      startConsent({
+        consent: cfg.consent,
+        doc: document,
+        storage: localStorage,
+        sessionStorage: globalThis.sessionStorage,
+        events: globalThis,
+        navigator: globalThis.navigator,
+        gtag: cfg.consent.tag ? globalThis.gtag : () => {},
+        text: (key) => chrome(key, locale),
+        ready: catalogued,
+        now: Date.now,
+        onChoice: (record, source) => { recorder?.choice(record, source); },
+      }).catch(banner);
+    }
+    // After consent is stated, which the bridge takes before any event.
+    const conversions = cfg.conversions
+      ? startConversions({ conversions: cfg.conversions, gtag: globalThis.gtag, storage: sessionStorage, doc: document })
+      : null;
     const dataPlane = import("./data-sync.js");
     const offered = cfg.auth ? providersOffered(cfg) : null;
 
@@ -393,16 +529,39 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const hadInitialOwner = initialDraftOwner !== null;
     dropAhead();
     if (cfg.auth) learnDeviceAlone();
+    let sessionLifecycle = null;
     // One account per device: a tab whose account another tab changed — a
     // sign-in, a sign-out — is that account's page no longer. A token renewed
-    // keeps its account; a tab still minting its guest takes the one stored.
+    // keeps its account; a visitor tab adopts a guest session in place so
+    // unsaved form input stays intact.
     addEventListener("storage", (e) => {
-      if (e.key !== "pronto-token" || (session === null && guestSession !== null)) return;
+      if ((e.key !== "pronto-token" && e.key !== null) || (session === null && guestSession !== null)) return;
+      if (session === null && !cfg.auth?.required && e.newValue !== null) {
+        const next = JSON.parse(e.newValue);
+        if (next?.user?.guest) {
+          session = next;
+          if (!hadInitialOwner) initialDraftOwner = sessionOwner(next);
+          if (recovery && recovery.owner === null && !hadInitialOwner) {
+            recovery.owner = sessionOwner(next);
+            retainRecovery();
+          }
+          sessionLifecycle?.setSession?.(next);
+          store?.sessionAvailable?.();
+          recorder?.sessionOpened();
+          return;
+        }
+      }
       if (sessionOwner(e.newValue === null ? null : JSON.parse(e.newValue)) !== sessionOwner(session)) location.reload();
     });
-    if (cfg.auth) await upgradeEarlierGuest(cfg);
-    const adopted = cfg.auth?.required || (cfg.tables?.length ?? 0) > 0 ? await adoptDeviceSession(cfg) : null;
-    if (offered !== null) cfg.auth.providers = await offered;
+    if (cfg.auth?.required && cfg.auth.guests === false) {
+      sessionStorage.removeItem("pronto-token");
+      addEventListener("pagehide", (event) => { if (event.persisted) mount.hidden = true; });
+      addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+    }
+    else if (cfg.auth) await upgradeEarlierGuest(cfg);
+    const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    let clearedBadSession = false;
+    if (offered !== null) Object.assign(cfg.auth, await offered);
     if (cfg.auth?.required) {
       const stored = localStorage.getItem("pronto-token");
       // A stored token is not a session. The account it names can be gone —
@@ -414,7 +573,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       // cheaper than that experience, and it is the read the auth plane
       // guarantees: app_user is the cluster's own table, written by the auth
       // service itself, so this holds for any app on this terminal.
-      if (stored && !(await accountLives(JSON.parse(stored)))) {
+      const saved = stored && JSON.parse(stored);
+      if (saved && (!admitsSession(cfg.auth, saved) || !(await accountLives(saved)))) {
         forgetSession();
       }
       const live = localStorage.getItem("pronto-token");
@@ -423,7 +583,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       } else {
         const gate = localeAt(cfg, location.pathname || "/", location.search ?? "", globalThis.navigator?.languages);
         await Promise.all([catalogued, ensureMessages(gate.locale)]);
-        session = await renderLogin(mount, cfg, (key) => chrome(key, gate.locale));
+        dismissSplash();
+        session = await renderLogin(mount, cfg, (key) => chrome(key, gate.locale), conversions?.made);
         // The gate takes its own chrome down. The navigation stack appends
         // each screen beside whatever is already mounted rather than replacing
         // it, so nothing else will: left here, the login form outlives the
@@ -431,52 +592,122 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         mount.replaceChildren();
         localStorage.setItem("pronto-token", JSON.stringify(session));
       }
-    } else if ((cfg.tables?.length ?? 0) > 0) {
+      if (cfg.auth.entry) {
+        const { rpc, admit, redirect } = cfg.auth.entry;
+        const role = await postJson(`/crud/rpc/${rpc}`, {}, session.token);
+        if (role !== admit) {
+          location.replace(redirect);
+          return;
+        }
+      }
+    } else if (mintsGuests(cfg)) {
       let stored = localStorage.getItem("pronto-token");
       if (stored) {
         try {
           if (!(await accountLives(JSON.parse(stored)))) {
             forgetSession();
             stored = null;
+            clearedBadSession = true;
           }
-        } catch {
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
           forgetSession();
           stored = null;
+          clearedBadSession = true;
         }
       }
       if (stored) {
         session = JSON.parse(stored);
       } else {
+        // Stay in visitor mode until an admitted write or passkey registration
+        // needs a guest account on the server.
         mintedGuest = true;
-        // Minted ahead of the reader, so without the device's cookie: a sign-in
-        // that finishes first keeps it, and a guest kept is adopted after.
-        guestSession = mintGuest(cfg, served !== null, false).then(async (minted) => {
-          if (signedIn) return minted;
-          // Another of this device's tabs kept its guest first: that one is
-          // this device's, and this tab's is left unused.
-          const kept = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
-          const s = kept ?? minted;
-          if (kept === null) await adoptGuest(cfg, s);
-          if (signedIn) return s;
-          session = s;
-          if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
-          localStorage.setItem("pronto-token", JSON.stringify(s));
-          if (recovery && recovery.owner === null && !hadInitialOwner) {
-            recovery.owner = sessionOwner(s);
-            retainRecovery();
-          }
-          return s;
-        });
       }
     }
 
     let nav = null;
     let signOut = null;
     let localizeCurrentStrip = null;
-    const sessionLifecycle = createSessionLifecycle({
+    // A write made while no guest can be minted is queued under a subject the
+    // device makes, in the outbox the store already keeps. The guest that
+    // arrives takes those writes and their pending rows as its own, here or
+    // in whichever tab replays the outbox.
+    const subjectWaiters = [];
+    let mintWaits = false;
+    const queueProvisionally = () => {
+      mintWaits = true;
+      if (subjectWaiters.length === 0) return;
+      if (localStorage.getItem(provisionalKey) === null) localStorage.setItem(provisionalKey, crypto.randomUUID());
+      for (const wake of subjectWaiters.splice(0)) wake();
+    };
+    // Answers whether a gesture's write was among them, which the guest
+    // keeps as its work (commitGuest) though the tab that asked is gone.
+    const adoptQueued = async (s) => {
+      const queuedAs = localStorage.getItem(provisionalKey);
+      if (queuedAs === null) return false;
+      await store?.adoptProvisionalSubject?.(queuedAs, s.user.id);
+      const work = localStorage.getItem(provisionalWorkKey) !== null;
+      localStorage.removeItem(provisionalKey);
+      localStorage.removeItem(provisionalWorkKey);
+      return work;
+    };
+    const ensureWriteSession = () => {
+      if (session !== null) return Promise.resolve(session);
+      if (guestSession !== null) return guestSession;
+      guestSession = (async () => {
+        const currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        if (currentStored !== null) {
+          session = currentStored;
+          const work = await adoptQueued(currentStored);
+          sessionLifecycle.setSession(currentStored);
+          if (work) await commitGuest();
+          store?.sessionAvailable?.();
+          if (booted) await recorder?.sessionOpened();
+          else recorder?.sessionOpened();
+          return currentStored;
+        }
+        const minted = await mintGuest(cfg, false, queueProvisionally);
+        if (signedIn) return minted;
+        // Another of this device's tabs kept its guest first: that one is
+        // this device's, and this tab's is left unused.
+        const kept = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        const s = kept ?? minted;
+        if (kept === null) await adoptGuest(cfg, s);
+        if (signedIn) return s;
+        session = s;
+        if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
+        localStorage.setItem("pronto-token", JSON.stringify(s));
+        if (recovery && recovery.owner === null && !hadInitialOwner) {
+          recovery.owner = sessionOwner(s);
+          retainRecovery();
+        }
+        const work = await adoptQueued(s);
+        sessionLifecycle.setSession(s);
+        if (work) await commitGuest();
+        store?.sessionAvailable?.();
+        if (booted) await recorder?.sessionOpened();
+        else recorder?.sessionOpened();
+        return s;
+      })().finally(() => {
+        guestSession = null;
+        mintWaits = false;
+      });
+      return guestSession;
+    };
+    const ensureWriteSubject = () => {
+      if (session !== null) return Promise.resolve();
+      // A mint that waits for the network lets the write queue; one the
+      // service refuses fails the write, whatever already waits.
+      return new Promise((resolve, reject) => {
+        subjectWaiters.push(resolve);
+        ensureWriteSession().then(resolve, reject);
+        if (mintWaits) queueProvisionally();
+      });
+    };
+    sessionLifecycle = createSessionLifecycle({
       session,
       required: Boolean(cfg.auth?.required),
-      ensureSession: () => session ?? (guestSession ? guestSession : Promise.resolve(null)),
+      ensureSession: () => session ?? (mintsGuests(cfg) && !cfg.auth?.required ? ensureWriteSession() : Promise.resolve(null)),
       // A guest with work signs in with its token, so another account's
       // passkey is offered rather than switched to; one that wrote nothing
       // has nothing to lose, and is switched from silently.
@@ -487,12 +718,39 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (!res.ok) throw new Error(`${res.status} POST ${cfg.auth.service}/signout`);
       },
     });
-    if (guestSession) {
-      guestSession = guestSession.then((s) => {
-        if (session === s) sessionLifecycle.setSession(s);
-        return s;
-      });
-    }
+    const refreshedProof = (next) => {
+      if (sessionOwner(next) !== sessionOwner(session)) throw new Error("step-up changed the account");
+      session = { ...session, ...next };
+      localStorage.setItem("pronto-token", JSON.stringify(session));
+      sessionLifecycle.setSession(session);
+    };
+    let identifying = null;
+    const identity = async (policy) => {
+      if (!cfg.auth?.service) throw new Error("identity needs the app's auth service");
+      while (identifying) await identifying;
+      const run = async () => {
+        if (policy?.recovery !== undefined) {
+          if (!session || session.user?.guest) {
+            const error = new Error("recovery requires a signed-in person");
+            error.status = 401;
+            throw error;
+          }
+          const me = nav?.querySelector(":scope > .shell-me");
+          if (typeof me?._requestRecovery === "function") {
+            await me._requestRecovery();
+          } else {
+            await openRecoveryDialog(cfg, chrome, refreshedProof);
+          }
+          return;
+        }
+        await requireIdentity(cfg.auth.service, policy, refreshedProof);
+      };
+      const work = run();
+      identifying = work;
+      try { await work; } finally { identifying = null; }
+    };
+    // Once the session or visitor id exists: what an earlier load kept goes out now (events.js).
+    events?.start();
     const commitGuest = async () => {
       const before = session;
       const s = await sessionLifecycle.commitGuest();
@@ -503,46 +761,82 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       session = s;
       localStorage.setItem("pronto-token", JSON.stringify(s));
       const box = nav?.querySelector(":scope > .shell-me");
-      if (box && offersSignin(cfg)) box.replaceWith(renderSession(s, cfg, store, chrome));
+      if (box && offersSignin(cfg)) {
+        box._dispose?.();
+        box.replaceWith(renderSession(s, cfg, store, chrome, null, refreshedProof));
+      }
       syncAuthDOM(nav, s, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       localizeCurrentStrip?.();
       return s;
     };
 
     // Sign in on a device nobody signed in on asks nothing: the guest this
-    // page already reads as becomes the reader, shown, and its panel opens on
-    // keeping it. It wrote nothing, so a sign-in elsewhere leaves it silently.
+    // page reads as (or mints on first sign-in / after sign-out) becomes the
+    // reader, shown, and its panel opens on keeping it.
     document.addEventListener("click", (e) => {
       const open = e.target?.closest?.(".shell-me > .shell-signin:not(.shell-guest)");
-      if (!open || !session?.user?.guest || authPosture(session) !== "anonymous" || deviceAccounts().length > 0) return;
+      if (!open || authPosture(session) !== "anonymous" || deviceAccounts().length > 0) return;
+      const canGuest = Boolean(session?.user?.guest) || (session === null && mintedGuest && !cfg.auth?.required);
+      if (!canGuest) return;
       e.stopImmediatePropagation();
-      session = { ...session, shown: true };
-      localStorage.setItem("pronto-token", JSON.stringify(session));
-      sessionLifecycle.setSession(session);
-      const box = renderSignin(cfg, null, session);
-      open.closest(".shell-me").replaceWith(box);
-      localizeCurrentStrip();
-      syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
-      box.querySelector(":scope > .shell-signin").click();
+      const showGuest = () => {
+        if (!open.isConnected || !session?.user?.guest || authPosture(session) !== "anonymous") return;
+        session = { ...session, shown: true };
+        localStorage.setItem("pronto-token", JSON.stringify(session));
+        sessionLifecycle.setSession(session);
+        const box = renderSignin(cfg, null, session);
+        open.closest(".shell-me").replaceWith(box);
+        localizeCurrentStrip();
+        syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
+        box.querySelector(":scope > .shell-signin").click();
+      };
+      if (session?.user?.guest) {
+        showGuest();
+        return;
+      }
+      if (open.disabled) return;
+      open.disabled = true;
+      ensureWriteSession().then(showGuest, (err) => {
+        console.error(err);
+      }).finally(() => {
+        open.disabled = false;
+      });
     }, true);
 
     await catalogued;
     const { createStore } = await dataPlane;
+    const beforeStore = budget();
+    if (beforeStore) await beforeStore;
     // One store per session: its rows and shapes are what that session
     // reached, so another session gets a new one (becomeSession).
     const makeStore = () => createStore("", {
       ...cfg,
+      identity,
       appBase,
       mintedGuest,
-      ensureSession: guestSession ? () => guestSession : null,
-      onRemoteWrite: () => { if (gesture > 0) commitGuest(); },
+      ensureSession: null,
+      ensureWriteSession: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSession : null,
+      ensureWriteSubject: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSubject : null,
+      onRemoteWrite: () => {
+        if (gesture === 0) return;
+        if (localStorage.getItem(provisionalKey) !== null) localStorage.setItem(provisionalWorkKey, "1");
+        commitGuest();
+      },
     });
-    let store = makeStore();
+    store = makeStore();
+    // Writes an earlier load queued provisionally still wait for their guest.
+    if (localStorage.getItem(provisionalKey) !== null && !cfg.auth?.required && mintsGuests(cfg)) {
+      if (session === null) ensureWriteSession().catch(reportError);
+      else if (await adoptQueued(session)) await commitGuest();
+    }
+    recorder?.sessionOpened();
+    const afterStore = budget();
+    if (afterStore) await afterStore;
     const linkPrefetch = startLinkPrefetch({ addresses, appBase, storeOf: () => store });
     recovery = JSON.parse(sessionStorage.getItem(recoveryKey) ?? "null");
     const owner = session === null ? storedSessionOwner() : sessionOwner(session);
     if (initialDraftOwner !== owner) initialFields = null;
-    const ownsRecovery = owner !== undefined && (recovery?.owner === owner ||
+    const ownsRecovery = !clearedBadSession && initialDraftOwner !== undefined && owner !== undefined && (recovery?.owner === owner ||
       (recovery?.owner === null && (initialDraftOwner === owner || (mintedGuest && !hadInitialOwner)) &&
         recovery.initial && !recovery.screens && !recovery.tabs));
     if (recovery && ownsRecovery && running !== null && recovery.expected === releaseKey(running)) {
@@ -591,18 +885,24 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     };
     const feedback = navFeedback(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true);
     const describeEntry = (entry) => describe(document, cfg, { route: entry.route, params: entry.params, locale: entry.locale, written: entry.written, el: entry.el, origin: location.origin });
-    const present = (entry) => {
+    const activateInteraction = (entry) => {
+      entry.el.inert = false;
+      entry.el.removeAttribute("aria-busy");
+      entry.handle?.present();
+    };
+    const present = (entry, { pending = false } = {}) => {
       feedback.settle();
       const previous = presented;
       if (preview && preview !== entry) preview.el.hidden = true;
       preview = null;
       entry.committed = true;
       entry.el.hidden = false;
-      entry.el.inert = false;
-      entry.el.removeAttribute("aria-busy");
+      entry.el.inert = pending;
+      if (pending) entry.el.setAttribute("aria-busy", "true");
+      else entry.el.removeAttribute("aria-busy");
       delete entry.el.dataset.entering;
       activateScreenStyle(`screen-css-${entry.route.screen}`);
-      entry.handle?.present();
+      if (!pending) activateInteraction(entry);
       entry.onPresented?.();
       if (previous && previous !== entry) {
         previous.handle?.pause();
@@ -611,6 +911,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (keepOf(previous.route) === 0) discard(previous);
       }
       presented = entry;
+      dismissSplash();
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       mount.querySelector(":scope > [data-shell-error]")?.remove();
       evict(entry.route);
@@ -657,7 +958,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // stand in has one only as the boot draws it.
     const become = async (next) => {
       const person = next !== null && !next.user.guest;
-      if (person && !nav) {
+      if (person && !nav && hasStrip(cfg, next)) {
         sessionStorage.removeItem(recoveryKey);
         localStorage.setItem("pronto-token", JSON.stringify(next));
         location.reload();
@@ -673,24 +974,26 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (next !== null) localStorage.setItem("pronto-token", JSON.stringify(next));
       session = next;
       signedIn = person;
-      mintedGuest = next !== null && !person;
+      mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
       guestSession = null;
       sessionLifecycle.setSession(next);
       await store.close();
       store = makeStore();
       globalThis.__prontoStore = store;
+      recorder?.sessionOpened();
       linkPrefetch.forget();
       const box = nav?.querySelector(":scope > .shell-me");
       if (box) {
         box.querySelector("[data-step]")?._release?.();
-        box.replaceWith(person ? renderSession(next, cfg, store, chrome)
+        box._dispose?.();
+        box.replaceWith(person ? renderSession(next, cfg, store, chrome, null, refreshedProof)
           : offersSignin(cfg) ? renderSignin(cfg) : Object.assign(document.createElement("span"), { className: "shell-me" }));
       }
       localizeCurrentStrip();
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       await show("replace");
     };
-    const becomeVisitor = async () => await become((cfg.tables?.length ?? 0) > 0 ? await mintGuest(cfg, false) : null);
+    const becomeVisitor = async () => await become(null);
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
@@ -711,7 +1014,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       location.reload();
     };
 
-    if (hasStrip(cfg, session, mintedGuest)) {
+    const hasRecoveryCodes = cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false;
+    const guestSignin = mintedGuest && ((cfg.auth?.providers?.length ?? 0) > 0 || supportsPasskeys() || hasRecoveryCodes);
+    if (hasStrip(cfg, session, guestSignin)) {
       nav = drawStrip(document, cfg);
       // A served strip naming this strip's routes is this strip: kept, with
       // the link the reader may be on, and its words and addresses rewritten
@@ -728,8 +1033,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       else if (servedStrip) servedStrip.replaceWith(nav);
       else mount.before(nav);
       const servedBox = kept?.querySelector(":scope > .shell-me") ?? null;
-      if (session) {
-        const box = renderSession(session, cfg, store, chrome, servedBox);
+      // A strip drawn for Privacy choices alone carries no account.
+      if (cfg.nav === "none") servedBox?.remove();
+      else if (session) {
+        const box = renderSession(session, cfg, store, chrome, servedBox, refreshedProof);
         if (box !== servedBox) {
           servedBox?.remove();
           nav.append(box);
@@ -849,6 +1156,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // the gate.
     const adopt = async (outcome) => {
       const next = outcome.session;
+      conversions?.signedIn(outcome.activeSession, next, outcome.transitionMode !== "in-place");
       if (outcome.transitionMode !== "in-place") {
         signedIn = !next.user.guest;
         if (!outcome.sameOwner) sessionStorage.removeItem(recoveryKey);
@@ -860,10 +1168,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       signedIn = !next.user.guest;
       localStorage.setItem("pronto-token", JSON.stringify(next));
       session = next;
-      if (nav) {
+      if (nav && cfg.nav !== "none") {
         const oldBox = nav.querySelector(":scope > .shell-me");
         oldBox?.querySelector("[data-step]")?._release?.();
-        const nextBox = renderSession(next, cfg, store, chrome);
+        oldBox?._dispose?.();
+        const nextBox = renderSession(next, cfg, store, chrome, null, refreshedProof);
         if (oldBox) oldBox.replaceWith(nextBox);
         else nav.append(nextBox);
         localizeCurrentStrip();
@@ -1120,7 +1429,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           sessionLifecycle.setSession(next);
           signalName(next, nameOf(next.user.handle));
           renameAccount(next.user.id, next.user.handle);
-          box.replaceWith(renderSession(next, cfg, store, chrome));
+          box.replaceWith(renderSession(next, cfg, store, chrome, null, refreshedProof));
           localizeCurrentStrip();
           syncAuthDOM(nav, next, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
           nav.querySelector(":scope > .shell-me > :is(.shell-signin, .shell-person)")?.focus();
@@ -1151,6 +1460,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (!res.ok) throw new Error(`${res.status} POST ${cfg.auth.service}/oidc/${provider}/start`);
       location.href = (await res.json()).to;
     };
+    globalThis.addEventListener?.("message", (e) => {
+      if (e.origin !== location.origin || e.data?.fallback !== "redirect" || e.data?.add === true) return;
+      if (typeof e.data.provider !== "string" || !cfg.auth?.service || sessionLifecycle.busy()) return;
+      if (e.source && ![...document.querySelectorAll("iframe.shell-provider-active")].some((f) => f.contentWindow === e.source)) return;
+      const here = `${location.pathname ?? "/"}${location.search ?? ""}${location.hash ?? ""}`;
+      void startProvider(e.data.provider, here);
+    });
     document.addEventListener("click", (e) => {
       const providerEl = e.target?.closest?.("[data-auth-provider], .shell-me a.shell-provider[data-provider]");
       if (providerEl && cfg.auth?.service) {
@@ -1189,6 +1505,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (actionEl.localName !== "label") e.preventDefault();
         if (!actionEl.hasAttribute("data-confirm")) {
           actionEl.setAttribute("data-confirm", "");
+          const cancelEl = actionEl.parentElement?.querySelector(".shell-delete-cancel");
+          if (cancelEl) cancelEl.hidden = false;
           return;
         }
         void (async () => {
@@ -1219,6 +1537,30 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       } else if (action === "passkey-register" && cfg.auth?.service) {
         if (actionEl.localName !== "label") e.preventDefault();
         runPasskeyAuth(actionEl, "register");
+      } else if (action === "recovery-code" && cfg.auth?.service) {
+        if (actionEl.localName !== "label") e.preventDefault();
+        const panel = actionEl.closest(".shell-signin-panel");
+        const step = recoveryCodeStep((key) => chrome(key, localeNow()), cfg.auth.service, {
+          hint: () => (keepsWork(session) ? session.token : null),
+          onBack: (form) => {
+            if (panel) uncover(form);
+            else form.remove();
+            actionEl.focus();
+          },
+          onHeld: (taken, form) => {
+            if (panel) uncover(form);
+            else form.remove();
+            offerTaken(actionEl.parentElement, taken.user, () => takeHeld(taken), () => stayHere(taken));
+          },
+          onSession: async (next) => {
+            if (panel) uncover(step);
+            else step.remove();
+            await become(next);
+          },
+        });
+        if (panel) cover(panel, step);
+        else actionEl.parentElement.append(step);
+        step.querySelector("input").focus();
       }
     });
 
@@ -1251,7 +1593,6 @@ export async function createShell({ config, mount, preload = true, hostDomModule
 
     heal = async () => {
       if (!canHeal()) return false;
-      sessionStorage.setItem(HEAL_KEY, String(Date.now()));
       const screens = { ...recovery?.screens };
       for (const entry of held.values()) {
         screens[entry.key] = [...new Map([...(screens[entry.key] ?? []), ...captureFields(entry.el)])];
@@ -1264,8 +1605,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(tabs ? { tabs } : {}),
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
-      await globalThis.caches?.delete(ENTRY_CACHE);
-      navigator.serviceWorker?.controller?.postMessage?.({ type: "pronto:purge-entries" });
+      await purgeEntries();
+      sessionStorage.setItem(HEAL_KEY, String(Date.now()));
       location.reload();
       return true;
     };
@@ -1278,6 +1619,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const showTurn = async (navigationType, turn, boundPresentation) => {
       await mutationDrain;
       if (turn !== showing) return;
+      budget.reset();
       let { route, params, locale, written } = currentRoute();
       const asked = new URLSearchParams(location.search).has("lang");
       // A localized route has one address, so `?lang=` on one is replaced by
@@ -1368,7 +1710,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           // What it drew is on hand, so it shows at once and refreshes behind:
           // resuming first kept a screen in memory hidden through every read
           // its regions ask again.
-          present(entry);
+          present(entry, { pending: true });
           // Following a link to a screen visited before is a fresh arrival
           // however warm its DOM is, and an arrival starts at the top; going
           // back resumes. Only "push" is treated as an arrival.
@@ -1380,7 +1722,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           }
           if (turn !== showing) return;
           entry.ready = (async () => {
-            await entry.handle?.resume();
+            await entry.handle?.resume({ onInteractionReady: () => {
+              if (current === entry && turn === showing) activateInteraction(entry);
+            } });
             await entry.handle?.settle();
           })();
           await entry.ready;
@@ -1395,10 +1739,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (navigationType === "push") scrollFragment(entry.el, location.hash);
         linkPrefetch.idle();
         if (preload) {
-          preloadLinkedScreens(document, appBase, cfg, route.screen, [
+          await preloadLinkedScreens(document, appBase, cfg, route.screen, [
             ...(entry.handle?.links ?? []),
             ...(hasStrip(cfg, session, mintedGuest) ? stripRoutes(cfg).map((r) => r.screen) : []),
-          ]);
+          ], { breathe: budget, active: () => turn === showing });
         }
         return;
       }
@@ -1473,6 +1817,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           ensureMessages,
           rowAttachments,
           locale,
+          identity,
           navigate: (href, options) => {
             const target = new URL(href, location.href);
             if (!fresh.committed && (target.origin !== location.origin || target.pathname !== location.pathname || target.search !== (location.search ?? ""))) fresh.navigating = true;
@@ -1549,19 +1894,25 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       linkPrefetch.idle();
       if (preload) {
-        preloadLinkedScreens(document, appBase, cfg, route.screen, [
+        await preloadLinkedScreens(document, appBase, cfg, route.screen, [
           ...(fresh.handle?.links ?? []),
           ...(hasStrip(cfg, session, mintedGuest) ? stripRoutes(cfg).map((r) => r.screen) : []),
-        ]);
+        ], { breathe: budget, active: () => turn === showing });
       }
     };
     const activate = async (navigationType = "push", signal) => {
       if (signal?.aborted) return;
       const turn = ++showing;
+      document.documentElement.dataset.navigating = "";
       let resolveAbort;
       const aborted = new Promise((resolve) => { resolveAbort = resolve; });
+      // A chart can leave its navigating state with no route after it, so an
+      // abort of the current turn ends the navigation; a later turn sets it anew.
       const cancel = () => {
-        if (turn === showing) showing++;
+        if (turn === showing) {
+          showing++;
+          delete document.documentElement.dataset.navigating;
+        }
         resolveAbort();
       };
       signal?.addEventListener("abort", cancel, { once: true });
@@ -1607,6 +1958,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       boundPresentation();
       try {
         await Promise.race([showTurn(navigationType, turn, boundPresentation), expired, aborted]);
+        if (turn === showing) {
+          if (events) {
+            events.page(location.pathname, referrer);
+            referrer = referrerOf(location.href);
+          }
+          // Over once the screen is presented and its page view counted, which
+          // a first screen revealed early is not.
+          delete document.documentElement.dataset.navigating;
+        }
       } catch (error) {
         if (turn !== showing) return;
         const recoveryTurn = ++showing;
@@ -1625,6 +1985,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         // say so too: a link pulsed for a destination that never came, and the
         // strip marked the address the navigation had already taken.
         feedback.settle();
+        delete document.documentElement.dataset.navigating;
         if (presented) {
           const shown = presented;
           // After this navigation has finished failing: restating the address
@@ -1820,7 +2181,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
         }));
         // A navigation would be answered from the entry the worker kept.
-        await globalThis.caches?.delete(ENTRY_CACHE);
+        await purgeEntries();
         location.reload();
       })().finally(() => { restarting = null; });
       return restarting;
@@ -1852,7 +2213,14 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           handlers: (r.files.handlers ?? []).map((f) => new URL(f, appBase).pathname),
         })));
         if (plan.kind === "unchanged") return;
-        if (plan.kind === "restart") {
+        // A template the page still holds may name a key until it is morphed,
+        // and a template it takes names the newer ones from the first word it
+        // localizes: only a catalogue that keeps every key is taken in place.
+        const said = plan.kind === "morph"
+          ? await Promise.all(plan.catalogues.map(async (name) => [name, await fetchText(new URL(next[name], location.origin))]))
+          : [];
+        await words.settle();
+        if (plan.kind === "restart" || said.some(([name, text]) => words.dropped(name, text).length > 0)) {
           pending = next;
           await restart();
           return;
@@ -1862,11 +2230,14 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           return;
         }
         deferred = false;
+        // The words and the map in one task, before any template is fetched
+        // or morphed: no screen reads one release's markup against another's
+        // catalogue, whether it is morphed here or mounted meanwhile.
+        for (const [name, text] of said) words.heard(name, text);
         forgetFiles(filesMoved(running, next));
         setRelease(document, next);
         await updateHandlers(plan.handlers);
         await updateScreens(plan.screens);
-        for (const name of plan.catalogues) await words.heard(name, await fetchText(new URL(name, location.origin)));
         // Only now: a failed update is found again at the next check, not taken for done.
         running = next;
         if (current) reword(current);
@@ -1888,8 +2259,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     document.addEventListener("change", retry);
 
     await show();
-    if (guestSession) await guestSession;
     booted = true;
+    // The recorder's sends wait for the first screen, so a failed one degrades
+    // that screen rather than being the boot's failure.
+    openStore();
     sessionStorage.removeItem?.(HEAL_KEY);
     // Painted from the worker's copy, which is any deployment old.
     if (document.querySelector('meta[name="pronto-kept"]')) heed();

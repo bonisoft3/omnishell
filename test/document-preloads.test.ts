@@ -56,6 +56,21 @@ function loader(document: ReturnType<typeof parseHTML>["document"]) {
 }
 
 describe("a rendered document's hydration preloads", () => {
+  it("acquires after paint while the stream is open, but activates only after parsing", async () => {
+    const document = await rendered("https://reader.test/", "/shell/", '<link rel="modulepreload" href="/omnishell/interpreter/screen.js">')
+    const deferred = document.querySelector('script[data-pronto-boot]')!
+    expect(deferred.parentElement).toBe(document.head)
+    expect(deferred.hasAttribute("async")).toBe(true)
+    Object.defineProperty(document, "readyState", { configurable: true, value: "loading" })
+    const paint = loader(document)
+    paint("first-contentful-paint")
+    expect(document.querySelector('link[rel="modulepreload"]')).not.toBe(null)
+    expect(document.querySelector('script[src="https://reader.test/shell/boot.js"]')).toBe(null)
+    Object.defineProperty(document, "readyState", { value: "interactive" })
+    document.dispatchEvent(new document.defaultView!.Event("DOMContentLoaded"))
+    expect(document.querySelector('script[src="https://reader.test/shell/boot.js"]')).not.toBe(null)
+    expect(document.querySelector('script[data-pronto-boot]')).toBe(null)
+  })
   it("uses one release map for navigation preloads and screen fetches while retaining canonical role names", () => {
     const imports = Object.fromEntries(Object.values(files).flat().map(path => {
       const canonical = new URL(path, "https://reader.test/").pathname
@@ -218,5 +233,64 @@ describe("a rendered document's hydration preloads", () => {
       "/shell/screens/game.html", "/shell/screens/game.css",
       "/shell/screens/team.html", "/shell/screens/team.css",
     ])
+  })
+
+  it("shares hints across linked screens and discovers head changes on the next navigation", () => {
+    const { document } = parseHTML('<html><head><base href="/shell/"><link rel="stylesheet" href="shared/common.css"></head><body></body></html>')
+    const cfg = { routes: [
+      { screen: "one", files: { ...files, html: "shell/one.html", css: "shell/one.css" } },
+      { screen: "two", files: { ...files, html: "shell/two.html", css: "shell/two.css" } },
+    ] }
+    const prefetch = () => preloadLinkedScreens(document, "https://reader.test/", cfg, "home", ["one", "two", "one", "missing"])
+    const hints = () => [...document.querySelectorAll('link[rel="prefetch"]')].map(link => link.getAttribute("href"))
+    prefetch()
+    const first = hints()
+    expect(first.length).toBe(7)
+    expect(new Set(first).size).toBe(first.length)
+    expect(first.includes("/shell/shared/common.css")).toBe(false)
+    document.querySelector('link[rel="prefetch"]')!.remove()
+    prefetch()
+    expect(hints().sort()).toEqual(first.sort())
+  })
+
+  it("settles budgeted hint insertion only after preserving every synchronous hint", async () => {
+    const cfg = { routes: [{ screen: "next", files }] }
+    const make = () => parseHTML('<html><head></head><body></body></html>').document
+    const baseline = make()
+    const document = make()
+    const hints = (doc: Document) => [...doc.querySelectorAll('link')].map(link => link.outerHTML)
+    preloadLinkedScreens(baseline, "https://reader.test/", cfg, "home", ["next"])
+    let resume!: () => void
+    let checks = 0
+    let settled = false
+    const done = Promise.resolve(preloadLinkedScreens(document, "https://reader.test/", cfg, "home", ["next"], {
+      breathe: () => ++checks === 2 ? new Promise<void>(resolve => { resume = resolve }) : undefined,
+    })).then(() => { settled = true })
+    await Promise.resolve()
+    expect(hints(document).length).toBe(1)
+    expect(settled).toBe(false)
+    resume()
+    await done
+    expect(hints(document)).toEqual(hints(baseline))
+  })
+
+  it("cannot append stale hints after a new navigation fills the head during its yield", async () => {
+    const cfg = { routes: [{ screen: "next", files }] }
+    const { document } = parseHTML('<html><head></head><body></body></html>')
+    let resume!: () => void
+    let checks = 0
+    let active = true
+    const done = preloadLinkedScreens(document, "https://reader.test/", cfg, "home", ["next"], {
+      breathe: () => ++checks === 2 ? new Promise<void>(resolve => { resume = resolve }) : undefined,
+      active: () => active,
+    })
+    expect(document.querySelectorAll('link').length).toBe(1)
+    active = false
+    preloadLinkedScreens(document, "https://reader.test/", cfg, "home", ["next"])
+    const hints = [...document.querySelectorAll('link')]
+    resume()
+    await done
+    expect([...document.querySelectorAll('link')]).toEqual(hints)
+    expect(new Set(hints.map(link => link.href)).size).toBe(hints.length)
   })
 })

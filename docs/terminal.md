@@ -63,7 +63,17 @@ platform evaluates a compartment. The eval policy never accepts HTML or
 script elements. These are the reviewed sinks in the
 [Trusted Types model](https://www.w3.org/TR/trusted-types/#dom-xss-injection-sinks).
 Remote presentation resources require the app's explicit declaration
-([[../../pronto/SPEC|artifact spec]]); scripts cannot be added that way.
+([[../../pronto/SPEC|artifact spec]]); scripts cannot be added that way. A
+Google Ads tag runs outside the terminal, in a frame of the app's origin with
+a policy and a realm of its own; the entry admits only the inline bridge that
+mounts it
+([[../../pronto/docs/component-contracts#google-ads-tag-metaadsbuygoogle|component contracts]]).
+The terminal draws the reader's consent bar itself, as it draws the login
+gate, on every host, reopened from Privacy choices in the nav, and states the
+choice to that bridge, where the app has a tag, before any screen mounts
+([[../../pronto/docs/component-contracts#privacy-metaprivacy|component contracts]]).
+Through the same bridge it reports the conversions the app declares, a guest
+becoming a person among them, since only the terminal sees that moment.
 
 ## Units
 
@@ -258,90 +268,58 @@ DOM access in `@zag-js/dom-query`, so its pure half is the half worth having.
 
 ## The server terminal
 
-[`server/render.ts`](../server/render.ts) is the terminal run as a process: a
-route's document rendered on request, with its rows, through the same
-[`document.js`](../interpreter/document.js) a build renders ahead of time with
-([a pre-rendered page](screen-updates.md#a-pre-rendered-page)). It reads the app
-as a reader does, through the door it is served behind (`DOOR`): the files the
-door serves, a guest it mints, and a store over the door's `/electric`, so every
-row it renders passed the shape gate a fresh guest's would. That is what makes
-a document cacheable by anyone, and why a route over anything but public reads
-is refused rather than rendered with a service token. The one file read off its
-image is the entry page, since the door answers the entry's own address with a
-redirect.
+`server/render.ts` runs the same document interpreter as build-time rendering,
+using the served app's files and guest-authorized data through `DOOR`. It
+preserves eager/lazy read modes and leaves restricted data to the browser.
+It reads the entry from its image, configuration and catalogues through the
+door, and restarts when those assets change. `terminal.cue` publishes its image,
+locked runtime, command and health endpoint; Pronto selects the routes that
+use it in [[../../pronto/docs/screens#How a route's first document is rendered]].
 
-The renderer preserves the browser's read modes. Only eager collections are
-prewarmed before it becomes healthy. Lazy collections load the subsets
-each document reads; retained documents hold those query subscriptions until
-invalidation or eviction. Request-only `server` reads go through PostgREST for
-each document and are not prewarmed: their rows would be discarded. Each render
-waits for the rows it reads. Its guest is minted again once half the
-token's life is gone (the auth service renews no token, so each is a guest of
-its own), and a mint that fails ends the process: a store whose token the gate
-refuses stops syncing without a word, and its documents would stand frozen
-behind a healthy `/health`. So does a token the door refuses: the store's
-reload, which gates a page's reader again, is the renderer's exit.
+[[renderer-lifecycle]] is the reference for progressive delivery, buffered
+revalidation, cache admission, query leases, cancellation, headers, queue and
+process ownership. Fresh provisional streams are `no-store`; admitted completed
+documents carry validators. [[screen-updates#A pre-rendered page]] describes
+browser adoption. [[native-worker-ssr]] has a separate database-snapshot and
+edge-cache contract, not the container renderer's collection-based boundary.
 
-A document carries the request-only reads its render made, each /crud GET's
-body under its path and query, in `<script type="application/json"
-id="pronto-reads">`; the shell taking it over answers each of those addresses
-from it for a guest the page minted, while it shows the address it was served
-at and has written no remote table, and asks the network for the rest. Nothing
-of how a read was asked, a token least of all, is carried. The service worker
-keeps its copy of a document without them, so a copy it paints, any number of
-changes old, reads from the network.
+### Raster
 
-A document containing a `server` read is rendered for each request, including
-when that read is a named input rather than a region. Existing schema durability
-decides this; it requires no cache declaration. Concurrent requests for the same
-document can share its render, but the result is not retained afterward.
+[`server/raster.ts`](../server/raster.ts) is the terminal run for one seat,
+beside `render`, which runs it for anyone:
 
-Other documents are rendered on their first request and held until a read that
-drew them changes. Each read the render makes is listened to the moment it is made,
-beside the region that made it and on the same view, and that listener is what
-the held document keeps: the store's own wake — the one that refreshes a
-region — is what drops it, embeds and filters included, and no change landing
-between a read and the hold goes unheard. A render a read moved under is
-answered and not held. Nothing guesses a lifetime. An address whose rows do
-not exist (a slot gone, or every top-level region its :params select from a
-server table empty) answers 404 and is not held. A document's address is its
-path and the query keys its screen reads, learnt from the screen's renders
-(every key a render asked for and the path did not supply): a query key no
-screen reads makes no second document. The door answers any Host, so the Host
-decides nothing: every document spells its absolute links after the
-deployment's origin, `ORIGIN`, as the door's templated documents do
-([mecha's proxy](../../../libraries/mecha/docs/proxy.md#the-origin)), and a
-renderer started without one, or with a value that is not exactly an origin,
-exits. The cache is
-bounded, least recently used first. Answers say `Cache-Control: public,
-no-cache` with an ETag hashing the document's bytes: anyone may keep one,
-nobody may serve it unasked. The template's hash the document carries
-(`pronto-cas`) is no validator for it, since one template draws a new document
-at every change to its rows. A
-bound control is drawn as a browser shows it, through the control properties
-linkedom lacks (`server/linkedom-controls.ts`, shared with the documents
-renderer and the test harness). The
-interpreter reads one ambient document, so renders are serial; a request for an
-address already rendering waits for that render, and past a bounded queue
-(`RENDER_QUEUE`) a request is answered 503
-([`render-server.test.ts`](../test/render-server.test.ts)). The app's service
-worker paints a navigation from the copy it keeps, online or not, and
-revalidates it behind the paint, dropping the copy of an address answered 404,
-410 or private since ([`offline-sw.test.ts`](../test/offline-sw.test.ts));
-the shell brings that copy's rows current where they stand
-([screen updates](screen-updates.md#a-pre-rendered-page)).
+| | `render` | `raster` |
+| --- | --- | --- |
+| Reads | public rows, as a minted guest | one seat's projection, as that seat |
+| Produces | a document | a frame: an image, its text and the bound targets |
+| Engine | linkedom | Chromium |
+| Held | until a read that drew it changes | never; each frame is the seat's |
 
-It reads the app once, as it starts: `shell.json` and every catalogue
-through the door, and its entry off its image. So it starts again whenever any
-of those may have moved, and with it go the documents it held: a compiler
-restarts it with the door and builds its image from every file it reads
-beside its entry, and an edit to the entry in a develop loop restarts it too.
+`POST /raster` takes `{html, viewport: {width, height, scale}, selector}` and
+answers `{png, description, controls}`: the PNG (base64) and `innerText` of
+the one element `selector` names, and each enabled, visible
+`button[data-event]` in the document as `{id, label, event, payload,
+primary}` — the label is `aria-label`, else the text; the payload is
+`data-payload` parsed as a JSON object; `primary` is `data-primary="true"`.
+Which controls a seat may use is the caller's join with its projection:
+raster knows no machine. A malformed request or payload answers 400, a body
+over 4 MiB 413, a control without an id or two with one id, or a selector not
+naming exactly one element, 422, and a frame not drawn in 15 s 504. `GET
+/health` answers once Chromium is up.
 
-`terminal.cue` publishes it as `#Render`: the image (the deno the toolchain
-pins), the runtime directories it is built from, the cache step that fetches
-from the lock alone, the command and its health address. A compiler runs it
-where a route asks to be rendered on request; pronto does
-([screens](../../pronto/docs/screens.md#how-a-routes-first-document-is-rendered)).
+The document reaches nothing: scripts do not run, every request it makes but
+a `data:` URL is aborted, and Chromium's own connections (preconnect,
+prefetch) go to a proxy that does not listen, loopback included. A caller
+inlines its fonts and images, and a frame cannot carry its seat's projection
+anywhere. One Chromium serves the process's life, each request in a context
+of its own, closed whatever the outcome; at most four draw at once, and the
+rest wait inside their own time bound. Chromium exiting ends the process.
+Raster writes no row and reads none: it is level 0
+([`raster.pw.ts`](../playwright-tests/raster.pw.ts)).
+
+Its image is bayt's `raster-image` target (and `terminal.cue` `#Raster`):
+Playwright 1.65.1's image, pinned by digest, with the toolchain's deno copied
+in, run as `pwuser` on port 8091 with a health check.
 
 ## Rejected
 

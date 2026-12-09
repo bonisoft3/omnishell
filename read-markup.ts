@@ -2,7 +2,7 @@
 //
 //   omnishell read markup <appDir>
 //   omnishell read markup --self-test
-//   read-markup.ts --actors-stdin <appDir>  # {actors, screens} from authored declarations
+//   read-markup.ts --actors-stdin <appDir>  # {actors, screens, splash?} from authored declarations
 //
 // The terminal publishes the markup's grammar, so it publishes the readings of
 // it too (interpreter/lint.ts, interpreter/fragment.js). A compiler needs the
@@ -30,6 +30,14 @@
 //       "orders": ["col", ...]                  // every column an order it can be in names
 //     }],
 //     "writes": [{"table": "...", "op": "...", "filter": "..."}],  // forms, chart effects, and each region's reduces as op "reduce"
+//     "controls": [{         // each named control of a form, in document order (lint.ts ScreenControl, pronto's #Control)
+//       "table":    "...",   // the form's data-entity
+//       "name":     "...",   // the column it submits
+//       "type":     "...",   // the input's type, or textarea / select
+//       "required": true | false,
+//       "minlength": N, "maxlength": N,       // absent where the control states none
+//       "min": N, "max": N, "step": N | "any" // number and range controls alone
+//     }],
 //     "machines": [{           // one entry per CHART: a region listing two runs two
 //       "table":    "...",     // the region's data-live
 //       "machine":  "...",     // the chart as authored, the bytes #Machine is vetted on
@@ -55,7 +63,9 @@
 // the run exits 1 having printed nothing: a partial projection would be read
 // as an app whose screens say less than they do.
 
-import { machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import { markupViolations } from "./interpreter/markup.js";
+import { flagBindings, machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenControl, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
 import { machineShape, parseFilterSpec } from "./interpreter/fragment.js";
 
 /** A filter as descriptors, or null where the fragment is server-computed. */
@@ -73,10 +83,12 @@ export type MachineProjection = {
 };
 
 export type ScreenProjection = {
+  flagFields?: string[];
   handlers: string[];
   adapters: string[];
   reads: ScreenRead[];
   writes: ScreenWrite[];
+  controls: ScreenControl[];
   machines: MachineProjection[];
 };
 
@@ -88,7 +100,7 @@ const said = (err: unknown) => err instanceof Error ? err.message : String(err);
 export function projectScreen(html: string, actors: Record<string, unknown> = {}, screen = ""): ScreenProjection {
   html = resolveMachineMarkup(html, actors, screen);
   const { handlers, adapters } = scanScreen(html);
-  const { reads, writes } = screenAccess(html);
+  const { reads, writes, controls } = screenAccess(html);
   const machines = machineRegions(html).map((region) => {
     // machineRegions has already parsed this and refused what is not JSON, so
     // the shape walk reads a value rather than a string.
@@ -109,7 +121,18 @@ export function projectScreen(html: string, actors: Record<string, unknown> = {}
     if (region.filter !== undefined) projection.filter = region.filter;
     return projection;
   });
-  return { handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], machines };
+  return { ...(reads.some((r) => r.table === "flags") && { flagFields: flagBindings(html) }), handlers, adapters, reads, writes: [...writes, ...machines.flatMap((m) => m.writes)], controls, machines };
+}
+
+export function splashErrors(html: string): string[] {
+  const { document } = parseHTML("<!doctype html><html><body></body></html>");
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const errors = markupViolations(template.content);
+  for (const el of template.content.querySelectorAll("html, head, body, iframe, link, style, #app, #pronto-splash")) {
+    errors.push(`<${el.localName}> is not static splash content or uses a shell-owned id`);
+  }
+  return errors;
 }
 
 /** Authored screens keyed by declaration name, or filename for standalone use. */
@@ -166,6 +189,10 @@ export function selfTest(): { failures: string[] } {
   const html = `<main data-live="match" data-reads="round" data-on-mutation="table">` +
     `<div data-live="held" data-filter="id=eq.the" data-empty-row='{"id":"the","state":"off"}' ` +
     `data-machine='${JSON.stringify(chart)}'></div></main>`;
+  check("static splash markup", splashErrors('<p>Opening…</p><svg><circle r="2"/></svg>'), []);
+  for (const html of ['<script src="/escape.js"></script>', '<img onerror="run()">', '<a href="java&#x73;cript:run()">', '<iframe src="/escape"></iframe>', '<div id="app"></div>']) {
+    check(`active splash refused: ${html}`, splashErrors(html).length > 0, true);
+  }
   check("the whole projection of one screen", projectScreen(html), {
     handlers: ["table"],
     adapters: [],
@@ -177,6 +204,7 @@ export function selfTest(): { failures: string[] } {
     // A reduce's writes are its module's to say: recorded on its region's
     // table, as a reduce that may write any. A chart's effect names its own.
     writes: [{ table: "match", op: "reduce" }, { table: "score", op: "create" }],
+    controls: [],
     machines: [{
       table: "held",
       machine: JSON.stringify(chart),
@@ -200,8 +228,10 @@ export function selfTest(): { failures: string[] } {
     `<ul data-live="article" data-filter="title=fts.rain"></ul>` +
     `<div data-live="board" data-reads="team" data-read-mine="seat?player_id=eq.{me}&order=pos.asc"></div>` +
     `<form data-action="delete" data-entity="goal" data-filter="game_id=eq.{id}"></form>` +
-    `<form data-action="update" data-entity="game"></form>`;
-  const { reads, writes } = projectScreen(routed);
+    `<form data-action="update" data-entity="game"><input name="minute" type="number" min="0" max="120" step="1" required>` +
+    `<input name="note" maxlength="80"><select name="side"><option>a</option></select><textarea name="story" minlength="2"></textarea>` +
+    `<input type="submit"><input name="when" type="date" min="2026-01-01"></form>`;
+  const { reads, writes, controls } = projectScreen(routed);
   check("each read's route, kind and nesting", reads.map((r) => [r.table, r.kind, r.route, r.nested]), [
     ["game", "live", "view", false],
     ["goal", "live", "view", true],
@@ -270,6 +300,15 @@ export function selfTest(): { failures: string[] } {
   check("a form's writes", writes, [
     { table: "goal", op: "delete", filter: "game_id=eq.{id}" },
     { table: "game", op: "update" },
+  ]);
+  // pronto vets a control against the field it submits from here alone: a
+  // nameless control submits nothing, and a date's min is no number.
+  check("a form's controls", controls, [
+    { table: "game", name: "minute", type: "number", required: true, min: 0, max: 120, step: 1 },
+    { table: "game", name: "note", type: "text", required: false, maxlength: 80 },
+    { table: "game", name: "side", type: "select", required: false },
+    { table: "game", name: "story", type: "textarea", required: false, minlength: 2 },
+    { table: "game", name: "when", type: "date", required: false },
   ]);
 
   // Regression: only a data-on-mutation reduce was recorded, but a reduce
@@ -345,6 +384,7 @@ export async function run(args: string[]): Promise<void> {
   const input = fromStdin ? JSON.parse(await new Response(Deno.stdin.readable).text()) : {};
   if (input === null || typeof input !== "object" || Array.isArray(input)) throw new Error("read-markup: input must be a JSON object");
   const { screens, errors } = await projectApp(dir, input.actors, input.screens);
+  if (input.splash !== undefined) errors.push(...splashErrors(input.splash).map(error => `surface.splash.html: ${error}`));
   for (const e of errors) console.error(`read-markup: ${e}`);
   if (errors.length > 0) Deno.exit(1);
   console.log(JSON.stringify({ screens }));

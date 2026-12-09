@@ -10,15 +10,17 @@
 // resolve against the source's base; nothing is combined, rewritten or
 // minified but a stylesheet's references to its siblings.
 import * as path from 'node:path'
-import { parseHTML } from 'npm:linkedom@0.18.4'
-import { parse } from 'npm:acorn@8.14.0'
-import { simple } from 'npm:acorn-walk@8.3.4'
-// @ts-types="npm:@types/css-tree@2.3.10"
-import * as cssTree from 'npm:css-tree@3.1.0'
+import { parseHTML } from 'npm:linkedom@0.18.15'
+import { parse } from 'npm:acorn@8.19.0'
+import { simple } from 'npm:acorn-walk@8.3.5'
+// @ts-types="npm:@types/css-tree@3.2.0"
+import * as cssTree from 'npm:css-tree@3.2.1'
 
 import { skeletonRoutes } from '../interpreter/preloads.js'
 import { hasStrip, stripRoutes } from '../interpreter/chrome.js'
 import { servesGuests } from '../interpreter/document.js'
+import { materializeShellTree } from '../load-shell.ts'
+import { compileCatalog } from '../interpreter/vendor/messages.js'
 
 const origin = 'https://release.invalid'
 const encoder = new TextEncoder()
@@ -42,7 +44,7 @@ export interface Release {
   entries: string[]
   scripts: string[]
   signature?: string
-  cfg: { brand?: { label: string; key?: string }; routes: { path: string; screen?: string; paths?: Record<string, string>; access?: 'public' | 'private'; ssr?: 'spa' | 'ssg' | 'ssr'; files: Record<string, string | string[]>; nav: { label: string; icon?: string; display?: 'icon-only'; strip?: boolean } }[]; auth?: { required?: boolean }; tables?: unknown[]; i18n?: { locales?: Record<string, unknown> }; prefix?: string }
+  cfg: { nav?: string; brand?: { label: string; key?: string }; routes: { path: string; screen?: string; paths?: Record<string, string>; access?: 'public' | 'private'; ssr?: 'spa' | 'ssg' | 'ssr'; files: Record<string, string | string[]>; nav: { label: string; icon?: string; display?: 'icon-only'; strip?: boolean } }[]; auth?: { required?: boolean }; tables?: unknown[]; i18n?: { locales?: Record<string, unknown> }; prefix?: string }
 }
 
 /** An RTCIceServer: a STUN server's `urls`, and a TURN relay's credentials. */
@@ -96,6 +98,7 @@ const ENTRY = /<script\b[^>]*\b(?:type="module"[^>]*\bsrc=|data-pronto-boot=)/
 
 /** Addresses `out` in place and rewrites its entries to their release. */
 export async function addressRelease(out: string, options: AddressOptions = {}): Promise<Release> {
+  await materializeShellTree(out, { inlineSeed: false })
   const files = new Map<string, Uint8Array>()
   const entries: string[] = []
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -114,6 +117,20 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
   }
   await collect('')
   if (!entries.includes('shell/index.html')) throw new Error('a release has no shell/index.html')
+  // Literal ASTs preserve ICU escaping across the runtime's catalogue loader;
+  // passing compiled strings through that loader would parse them a second time.
+  const declared = JSON.parse(decoder.decode(files.get('/shell/shell.json')!)).i18n?.locales ?? {}
+  for (const tag of Object.keys(declared)) {
+    const name = `/messages/${encodeURIComponent(tag)}.json`
+    const source = files.get(name)
+    if (!source) throw new Error(`a release has no ${name}`)
+    const catalog = compileCatalog(JSON.parse(decoder.decode(source)))
+    const prepared = Object.fromEntries(Object.entries(catalog).map(([key, value]) =>
+      [key, typeof value === 'string' ? [{ type: 0, value }] : value]))
+    const bytes = encoder.encode(JSON.stringify(prepared))
+    await Deno.writeFile(path.join(out, name.slice(1)), bytes)
+    files.set(name, bytes)
+  }
   if (options.iceServers) {
     const written = files.get('/shell/shell.json')
     if (!written) throw new Error('a release has no shell/shell.json to write its ICE servers into')
@@ -195,7 +212,7 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
 
   const cfg = JSON.parse(decoder.decode(files.get('/shell/shell.json')!)) as Release['cfg']
   // The strip a reader may meet: the served page's, or a signed-in person's.
-  const stripTargets = hasStrip(cfg, null, servesGuests(cfg)) || Boolean(cfg.auth?.required)
+  const stripTargets = cfg.nav !== 'none' && (hasStrip(cfg, null, servesGuests(cfg)) || Boolean(cfg.auth?.required))
     ? stripRoutes(cfg).map((r: Release['cfg']['routes'][number]) => r.screen ?? path.posix.basename(String(r.files.html), '.html'))
     : []
   const screens: Record<string, string[]> = {}

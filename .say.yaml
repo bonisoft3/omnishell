@@ -39,7 +39,7 @@ say:
           - do: "mise tool-stub ../sayt/task.toml -t .bayt/Taskfile.yml bayt:bundle"
       types:
         cmds:
-          - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts"
+          - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts server/prepare.ts"
   test:
     rulemap:
       bundle:
@@ -102,7 +102,7 @@ say:
           # workers read their own policy differently (a module worker's
           # imports answer to worker-src there). The probes paint with WebGL,
           # so a build without WebGPU still runs them; `pnpm dlx
-          # playwright@1.61.1 install firefox webkit` puts both engines where
+          # playwright@1.65.1 install firefox webkit` puts both engines where
           # harness.ts finds them. WebKit runs on macOS only: Playwright's
           # Linux WebKit is the GTK port, which gives a worker's OffscreenCanvas
           # no WebGL and an element no currentCSSZoom, and so is not the

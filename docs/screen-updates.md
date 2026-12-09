@@ -33,12 +33,42 @@ that. Three mechanisms, each owning one kind of change:
   `insertBefore` for a node not yet connected or on an engine without
   `moveBefore`.
 - **Bodies** — a renderer's output — reconcile by `render.js`'s memo on the
-  interpolated source string, compared before anything is parsed and rebuilt
-  wholesale when it changed.
+  renderer identity and interpolated source string, compared before anything is
+  parsed. Changed descriptions rebuild the body. Within a region's refresh pass,
+  equal inputs to the same pure renderer share one description; each target
+  still gets its own DOM nodes and scoped SVG identities. The pass discards
+  these descriptions on completion, so no cache invalidation spans data updates.
+  First adoption keeps an identical served tree only after building the
+  renderer's sanitized nodes and comparing native node equality, including
+  attributes and sibling count. A sole identical text node uses a fast path.
+  Matching text inside different markup does not qualify; stale or unsafe
+  attributes force replacement. Scoped SVG gradient IDs can also differ and
+  force replacement. SVG tooltip behavior is attached once to the selected
+  tree, whether adopted or newly built.
 - **The static skeleton** has morphlex (`morphScreen`), which never enters a
   list or a hatch and keeps what the reader typed (`preserveChanges: true`);
   it brings a screen to a newer template, served or running, and its rows to
   the newer item ([a pre-rendered page](#a-pre-rendered-page)).
+
+Browser regions share a four-millisecond work budget, checked before binding
+and between list rows. An exhausted budget yields through the browser scheduler
+(a timer on browsers without that API). This is cooperative: an individual row
+can exceed the budget. A resumed pass checks region ownership before proceeding;
+new data queues behind the pass, and settlement includes the pending work.
+SSR and fixture rendering do not yield. This changes scheduling, not the rows
+queried or the conditions for admitting a coherent cached document.
+
+Browser startup uses the same budget around store creation. SES installation
+yields before atomic lockdown, and module evaluation yields after sealing,
+before opening its trusted evaluation window. Application code always awaits
+the shared sealed-realm promise; these task boundaries do not expose a partly
+locked-down realm to a Jessie module.
+
+Linked-screen prefetch insertion uses the shell's budget after presentation.
+Adding hints starts native browser acquisition, so insertion itself yields;
+the hint set and order remain unchanged. The shell awaits completion, and a
+resumed insertion checks its navigation still owns the work. Critical preloads
+remain synchronous.
 
 ## When a deployment lands
 
@@ -65,13 +95,21 @@ carries. The difference between the two maps decides what it does
 - **what the page only links to** — `/docs/`, images and text — changes nothing
   it runs, so the page only swaps the map `assetURL` reads.
 - **a screen's template or stylesheet, a catalogue, or a handler**: taken in
-  place. The page swaps the map `assetURL` reads; each held screen whose files
-  moved is morphed to its new template, carrying what the reader typed through
-  the morph, and its stylesheet swapped once the new one has loaded what it
-  imports; the screen on show and the strip are written in the new words at
-  once, and a held screen as it is shown again. A handler is a pure function
-  looked up as it is called, so a held screen's next event takes the new one and
-  a chain already running ends on the one it began on.
+  place. The page takes the new catalogues and swaps the map `assetURL` reads in
+  one task, before any template is fetched, so neither a morph nor a screen
+  mounted meanwhile reads one release's markup against the other's words; a
+  catalogue asked at the older address and answered after is asked again at the
+  newer. Each held screen whose files moved is then morphed to its new
+  template, carrying what the reader typed through the morph, and its
+  stylesheet swapped once the new one has loaded what it imports; the screen on
+  show and the strip are written in the new words at once, and a held screen as
+  it is shown again. A handler is a pure function looked up as it is called, so
+  a held screen's next event takes the new one and a chain already running ends
+  on the one it began on.
+- **a catalogue that drops a key** cannot be taken in place: a held screen
+  names the key until its morph lands, and its newer template names the newer
+  keys from the first word it localizes, so neither order is safe. The page
+  restarts, as below.
 - **anything else** — a renderer, a validation, the config, a shared
   stylesheet, the interpreter — is code the page runs: it restarts into
   the new entry. It waits while an editable control is focused, a file is
@@ -182,7 +220,9 @@ it is handed. The head also names the template the screen was rendered from:
 shell recomputes from the template it fetches. A document asks for the
 terminal's modules after its first contentful paint, observed with a
 `PerformanceObserver`, so the page's own bytes have the link until it has
-painted. No unit is mounted and no screen script is kept: both are the shell's
+painted. The async loader is in the head, after the release import map, so
+acquisition can overlap a still-open HTML stream. Shell activation waits for
+both first paint and document parsing to finish. No unit is mounted and no screen script is kept: both are the shell's
 to start, on the screen it takes over.
 
 The selected route's existing `files` declarations also supply hydration
@@ -193,18 +233,13 @@ URLs removed. A SPA starts the selected route's source and shared-style hints
 as soon as its initial route is resolved, beside its existing template fetch.
 Neither path speculates about other routes, data, or images.
 
-On-request rendering waits for the screen's current reads, derived writes and
-resulting region refreshes before closing `</body>`. When a caller supplies
-`onChunk` (`document.js`), the `<head>` and regions on screens without a fold
-(`data-on-mutation`) stream in document order as each region's own read
-settles, while screens with a fold hold the stream until their derivations
-settle. Browser mounting hides children inside an unsettled region
+[[renderer-lifecycle]] specifies finite render settlement, streaming boundaries
+and cache admission. Browser mounting hides children inside an unsettled region
 (`[data-hydrating] > *`) so progressive hydration paints without placeholder
-flicker. A derived region's declared auxiliary reads are revisited
-when another initial derivation writes their tables. Long-poll streams and
-future machine timers do not belong to that finite work. A failed read or
-derivation, or a derivation that does not converge, fails the render rather than
-caching an incomplete document.
+flicker. Early streamed paint does not independently hydrate that region: the
+shell activation still waits for document parsing. The streaming browser check
+holds the response tail open and verifies acquisition without activation
+(`streaming-boot.pw.ts`).
 
 Two callers render one:
 
@@ -267,9 +302,23 @@ served strip naming the strip's routes is kept, its words and addresses
 rewritten in place, and its guest box bound; one naming others is another
 deploy's and is drawn again. A kept document that names no template, or draws a
 screen its address no longer maps to, is a deploy the shell is not, and gives
-way to a fresh mount. A tab opened offline holds no session, since one lives in
-the tab: the document stays the page, unbound, until a guest session can be
-minted ([`nav-smoke.js`](../interpreter/nav-smoke.js)).
+way to a fresh mount. A tab opened without a session renders public content as a
+subjectless visitor (`anon`), holding no guest identity until a remote write
+mints one ([`nav-smoke.js`](../interpreter/nav-smoke.js)).
+
+Forms with `data-action` are inert and marked busy before the screen or a new
+row is connected. A screen-level form becomes usable once its handlers are
+wired; a region's forms wait for its initial values, locale catalogue, and
+nested controls to finish binding. Other ready forms and the rest of the page
+remain usable. Template refreshes preserve the readiness and focus of existing
+forms, while still applying changes to authored `inert` attributes. Failed
+nested reads keep a new parent form inactive until they recover.
+The loading animation's timeout does not enable pending forms.
+
+There is no early-submit queue. A failed read leaves its form inactive and
+reports through settlement; a programmatic submit before readiness is a
+`ProgramError`. Served documents carry the same inactive forms until the
+browser wires them.
 
 A newer template taken in place ([when a deployment
 lands](#when-a-deployment-lands)) reaches a screen through the handle's
@@ -315,6 +364,8 @@ animation that never settles cannot strand it. Where none run — a
 reduced-motion reader, an engine without the Animations API — release is
 immediate. Past 32 rows arriving or leaving in one pass, the pass is a load and
 plays no motion: each animated node costs a frame and a style resolution.
+Preparatory updates while the mount is inert, hidden or detached also skip
+arrival and exit motion; gestures resume when the mount becomes active.
 
 **A reduce may wake on motion.** An `animationend`, `animationiteration` or
 `transitionend` is a DOM event like any other, so `data-on-<type>` names a
@@ -338,3 +389,19 @@ itself is the terminal's clock — `then` and `after` ([machines](machines.md)).
   target list per pass, and (morphdom) no `moveBefore`: disqualified, not
   deferred.
 - **incremental-dom** — out on maintenance alone.
+
+## Controlled time at the host boundary
+
+A declared host-DOM mount receives `time` alongside its store and abort signal:
+`now()` returns the current instant; `after(ms, fire, label?)` returns cancellation.
+Under `?clock=manual` it uses the terminal's held clock, so `__prontoClock.due()`
+exposes its labelled waits and `advance(ms)` delivers them with machine deadlines.
+The default label is `host-dom`; a hatch can identify its own wait kinds. The hatch
+owns cancellation when it unmounts. Raw host timers inside an external realm or
+worker do not become controlled merely because the parent URL is manual.
+
+The dependency-free `interpreter/time.js` core also serves isolated hatch fixtures.
+An advance delivers a snapshot of owed callbacks once; newly armed waits require
+another advance. A reset refuses outstanding waits. Real timers remain the normal
+production adapter. Logical time does not manufacture external responses: the
+driver must deliver their observed results in its selected history.

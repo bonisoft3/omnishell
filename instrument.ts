@@ -13,8 +13,8 @@
 // file it came from, and what the battery measures is the module production
 // runs rather than a harness built around it.
 
-import * as acorn from "npm:acorn@8.14.0";
-import * as walk from "npm:acorn-walk@8.3.4";
+import * as acorn from "npm:acorn@8.19.0";
+import * as walk from "npm:acorn-walk@8.3.5";
 import { evaluateCaged } from "./interpreter/jessie.js";
 
 /** The name a rewritten module spends fuel through. The counter stays outside

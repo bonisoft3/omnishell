@@ -10,7 +10,8 @@ else delete (globalThis as any).location
 if (held === undefined) throw new Error("?clock=manual gives the page a held clock")
 const heldTime = held
 
-type Held = { advance: (ms: number) => number; due: () => { in: number; label: { kind: string } }[] }
+type Due = { in: number; label: { kind: string } }
+type Held = { advance: (ms: number) => number; due: () => Due[]; next: () => Due[] }
 const clock = () => (globalThis as unknown as { __prontoClock: Held }).__prontoClock
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -38,4 +39,34 @@ Deno.test("a cancelled host wait never comes due and the clock stops counting it
   expect(clock().advance(20)).toBe(0)
   await settle()
   expect(fired).toEqual(["kept"])
+})
+
+Deno.test("next() jumps to the soonest wait, fires only it, and reports what fired", async () => {
+  const start = heldTime.now()
+  const fired: string[] = []
+  heldTime.after(300, () => fired.push("later"))
+  heldTime.after(100, () => fired.push("sooner"))
+  expect(clock().next()).toEqual([{ in: 100, label: { kind: "cluster" } }])
+  await settle()
+  expect(fired).toEqual(["sooner"])
+  expect(heldTime.now()).toBe(start + 100)
+  // The second wait is measured from where the first jump landed, not from where it was armed.
+  expect(clock().next()).toEqual([{ in: 200, label: { kind: "cluster" } }])
+  await settle()
+  expect(fired).toEqual(["sooner", "later"])
+  expect(clock().next()).toEqual([])
+  expect(heldTime.now()).toBe(start + 300)
+})
+
+Deno.test("waits armed at the same instant fire in one next()", async () => {
+  const fired: string[] = []
+  heldTime.after(50, () => fired.push("a"))
+  heldTime.after(50, () => fired.push("b"))
+  heldTime.after(60, () => fired.push("c"))
+  expect(clock().next()).toEqual([{ in: 50, label: { kind: "cluster" } }, { in: 50, label: { kind: "cluster" } }])
+  await settle()
+  expect(fired).toEqual(["a", "b"])
+  expect(clock().next().map((d) => d.in)).toEqual([10])
+  await settle()
+  expect(fired).toEqual(["a", "b", "c"])
 })

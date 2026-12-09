@@ -1,21 +1,17 @@
-<!-- Formatted bindings the emitted schema cannot answer for. money reads its
-     currency and its scale off the column, so a binding this cannot resolve
-     has none to render with; number is held only to a column the schema does
-     declare. The sound bindings stand beside the broken ones so the rule is
-     shown to be silent where it should be. -->
+<!-- `number` is held to numeric columns declared on the nearest region's
+     table. All other formats (including app renderers such as `money`) resolve
+     no `#Field` declaration, so they pass on any binding and outside regions. -->
 <p data-text="{msg.total}" data-text-format="money"></p>
 <ul data-live="note">
   <template data-item><li>
     <span data-text="{amount}" data-text-format="money"></span>
     <span data-text="{step}" data-text-format="number"></span>
     <span data-text="{title}" data-text-format="number"></span>
-    <span data-text="{step}" data-text-format="money"></span>
-    <span data-text="{category.budget}" data-text-format="money"></span>
     <!-- The nested region's own table is what its children resolve against:
-         "cents" is detail's and "amount" is not. -->
+         "cents" is numeric on detail, and "body" is text on detail. -->
     <div data-live="detail" data-filter="id=eq.{id}" data-empty="">
-      <span data-text="{cents}" data-text-format="money"></span>
-      <span data-text="{amount}" data-text-format="money"></span>
+      <span data-text="{cents}" data-text-format="number"></span>
+      <span data-text="{body}" data-text-format="number"></span>
     </div>
   </li></template>
 </ul>

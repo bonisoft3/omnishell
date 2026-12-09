@@ -37,7 +37,7 @@ export function Statechart(chart, implementations) {
   let arrows = 0;
   // The automatic transitions the step in progress has taken.
   let settling = 0;
-  const transition_ = (source, automatic) => {
+  const transition_ = (source, automatic, owner, key, index = 0) => {
     if (++arrows > 10000) fail("transition count exceeds 10000");
     only(source, ["target", "guard", "reduce", "reenter"]);
     if (source.target !== undefined && !keys.has(source.target)) fail("unknown target");
@@ -54,7 +54,9 @@ export function Statechart(chart, implementations) {
       }} : {}),
       actions: assign({row: ({context, event}) => {
         if (automatic && settling++ >= 100) fail("automatic transitions did not settle");
-        return implementations.reduce(context.row, arrow, event.input, automatic);
+        const next = implementations.reduce(context.row, arrow, event.input, automatic);
+        implementations.trace?.({state: owner, key, index, from: context.row.phase, to: next.phase});
+        return next;
       }}),
     };
   };
@@ -73,7 +75,7 @@ export function Statechart(chart, implementations) {
       if (!Array.isArray(value) || !value.length) fail("invalid delayed transitions");
       if (Number.isNaN(+delay)) delays.add(delay);
       // A timer is no reader's event: its guards fall through, as `always`'s do.
-      return [delay, value.map(arrow => transition_(arrow, true))];
+      return [delay, value.map((arrow, index) => transition_(arrow, true, name, `after:${delay}`, index))];
     });
     timers.set(name, new Set(after.map(([delay]) => delay)));
     return [name, {
@@ -81,9 +83,9 @@ export function Statechart(chart, implementations) {
       ...(state.initial === undefined ? {} : {initial: keys.get(state.initial)}),
       on: Object.fromEntries(Object.entries(state.on).map(([event, arrow]) => {
         if (!events.has(event)) events.set(event, `event_${events.size}`);
-        return [events.get(event), transition_(arrow, false)];
+        return [events.get(event), transition_(arrow, false, name, event)];
       })),
-      ...(state.always?.length ? {always: state.always.map(arrow => transition_(arrow, true))} : {}),
+      ...(state.always?.length ? {always: state.always.map((arrow, index) => transition_(arrow, true, name, "always", index))} : {}),
       ...(after.length ? {after: Object.fromEntries(after)} : {}),
     }];
   }));

@@ -66,7 +66,7 @@ Deno.test({
           },
         })
         const get = (id: string) => renderer.handle(new Request(`https://example.test/${id}`))
-        const views = () => (globalThis as unknown as { __prontoViews: Map<string, { refs: number }> }).__prontoViews
+        const views = () => (globalThis as unknown as { __prontoViews: Map<string, { view: { subscriberCount: number } }> }).__prontoViews
         const prime = async (id: string) => {
           let notified = false
           const opts = { filter: `id=eq.${id}` }
@@ -79,13 +79,13 @@ Deno.test({
         expect(await (await get("1")).text()).toContain("first")
         first()
         expect(renderer.held).toBe(1)
-        expect([...views().values()].map(view => view.refs)).toEqual([1])
+        expect([...views().values()].map(entry => entry.view.subscriberCount)).toEqual([1])
         const second = await prime("2")
         await get("2")
         second()
         expect([...views().keys()].every(key => !key.includes("id=eq.1"))).toBe(true)
         expect(renderer.held).toBe(1)
-        expect([...views().values()].map(view => view.refs)).toEqual([1])
+        expect([...views().values()].map(entry => entry.view.subscriberCount)).toEqual([1])
         rows[1] = { id: "2", name: "changed" }
         offset++
         changes.push(message(rows[1]))
@@ -104,12 +104,10 @@ Deno.test({
   },
 })
 
-// A view reopened after its reader left answers what it last held while its
-// subset loads, and the load names only the rows it brings: a row deleted in
-// between was named by nothing, so the reader drew it until something else
-// moved. The load's end now wakes a reader a stand-in answered, whole.
+// Reopening a view must not prefer recalled rows over the collection's
+// already-covered live data after a deletion.
 Deno.test({
-  name: "a stand-in answered while a view loads is redrawn when the load ends",
+  name: "a reopened lazy view uses covered live rows instead of its stale recalled answer",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
@@ -117,6 +115,7 @@ Deno.test({
     const changes: unknown[] = []
     let wake: (() => void) | undefined
     let offset = 1
+    let subsets = 0
     const message = (value: typeof rows[number], operation = "insert") => ({
       key: `"public"."card"/"${value.id}"`, value,
       headers: { operation, relation: ["public", "card"] },
@@ -130,6 +129,7 @@ Deno.test({
         "electric-schema": JSON.stringify({ id: { type: "text" }, name: { type: "text" } }),
       }
       if (url.searchParams.has("subset__where")) {
+        subsets++
         return Response.json({
           metadata: { xmin: "1", xmax: "1", xip_list: [], snapshot_mark: offset, database_lsn: String(offset) },
           data: rows.map(row => message(row)),
@@ -152,7 +152,7 @@ Deno.test({
     Object.defineProperty(navigator, "onLine", { value: true, configurable: true })
     try {
       await withBrowser({ fetch: fetcher }, async (createStore: typeof CreateStore) => {
-        const store = createStore("http://stand-in", cfg)
+        const store = createStore("http://covered", cfg)
         await warmEagerTables(store, cfg)
         const opts = { filter: "name=eq.kept" }
         const ids = (read: Array<{ id: string }>) => read.map(row => row.id).sort()
@@ -161,6 +161,8 @@ Deno.test({
         expect(ids(await store.query("card", null, opts))).toEqual(["1", "2"])
         await until(() => notified, "the first load woke its reader")
         first()
+        const acquired = subsets
+        expect(acquired).toBeGreaterThan(0)
 
         const [gone] = rows.splice(1, 1)
         offset++
@@ -168,12 +170,29 @@ Deno.test({
         wake?.()
         await until(() => changes.length === 0 && wake !== undefined, "the delete reached the collection")
 
-        let woke = false
-        const second = store.subscribe("card", () => { woke = true }, opts)
+        let observed: string[] = []
+        let notifications = 0
+        let observedAt = 0
+        let readError: unknown
+        const second = store.subscribe("card", () => {
+          const notification = ++notifications
+          store.query("card", null, opts).then(
+            (read: Array<{ id: string }>) => { observed = ids(read); observedAt = notification },
+            (error: unknown) => { readError = error },
+          )
+        }, opts)
         try {
-          expect(ids(await store.query("card", null, opts))).toEqual(["1", "2"])
-          await until(() => woke, "the load's end woke the reader the stand-in answered")
           expect(ids(await store.query("card", null, opts))).toEqual(["1"])
+          expect(subsets).toBe(acquired)
+          const beforeInsert = notifications
+          const added = { id: "3", name: "kept" }
+          rows.push(added)
+          offset++
+          changes.push(message(added))
+          wake?.()
+          await until(() => readError !== undefined || (observedAt > beforeInsert && observed.includes("3")), "a notification read the inserted row")
+          if (readError !== undefined) throw readError
+          expect(observed).toEqual(["1", "3"])
         } finally { second() }
       })
     } finally {

@@ -3,7 +3,7 @@ import { batched } from "./batched-store.js";
 // their submitted fields must render (blank-bound, badge-stamped) instead of
 // crashing the screen, and a form whose write is still on its way must resolve
 // out of form-submit.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const SCREEN_HTML = `<section class="screen" data-screen="wall">
   <ul class="cards" data-live="note" data-filter="pinned=is.false" data-order="created_at.desc">
@@ -77,7 +77,7 @@ Deno.test({
     // throw here takes the whole wall down with it.
     const rows = [
       { id: "s1", title: "synced", body: "prose", color: "sun", done: true, pinned: false },
-      { id: "o1", title: "on its way", $synced: false },
+      { id: "o1", title: "on its way", $hasPendingWrites: true },
     ];
     const { document, store } = boot(rows);
     const { interpretScreen } = await import("./screen.js");

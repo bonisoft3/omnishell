@@ -1,6 +1,6 @@
-import { parseHTML } from "npm:linkedom@0.18.4";
-import { assert, assertRejects, assertThrows } from "jsr:@std/assert";
-import "https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import { assert, assertRejects, assertThrows } from "jsr:@std/assert@1";
+import "./vendor/ses.umd.min.js";
 import { createReadOnlyMembrane } from "./membrane.js";
 
 if (!globalThis.__prontoLockdown) {

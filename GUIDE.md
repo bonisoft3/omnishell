@@ -61,14 +61,22 @@ classes are `.shell-signin` (`.shell-guest` for a shown guest), `.shell-person`
 `.shell-face`, `.shell-face-pick`, `.shell-face-mark`, `.shell-face-name`,
 `.shell-face-forget`, `.shell-passkey-form`, `.shell-passkey-go`),
 `.shell-name-form`, `.shell-rename`, `.shell-rename-form`,
-`.shell-account-page`, `.shell-signout` and `.shell-guest-signout`; its copy
+`.shell-account-page`, `.shell-signout`, `.shell-guest-signout` and
+`.shell-delete`, and a person's ways to sign in: `.shell-ways`,
+`.shell-recovery` (Set up recovery, with `.shell-later`), `.shell-way-list`,
+`.shell-way`, `.shell-way-name`, `.shell-way-detail`, `.shell-way-remove`,
+`.shell-way-add`, `.shell-way-passkey`, `.shell-way-provider` and
+`.shell-ways-note`; its copy
 is `chrome_passkey`, `chrome_signin_with`, `chrome_device`, `chrome_close`,
 `chrome_guest`, `chrome_guest_signout_hint`, `chrome_signin`,
 `chrome_passkey_failed`, `chrome_taken`, `chrome_switch`, `chrome_stay`,
 `chrome_name_title`, `chrome_continue`, `chrome_back`, `chrome_signout`,
 `chrome_profile`, `chrome_rename`, `chrome_name_label`, `chrome_save`,
 `chrome_name_taken`, `chrome_keep`, `chrome_forget`, `chrome_this_device`,
-`chrome_signed_in_guest` and `chrome_create_passkey`.
+`chrome_signed_in_guest`, `chrome_create_passkey`, `chrome_delete_account`,
+`chrome_delete_confirm`, `chrome_ways`, `chrome_way_add`, `chrome_way_remove`,
+`chrome_way_taken`, `chrome_ways_stale`, `chrome_recovery`,
+`chrome_recovery_hint` and `chrome_later`.
 
 ## What you are writing
 
@@ -121,13 +129,19 @@ refused when the program is compiled.
   region's `data-reads` (the waking region's own `data-live` table is **not** in
   `context.rows` unless it is also listed in `data-reads`).
 - `context.items` — the region's own current rows, in DOM order.
-- `event` — see below.
+- `context.locale` and `context.timeZone` — the reader's locale and IANA zone,
+  the ones the terminal formats in. The cage has no zone of its own, so a
+  handler that needs the reader's day passes this one to `Intl` with
+  `event.at`; a server render pins UTC.
+- `event` — see below. Every event carries `at`, the milliseconds since the
+  epoch at which it happened, on the terminal's clock: `?clock=manual` holds
+  it, and a replay hands the handler the instant it had the first time.
 
 **What wakes it**
 
 | Attribute | `event` | Notes |
 |---|---|---|
-| `data-on-mutation="ref"` | `{type: "mutation", visit: boolean}` | every refresh of the region — `visit` is true on the first ready fold after mount or resume; a table named only in `data-reads` is read, not heard, so mount the fold on a region per table |
+| `data-on-mutation="ref"` | `{type: "mutation", visit: boolean}` | every refresh of the region — `visit` is true on the first ready fold after mount or resume; declared auxiliary reads also wake the region under their durability contract ([[docs/data#The fold seat]]) |
 | `data-on-click="ref"` | `{type: "click", id, from}` | `id` is the **row's** id; `from` is the element's DOM `id` |
 | a returned `then` | `{type: <yours>}` | your own scheduled beat |
 | a refused write | `{type: "refused", entity, kind, id, validation}` | `kind` is `"refused"` (validation) or `"failed"`; `validation` names the validation that said no, when one did |
@@ -256,6 +270,15 @@ empty treatment` instead.
 omitted. A column that is `required: false` is still **bound**; the creating
 form must state it, empty string included.
 
+### A pressed button is a projection, not a stored flag
+
+A binding interpolates and never compares, so `aria-pressed="{mines == 10}"`
+is refused, and a flag per button (`easy`, `medium`, `hard`) restates one
+field and needs an invariant to keep agreeing with it. Store the field; let the
+region derive each answer with
+`data-project='{"easy":{"eq":["mines","10"]},…}'` and bind
+`aria-pressed="{easy}"` ([derived columns](REFERENCE.md#derived-columns)).
+
 ### Recompute absolutely, write differentially
 
 A write is a mutation and a mutation wakes the reduce. A fold that restates all
@@ -287,7 +310,7 @@ must exist. Do not mint scenery from a reduce if you can declare it.
 `DESIGN.md` explicitly declares the eight core colour roles (`--neutral --surface
 --surface-muted --border --primary --secondary --accent --danger`, plus any
 domain roles such as `--attention`) in both `colors` and `dark`, alongside an
-explicit `shell.nav` (`"topbar" | "tabbar" | "sidebar" | "dock" | "custom"`,
+explicit `shell.nav` (`"topbar" | "tabbar" | "sidebar" | "dock" | "custom" | "none"`,
 with optional `shell.title` brand wordmark and per-screen `icon` / `iconOnly`), while `#Design` defaults
 spacing `--sp-sm|md|lg|xl`, radii `--r-sm|md|full`, and `--motion-*`. A `var()`
 naming a token that does not exist makes the whole declaration invalid and it is

@@ -145,6 +145,14 @@ describe("unwitnessedControls stays silent on wired controls", () => {
   // A popover opener and a command invoker are the platform's own wiring:
   // apps/truco and apps/omnishell-shadcn-ui open every picker this way, and
   // no JS of any tier is involved.
+  it("an image removal button reaches the picker in its own form", () => {
+    const remove = '<button type="button" data-file-remove>Remove</button>'
+    const picker = '<input type="file" data-image-file>'
+    const form = (body: string) => '<form data-action="create">' + body + '</form>'
+    expect(unwitnessedControls(form(remove + picker))).toEqual([])
+    expect(unwitnessedControls(form(picker) + form(remove))).toHaveLength(1)
+  })
+
   it("a native invoker", () => {
     expect(unwitnessedControls('<button popovertarget="pop">open</button>')).toEqual([])
     expect(unwitnessedControls('<button commandfor="pop" command="toggle-popover">open</button>')).toEqual([])

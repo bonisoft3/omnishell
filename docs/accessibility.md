@@ -71,6 +71,17 @@ roll-up module. When a pattern needs what is refused, reopen the design
 rather than widen the rule; renaming `test/projection.test.ts`'s `{"sum": …}`
 exemplar is the quiet widening.
 
+## Buttons the markup states, pressed by one field
+
+Easy, Medium and Hard written as three buttons are the same comparison with
+literal options: the row stores `mines`, the region projects
+`{"easy":{"eq":["mines","10"]},…}`, and each button binds
+`aria-pressed="{easy}"`. Stored as three flags they need a CEL invariant to
+agree with `mines` and a handler writing all of them; derived, a handler (or a
+form inside the item) writes the one field. `test/pressed-projection.test.ts`
+runs it, and pronto's idioms (`apps/idioms/shell/screens/difficulty.html`) is
+the copy to start from.
+
 ## A tablist whose tabs are rows
 
 [`test/row-backed-tabs.test.ts`](../test/row-backed-tabs.test.ts) runs one.

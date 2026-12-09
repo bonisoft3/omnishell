@@ -206,12 +206,15 @@ describe("a whole screen under the harness", () => {
     })).rejects.toThrow(/does not name/)
 
     let printed = false
-    console.error({
-      [Symbol.for("Deno.customInspect")]: () => {
+    const probe = new Error("a report outside any mount")
+    Object.defineProperty(probe, "message", {
+      get() {
         printed = true
         return "a report outside any mount"
       },
+      enumerable: true,
     })
+    console.error(probe)
     expect(printed).toBe(true)
     const rejection = new Event("unhandledrejection", { cancelable: true })
     globalThis.dispatchEvent(rejection)

@@ -36,7 +36,7 @@ describe("the terminal's own stylesheets", () => {
     const dressed: string[] = []
     for (const app of apps.sort()) {
       try {
-        await Deno.stat(new URL(`../../../apps/${app}/shell/shell.yaml`, import.meta.url))
+        await Deno.stat(new URL(`../../../apps/${app}/.pronto/shell/index.json`, import.meta.url))
       } catch {
         continue
       }

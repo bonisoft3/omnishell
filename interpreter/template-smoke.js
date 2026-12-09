@@ -7,7 +7,7 @@ import { batched } from "./batched-store.js";
 // from one authored shape, terminating when a leaf's child read returns no
 // rows. A data-template naming nothing throws at hydrate, before any region
 // reads.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const THREAD_HTML = `<section class="screen" data-screen="thread">
   <ul class="thread" data-live="comment" data-filter="parent_id=eq.root">
@@ -205,5 +205,34 @@ Deno.test({
     // A broken invariant, not an outage: the retry loop never dresses it.
     const screen = mount.firstElementChild;
     assert(screen?.dataset.state !== "network-error", "a dangling name is not dressed as an outage");
+  },
+});
+
+Deno.test({
+  name: "parameterless data-route links inside template items receive resolved href attributes",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const html = `<section class="screen" data-screen="thread">
+      <ul data-live="comment" data-filter="parent_id=eq.root">
+        <template data-item>
+          <li>
+            <span data-text="{body}"></span>
+            <a data-route="employee" class="portal-link">Portal</a>
+          </li>
+        </template>
+      </ul>
+    </section>`;
+    const { document, store } = boot(html, [{ id: "c1", parent_id: "root", body: "row" }]);
+    const { interpretScreen } = await import("./screen.js");
+    const mount = document.getElementById("shell");
+    const routes = [
+      { screen: "thread", path: "/thread" },
+      { screen: "employee", path: "/employee" },
+    ];
+    await interpretScreen(mount, "http://localhost:8090/shell/", ROUTE, store, {}, { routes });
+    await tick();
+    const link = mount.querySelector('[data-id="c1"] a.portal-link');
+    assert(link?.getAttribute("href") === "/employee", `expected href="/employee", got ${link?.getAttribute("href")}`);
   },
 });

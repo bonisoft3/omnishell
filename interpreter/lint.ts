@@ -7,6 +7,7 @@ import { referencedChart } from "./row-attachments.js";
 
 import {
   embedDeps,
+  parseMutationWrites,
   machineCandidates,
   machineShape,
   parseEmbeds,
@@ -30,8 +31,6 @@ export type Entity = {
     unique?: boolean;
     default?: string | number | boolean | null;
     defaulted?: boolean;
-    /** What the integer counts, where it counts money (schema.cue #Field). */
-    money?: { currency: string; minorUnits: number };
   }[];
   uniques?: Unique[];
   access?: { mode: string; owner?: string; shared?: unknown };
@@ -141,6 +140,57 @@ export type ScreenRead = {
  * module names, which are not the markup's to say. */
 export type ScreenWrite = { table: string; op: string; filter?: string };
 
+/** One named control of a form: the table the form writes, the column the
+ * control submits, and the native constraints the browser refuses on before
+ * any rule's message shows. Numeric bounds are read off number and range
+ * controls alone; a date's min is a date. */
+export type ScreenControl = {
+  table: string;
+  name: string;
+  type: string;
+  required: boolean;
+  minlength?: number;
+  maxlength?: number;
+  min?: number;
+  max?: number;
+  step?: number | "any";
+};
+
+const CONTROLS = new Set(["input", "textarea", "select"]);
+// Every attribute of a control, not the data- ones alone: `name`, `type` and
+// the native constraints carry no prefix, and a boolean one has no value.
+const EVERY_ATTR = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+function everyAttr(attrText: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [, key, dq, sq, bare] of attrText.matchAll(EVERY_ATTR)) out.set(key.toLowerCase(), decode(dq ?? sq ?? bare ?? ""));
+  return out;
+}
+function controlOf(table: string, tag: string, attrs: Map<string, string>): ScreenControl {
+  const name = attrs.get("name") as string;
+  const type = tag === "input" ? (attrs.get("type") ?? "text").toLowerCase() : tag;
+  const num = (k: string): number | undefined => {
+    const v = attrs.get(k);
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error(`<${tag} name="${name}"> states ${k}="${v}", not a number`);
+    return n;
+  };
+  const control: ScreenControl = { table, name, type, required: attrs.has("required") };
+  for (const k of ["minlength", "maxlength"] as const) {
+    const n = num(k);
+    if (n !== undefined) control[k] = n;
+  }
+  if (type === "number" || type === "range") {
+    for (const k of ["min", "max"] as const) {
+      const n = num(k);
+      if (n !== undefined) control[k] = n;
+    }
+    const step = attrs.get("step");
+    if (step !== undefined) control.step = step === "any" ? "any" : num("step") as number;
+  }
+  return control;
+}
+
 /** Whether an attribute binds a reduce: a data-on-<event>, data-on-mutation
  * among them, or a data-handler, which a region's drag calls. */
 const binds = (name: string) => name === "data-handler" || name.startsWith("data-on-");
@@ -181,9 +231,10 @@ function ordersOf(spec: string | undefined, table: string): string[] {
 
 /** Every read and write one screen's markup states, in document order; a
  * reduce in a named template is recorded last, on each region that stamps it. */
-export function screenAccess(html: string): { reads: ScreenRead[]; writes: ScreenWrite[] } {
+export function screenAccess(html: string): { reads: ScreenRead[]; writes: ScreenWrite[]; controls: ScreenControl[] } {
   const reads: ScreenRead[] = [];
   const writes: ScreenWrite[] = [];
+  const controls: ScreenControl[] = [];
   const reduced = new Set<string>();
   const reduce = (table: string) => {
     if (reduced.has(table)) return;
@@ -200,7 +251,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
   const stampers = new Map<string, number[]>();
   const stampersOf = (name: string) => stampers.get(name) ?? stampers.set(name, []).get(name) as number[];
   const stamps: { lists: number[]; templates: number[][] }[] = [];
-  type Open = { tag: string; live?: string; read?: number; named?: string; stampers?: number[] };
+  type Open = { tag: string; live?: string; read?: number; named?: string; stampers?: number[]; form?: string };
   walkTags<Open>(html, (tag, attrText, stack) => {
     const attrs = attrMap(attrText);
     const live = attrs.get("data-live");
@@ -226,6 +277,9 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
         stampersOf(template).push(read);
       }
     }
+    const outputs = parseMutationWrites(attrs.get("data-mutation-writes"));
+    if (outputs !== null && (!attrs.has("data-on-mutation") || live === undefined)) throw new Error("data-mutation-writes requires a data-live region with data-on-mutation");
+    for (const table of outputs ?? []) reduce(table);
     if ([...attrs.keys()].some(binds)) {
       if (live !== undefined || near?.live !== undefined) reduce(live ?? near?.live as string);
       else if (near?.named !== undefined) stamped.push(near.named);
@@ -240,10 +294,16 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     }
     const action = attrs.get("data-action");
     const entity = attrs.get("data-entity");
-    if (tag === "form" && action !== undefined && entity !== undefined) {
-      writes.push({ table: entity, op: action, ...(attrs.has("data-filter") ? { filter: attrs.get("data-filter") } : {}) });
+    const form = tag === "form" && action !== undefined && entity !== undefined ? entity : undefined;
+    if (form !== undefined) {
+      writes.push({ table: form, op: action as string, ...(attrs.has("data-filter") ? { filter: attrs.get("data-filter") } : {}) });
     }
-    if (tag !== "template" || !attrsOf(attrText).has("data-item")) return { tag, live, read };
+    const within = stack.findLast((f) => f.form !== undefined)?.form;
+    if (within !== undefined && CONTROLS.has(tag)) {
+      const every = everyAttr(attrText);
+      if (every.has("name")) controls.push(controlOf(within, tag, every));
+    }
+    if (tag !== "template" || !attrsOf(attrText).has("data-item")) return { tag, live, read, form };
     const named = attrs.get("data-name");
     const holder = stack.findLast((f) => f.tag === "template" || f.live !== undefined);
     const held = holder?.read === undefined ? [] : [holder.read];
@@ -261,7 +321,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     return seen;
   };
   stamps.forEach(({ lists }, i) => lists.push(...[...closure(i, new Set())].sort((a, b) => a - b)));
-  return { reads, writes };
+  return { reads, writes, controls };
 }
 
 /**
@@ -703,32 +763,16 @@ export function formatBindings(html: string): FormatBinding[] {
 
 /** Why a formatted binding cannot resolve what it renders, or null.
  *
- * `money` is the format that needs a declaration: the code and the minor-unit
- * scale ride the column (schema.cue #Field.money), so a binding whose column
- * this cannot find has no currency to render and would show cents as reais.
- * `number` needs nothing but the value, so it is held only to what IS
- * declared — a derived column (data-project's index, count, lanes) is a number
- * the schema never mentions, and refusing it would be a rule about the wrong
- * layer. datetime, plain and an app's own renderer resolve nothing here. */
+ * `number` is held only to numeric columns when the schema declares one — a
+ * derived column (`data-project`'s index, count, lanes) is a number the schema
+ * never mentions, and refusing it would be a rule about the wrong layer.
+ * `datetime`, `date`, `date-medium`, `time`, `language`, `plain`, and app
+ * renderers (such as `money`) resolve no `#Field` constraint here. */
 export function formatLint(b: FormatBinding, entity: Entity | undefined): string | null {
-  if (b.format !== "number" && b.format !== "money") return null;
+  if (b.format !== "number") return null;
   const column = /^\w+$/.test(b.expr) ? entity?.fields.find((f) => f.name === b.expr) : undefined;
-  if (b.format === "number") {
-    if (column === undefined || ["int", "bigint", "int32", "int64", "double", "decimal"].includes(column.type)) return null;
-    return `data-text-format="number" reads {${b.expr}}, which is ${column.type} on "${b.table}"`;
-  }
-  if (b.table === undefined) {
-    return `data-text-format="money" reads {${b.expr}} outside every data-live region: no row, so no column to read a currency off`;
-  }
-  if (entity === undefined) return null;
-  if (column === undefined) {
-    return `data-text-format="money" reads {${b.expr}}, which is not a column of "${b.table}": ` +
-      "money is declared on the column it counts, so an embedded join, a route param or a message cannot carry one";
-  }
-  if (column.money === undefined) {
-    return `data-text-format="money" reads {${b.expr}}, which declares no money: on "${b.table}"`;
-  }
-  return null;
+  if (column === undefined || ["int", "bigint", "int32", "int64", "double", "decimal"].includes(column.type)) return null;
+  return `data-text-format="number" reads {${b.expr}}, which is ${column.type} on "${b.table}"`;
 }
 
 export type KindedRegion = { table: string; whens: (string | undefined)[]; projects?: string[] };
@@ -948,6 +992,8 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
   // and the submit still fires on that form — the dialog and sticky-footer
   // shape. The named form may come later in the screen, so the judgement waits.
   const actionForms = new Set<string>();
+  const imageForms = new Set<Cover>();
+  const removeButtons: { form: Cover; why: string }[] = [];
   const deferred: { names: string[]; cover: Cover; own: Own; why: string; attached?: string }[] = [];
   const stack: { tag: string; cover: Cover; names: string[] }[] = [];
   for (const m of strip(html).matchAll(ANY_TAG)) {
@@ -994,6 +1040,8 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
     // A control that opens a surface or drives terminal auth is wired by naming
     // it: `commandfor`, `popovertarget`, `data-auth-action`, or `data-auth-provider`.
     const invoker = has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
+    const form = stack.findLast(el => el.tag === "form")?.cover;
+    if (form?.form && tag === "input" && type === "file" && has("data-image-file")) imageForms.add(form);
     const control = tag === "button" || (tag === "input" && type !== undefined && CONTROL_INPUT.has(type));
     const hostDom = attr("data-host-dom");
     if (has("data-host-dom") && (!control || !hostDom || !selectedHostDom.has(hostDom))) {
@@ -1008,13 +1056,16 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
       const why = `${label(tag, attr)} is wired to nothing: no data-on-* inside a [data-live] region, ` +
         `no form[data-action] it can submit, and no enclosing region whose machine answers its click`;
       const attached = attr("form");
-      if (names.length > 0 || attached !== undefined) {
+      if (form?.form && tag === "button" && type === "button" && has("data-file-remove")) {
+        removeButtons.push({ form, why });
+      } else if (names.length > 0 || attached !== undefined) {
         deferred.push({ names, cover, own, why, attached });
       } else if (!reached(cover, own)) out.push(why);
     }
     if (VOID.has(tag) || /\/\s*$/.test(attrText)) continue;
     stack.push({ tag, cover, names });
   }
+  for (const { form, why } of removeButtons) if (!imageForms.has(form)) out.push(why);
   for (const { names, cover, own, why, attached } of deferred) {
     if (attached !== undefined && own.submits && actionForms.has(attached)) continue;
     if (!reached(names.reduce((c, n) => merge(c, stampers.get(n) ?? NONE), cover), own)) out.push(why);
@@ -1083,7 +1134,7 @@ export function hatchLint(sites: HatchSite[], units: Record<string, UnitPorts>):
   for (const s of sites) {
     const unit = units[s.unit];
     if (unit === undefined) {
-      out.push(`data-hatch="${s.unit}" names no unit in shell.yaml`);
+      out.push(`data-hatch="${s.unit}" names no unit in shell.json`);
       continue;
     }
     if (s.table !== undefined && !unit.ports.reads.includes(s.table)) {
@@ -1174,6 +1225,58 @@ export function kindLint(whens: (string | undefined)[], e: Entity, enumOf: EnumO
     }
   }
   return null;
+}
+
+const ANY_ATTR = /\s([a-zA-Z_:][-a-zA-Z0-9_:.]*)=(?:"([^"]*)"|'([^']*)')/g;
+// Braces around a comparison: what an author writes for "this field equals
+// that value", which PLACEHOLDER does not match, so the binder would leave it
+// in the attribute as written.
+const COMPARISON = /\{\s*([\w.]+)\s*(?:===?|!==?|<=?|>=?)\s*['"]?([^{}'"]*?)['"]?\s*\}/;
+// JSON declarations, whose braces are objects rather than bindings.
+const DECLARATIONS = new Set(["data-machine", "data-project", "data-empty-row", "data-order"]);
+
+export function flagBindings(html: string): string[] {
+  const fields = new Set<string>();
+  walkTags<{ tag: string; table?: string }>(html, (tag, attrText, stack) => {
+    const { attr } = attrsOf(attrText);
+    const table = attr("data-live") ?? stack.findLast((frame) => frame.table !== undefined)?.table;
+    if (table === "flags") {
+      if (attr("data-live") === "flags") {
+        for (const col of (attr("data-select") ?? "").split(",").map(c => c.trim())) if (col && col !== "*") fields.add(col);
+        for (const col of new URLSearchParams(decode(attr("data-filter") ?? "")).keys()) {
+          if (col !== "limit" && col !== "offset") fields.add(col);
+        }
+      }
+      for (const [, name, dq, sq] of ` ${attrText}`.matchAll(ANY_ATTR)) {
+        if (DECLARATIONS.has(name)) continue;
+        for (const [, expr] of decode(dq ?? sq).matchAll(PLACEHOLDERS)) {
+          if (!expr.startsWith("param.") && !expr.startsWith("msg.")) fields.add(expr);
+        }
+      }
+    }
+    return { tag, table };
+  });
+  return [...fields].sort();
+}
+
+/** Every attribute that wraps a comparison in braces, as a refusal naming the
+ * spelling that answers it: a binding interpolates a column and never
+ * evaluates, so the comparison is a derived column (data-project). */
+export function comparisonBindings(html: string): string[] {
+  const out: string[] = [];
+  for (const [, closing, , attrText] of strip(html).matchAll(ANY_TAG)) {
+    if (closing === "/") continue;
+    for (const [, name, dq, sq] of ` ${attrText}`.matchAll(ANY_ATTR)) {
+      if (DECLARATIONS.has(name)) continue;
+      const value = decode(dq ?? sq);
+      const m = COMPARISON.exec(value);
+      if (m === null) continue;
+      out.push(`${name}="${value}" is an expression, and a binding names a column without evaluating: ` +
+        `derive the answer on the region, data-project='{"<name>":{"eq":["${m[1]}","${m[2]}"]}}', ` +
+        `and bind ${name}="{<name>}" (REFERENCE.md#derived-columns)`);
+    }
+  }
+  return out;
 }
 
 /** The slot cardinality witness: the reason a slot's read can never see two
@@ -1538,7 +1641,7 @@ export function writeLint(writes: Write[], e: Entity): string | null {
 
 /** A field's behaviour, as pronto's schema projects it (#Field.outputOnly,
  * #Field.immutable, in Google AIP-203's words). */
-export type BehaviorField = { name: string; outputOnly?: boolean; immutable?: boolean };
+export type BehaviorField = { name: string; outputOnly?: boolean; immutable?: boolean; machine?: boolean };
 
 /** A client write a chart states: the table and column, whether it lands as a
  * row's creation or as a change of a row that stands, and what in the chart
@@ -1646,7 +1749,7 @@ const holesOf = (pattern: string, { required = false } = {}): string[] =>
  * Only the FIRST segment of a pattern is translated, so the authored pattern
  * answers for the holes in every locale and this rule needs no catalogue.
  */
-export function linkLint(html: string, routes: LinkRoute[]): string[] {
+export function linkLint(html: string, routes: LinkRoute[], serverRoutes: ReadonlySet<string> = new Set()): string[] {
   const out: string[] = [];
   const byScreen = new Map(routes.map((r) => [r.screen, r]));
   const stripped = strip(html);
@@ -1657,7 +1760,8 @@ export function linkLint(html: string, routes: LinkRoute[]): string[] {
     const href = attr("href");
     // One leading slash is a path of this origin; two are an authority, so
     // "//cdn.example.test/x" is somebody else's site written without a scheme.
-    if (href !== undefined && ((href.startsWith("/") && !href.startsWith("//")) || href.startsWith("#/"))) {
+    if (href !== undefined && ((href.startsWith("/") && !href.startsWith("//")) || href.startsWith("#/")) &&
+      (!serverRoutes.has(href) || routes.some((r) => r.path === href))) {
       out.push(
         `<${tag.toLowerCase()} href="${href}"> writes an internal path by hand: a route has one address per ` +
           `locale, so name it with data-route and let the binder compose the href`,
@@ -1671,7 +1775,7 @@ export function linkLint(html: string, routes: LinkRoute[]): string[] {
     if (PLACEHOLDER.test(screen)) continue;
     const route = byScreen.get(screen);
     if (route === undefined) {
-      out.push(`data-route="${screen}" names no route in shell.yaml`);
+      out.push(`data-route="${screen}" names no route in shell.json`);
       continue;
     }
     const holes = holesOf(route.path, { required: true });
@@ -1695,4 +1799,31 @@ export function linkLint(html: string, routes: LinkRoute[]): string[] {
     }
   }
   return out;
+}
+
+/**
+ * A link conversion's links (shell.yaml's `conversions.links`, conversions.js):
+ * each names a declared conversion and leaves for another site in a new tab,
+ * since a page that navigates away takes its tag frame down with the
+ * conversion it was handed. Returns the names the markup used, for the
+ * app-wide rule that every declared conversion has a link.
+ */
+export function conversionLinkLint(html: string, links: readonly string[]): { findings: string[]; named: string[] } {
+  const findings: string[] = [];
+  const named: string[] = [];
+  for (const [, closing, tag, attrText] of strip(html).matchAll(ANY_TAG)) {
+    if (closing === "/") continue;
+    const { attr } = attrsOf(attrText);
+    const name = attr("data-conversion");
+    if (name === undefined) continue;
+    named.push(name);
+    if (tag.toLowerCase() !== "a") {
+      findings.push(`<${tag.toLowerCase()} data-conversion="${name}"> is not a link: a link conversion is a click on <a href>`);
+      continue;
+    }
+    if (!links.includes(name)) findings.push(`data-conversion="${name}" names no link conversion in meta.ads.buy.google.conversions.links`);
+    if (!/^https:\/\//.test(attr("href") ?? "")) findings.push(`<a data-conversion="${name}"> leaves for no https:// address: a link conversion is a click to another site`);
+    if (attr("target") !== "_blank") findings.push(`<a data-conversion="${name}"> opens in this tab, whose tag frame goes before it can send the conversion: add target="_blank"`);
+  }
+  return { findings, named };
 }

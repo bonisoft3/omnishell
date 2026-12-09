@@ -11,9 +11,8 @@
 // Nothing here knows an app. The app dir is an argument, and what a screen
 // means is the caller's.
 
-import { parseHTML } from "npm:linkedom@0.18.4";
-import "npm:fake-indexeddb@6.2.5/auto";
-import { load as parseYaml } from "../interpreter/vendor/js-yaml.js";
+import { parseHTML } from "npm:linkedom@0.18.15";
+import "npm:fake-indexeddb@6.2.8/auto";
 import { screenEnv } from "../interpreter/fragment.js";
 import { type Call, fakeDataSync, type FakeDataSync } from "./data-sync-fake.ts";
 import "../interpreter/vendor/ses.umd.min.js";
@@ -104,10 +103,9 @@ export type Route = {
 export type I18n = { default: string; locales: Record<string, { path: string }> };
 
 /** shell.yaml's `schema:`, keyed by table, in the one shape a mount reads out
- * of it: the columns, what an integer counts where it counts money, and the
- * table a foreign key refers to. */
+ * of it: the columns and the table a foreign key refers to. */
 export type Schema = Record<string, {
-  fields: { name: string; type: string; default?: string | number | boolean | null; money?: { currency: string; minorUnits: number }; ref?: string }[];
+  fields: { name: string; type: string; default?: string | number | boolean | null; ref?: string }[];
 }>;
 
 /** A catalogue per locale. A value is a sentence or a compile-time AST. */
@@ -152,16 +150,13 @@ export type Cluster = {
 const shellCache = new Map<string, Promise<Record<string, unknown>>>();
 
 function appShell(appDir: URL): Promise<Record<string, unknown>> {
-  const url = new URL("shell/shell.yaml", appDir).href;
+  const url = appDir.href;
   const hit = shellCache.get(url);
   if (hit !== undefined) return hit;
-  const loaded = Deno.readTextFile(new URL(url)).then(
-    (text) => parseYaml(text) as Record<string, unknown>,
-    (err) => {
-      shellCache.delete(url);
-      throw err;
-    },
-  );
+  const loaded = import("../load-shell.ts").then(({ loadShell }) => loadShell(appDir, { inlineSeed: true })).catch((err) => {
+    shellCache.delete(url);
+    throw err;
+  });
   shellCache.set(url, loaded);
   return loaded;
 }
@@ -381,16 +376,14 @@ export type MountSpec = {
   messages?: Catalogs;
   locale?: string;
   timeZone?: string;
+  preferredLocales?: string[];
   /** The whole route table, because a link names a route and the binder
    * composes its href from that table — the screen under test links to screens
    * it is not. mountApp reads it from the app's own shell.yaml; a hand-built
    * spec states the routes its markup names. */
   routes?: Route[];
   i18n?: I18n;
-  /** The emitted entity projection, which a value format resolves a column's
-   * declaration in — data-text-format="money" reads its currency and its
-   * minor-unit scale off the column. mountApp reads it from the app's own
-   * shell.yaml. */
+  /** The emitted entity projection; mountApp reads it from the app's own shell.yaml. */
   schema?: Schema;
   cortex?: { actors?: Record<string, unknown> };
   endowments?: Record<string, string[]>;
@@ -641,6 +634,7 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
       // A case asserts on rendered text, so the zone is the harness's and not
       // the machine's — see storybook.js for the same pin.
       timeZone: spec.timeZone ?? "UTC",
+      preferredLocales: spec.preferredLocales ?? [],
     }));
   } catch (err) {
     disarm();
@@ -883,8 +877,7 @@ export async function appEndowments(appDir: URL): Promise<Record<string, string[
   return shell.endowments;
 }
 
-/** The entity projection an app emits (shell.yaml `schema:`), which is what a
- * money binding resolves its column's currency and scale against. */
+/** The entity projection an app emits (shell.yaml `schema:`). */
 export async function appSchema(appDir: URL): Promise<Schema | undefined> {
   const shell = await appShell(appDir) as {
     schema?: Schema;

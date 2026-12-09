@@ -39,8 +39,8 @@ export function batched(singular) {
     patch: async (table, edits, onRefused) => {
       for (const edit of edits) await store.update(table, edit.key, edit.changes, onRefused);
     },
-    drop: async (table, keys, onRefused) => {
-      for (const key of keys) await store.remove(table, key, onRefused);
+    drop: async (table, keys, onRefused, options) => {
+      for (const key of keys) await store.remove(table, key, onRefused, options);
     },
   };
   return store;

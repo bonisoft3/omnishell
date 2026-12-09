@@ -2,7 +2,7 @@
 // props in and named events out. No store, no clock, no screen: what is under
 // test is the boundary itself, and the Worker is a stand-in because deno has no
 // browser worker here and a real one would answer off the test's own timeline.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { batched } from "./batched-store.js";
 import { ProgramError } from "./fragment.js";
 
@@ -356,7 +356,7 @@ Deno.test({
       if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google", "apple"] }));
       return Promise.reject(new Error(`unexpected fetch ${u}`));
     };
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
     let err = null;

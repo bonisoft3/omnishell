@@ -26,7 +26,7 @@ const fold = `({ context }) => {
     [{ op: "patch", entity: "chart", id: view.id, row: { series } }] };
 }`
 
-async function boot(html = chart, handlers = { seed, fold }, prepare?: (store: any) => void) {
+async function boot(html = chart, handlers: Record<string, string> = { seed, fold }, prepare?: (store: any) => void, storeOpts?: Record<string, unknown>) {
   const ambient = { document: globalThis.document, fetch: globalThis.fetch, localStorage: globalThis.localStorage }
   const { document } = parseHTML("<html><head></head><body><div id='app'></div></body></html>")
   globalThis.document = document as any
@@ -38,7 +38,7 @@ async function boot(html = chart, handlers = { seed, fold }, prepare?: (store: a
     if (file === undefined) throw new Error(`unexpected fetch ${url}`)
     return Promise.resolve(new Response(file))
   }) as typeof fetch
-  const store = createStore("", { carriers: FIXTURE_CARRIERS, local: { chart: "tab", point: "tab" } })
+  const store = createStore("", { carriers: FIXTURE_CARRIERS, local: { chart: "tab", point: "tab" } }, storeOpts)
   await store.write("point", [{ key: "p1", row: { value: "12" } }, { key: "p2", row: { value: "24" } }])
   prepare?.(store)
   const route = { screen: "chart", files: { html: "chart.html", css: "chart.css", handlers: Object.keys(handlers).map(name => `${name}.js`) } }
@@ -56,6 +56,54 @@ describe("a screen's present work", () => {
       await app.handle.settle()
       expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
       expect((await app.store.query("chart"))[0].series).toBe("12,24")
+      expect(app.store.flushNotifications()).toBe(0)
+    } finally { app.stop() }
+  })
+
+  it("reconciles concurrent reducers that retract the same rows", async () => {
+    const pending: (() => void)[] = []
+    const calls: string[][] = []
+    const app = await boot(`<section class="screen" data-screen="chart">
+      <div data-live="point" data-empty data-reads="point" data-on-mutation="left"><template data-item><span></span></template></div>
+      <div data-live="point" data-empty data-reads="point" data-on-mutation="right"><template data-item><span></span></template></div>
+    </section>`, Object.fromEntries(["left", "right"].map(name => [name,
+      `({ context }) => ({ updates: context.rows.point.map(row =>
+        ({ op: "delete", entity: "point", id: row.id })) })`,
+    ])), store => {
+      const drop = store.drop.bind(store)
+      store.drop = async (...args: unknown[]) => {
+        calls.push(args[1] as string[])
+        // Both reducers concluded before either delete was applied.
+        await new Promise<void>(resolve => {
+          pending.push(resolve)
+          if (pending.length === 2) for (const ready of pending) ready()
+        })
+        return drop(...args)
+      }
+    })
+    try {
+      await app.handle.settle()
+      expect(calls).toEqual([["p1", "p2"], ["p1", "p2"]])
+      expect(await app.store.query("point")).toEqual([])
+      expect(app.document.querySelector('[data-state="network-error"]')).toBe(null)
+    } finally { app.stop(); await app.store.close() }
+  })
+
+  it("wakes a single fold from declared reads without source watcher regions", async () => {
+    const app = await boot(`<section class="screen" data-screen="chart">
+      <div data-live="chart" data-on-mutation="fold" data-reads="chart,point">
+        <template data-item><span class="series" data-text="{series}"></span></template>
+      </div></section>`, { fold: `({ context }) => {
+        const series = context.rows.point.map(p => p.value).join(",");
+        return { updates: context.rows.chart[0]?.series === series ? [] :
+          [{ op: "put", entity: "chart", id: "c", row: { series } }] };
+      }` })
+    try {
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
+      await app.store.write("point", [{ key: "p2", row: { value: "36" } }])
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,36")
       expect(app.store.flushNotifications()).toBe(0)
     } finally { app.stop() }
   })
@@ -175,6 +223,117 @@ describe("a screen's present work", () => {
       expect(wakes).toBe(1)
       expect(app.document.querySelector(".series")?.textContent).toBe("14,25")
     } finally { app.stop() }
+  })
+
+  const withForm = (action = "create") => chart.replace("</section>", `<form data-entity="point" data-action="${action}">
+      <input name="value" value="36"><button type="submit">Add</button></form></section>`)
+  const submit = (document: any) => {
+    const form = document.querySelector("form")
+    form.checkValidity = () => true
+    form.reset = () => {}
+    form.dispatchEvent(new document.defaultView.Event("submit", { cancelable: true }))
+  }
+  const busy = () => (globalThis as any).__prontoBusy()
+
+  it("reports a form's write as busy until the fold it starts has landed, its wake held or not", async () => {
+    // A driver outside the page has only __prontoBusy. Counting refreshes
+    // alone left it idle from the submit until the write landed, and a write
+    // can land before the wake that tells its folds is delivered: the report
+    // must not read idle across either, or the driver reads a screen that has
+    // not moved yet. Wakes are held here to make that second window as wide
+    // as it can be.
+    let hold = false
+    const held: (() => void)[] = []
+    const schedule = (fn: () => void) => {
+      if (hold) {
+        held.push(fn)
+        return () => {}
+      }
+      const t = setTimeout(fn, 0)
+      return () => clearTimeout(t)
+    }
+    const app = await boot(withForm(), undefined, undefined, { schedule })
+    const had = (globalThis as any).__prontoStore
+    ;(globalThis as any).__prontoStore = app.store
+    try {
+      await app.handle.settle()
+      expect(busy().regions).toBe(0)
+      hold = true
+      submit(app.document)
+      expect(busy().regions).toBeGreaterThan(0)
+      let released = 0
+      // A driver acts on the first idle it sees, so the screen is read there.
+      for (let turns = 0; busy().regions !== 0; turns++) {
+        if (turns > 400) throw new Error("the report never went idle")
+        if (turns === 20) {
+          hold = false
+          released = held.length
+          for (const wake of held.splice(0)) wake()
+        }
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      expect(released).toBeGreaterThan(0)
+      // The form mints the row's key, so where it sorts among p1 and p2 is the key's.
+      expect(app.document.querySelector(".series")?.textContent?.split(",").sort()).toEqual(["12", "24", "36"])
+    } finally {
+      ;(globalThis as any).__prontoStore = had
+      app.stop()
+    }
+  })
+
+  it("counts a stopped screen's unfinished write and refresh for no one", async () => {
+    // The report is page-wide; a screen stopped mid-write or mid-refresh must
+    // not leave the next screen's driver waiting on work nothing waits for.
+    for (const stall of ["write", "refresh"] as const) {
+      const app = await boot(withForm())
+      let stopped = false
+      try {
+        await app.handle.settle()
+        if (stall === "write") {
+          app.store.add = () => new Promise(() => {})
+          submit(app.document)
+        } else {
+          app.store.query = () => new Promise(() => {})
+          await app.store.write("point", [{ key: "p3", row: { value: "36" } }])
+          await new Promise((r) => setTimeout(r, 0))
+        }
+        expect(busy().regions).toBeGreaterThan(0)
+        app.stop()
+        stopped = true
+        expect(busy().regions).toBe(0)
+      } finally { if (!stopped) app.stop() }
+    }
+  })
+
+  it("counts a screen removed from the document for no one, stopped or not", async () => {
+    // The shell discards a screen still loading by removing its element, with
+    // no handle yet to stop: its stalled read must not hold the next screen.
+    const app = await boot(withForm())
+    try {
+      await app.handle.settle()
+      app.store.query = () => new Promise(() => {})
+      await app.store.write("point", [{ key: "p3", row: { value: "36" } }])
+      await new Promise((r) => setTimeout(r, 0))
+      expect(busy().regions).toBeGreaterThan(0)
+      app.document.getElementById("app")!.remove()
+      expect(busy().regions).toBe(0)
+    } finally { app.stop() }
+  })
+
+  it("reports a held screen's unfinished write only while it is shown", async () => {
+    // A screen held for a back press is not the one the driver is reading.
+    const app = await boot(withForm())
+    try {
+      await app.handle.settle()
+      app.store.add = () => new Promise(() => {})
+      submit(app.document)
+      expect(busy().regions).toBeGreaterThan(0)
+      await app.handle.pause()
+      expect(busy().regions).toBe(0)
+      await Promise.race([app.handle.resume(), new Promise((r) => setTimeout(r, 50))])
+      expect(busy().regions).toBeGreaterThan(0)
+    } finally { app.stop() }
+    expect(busy().regions).toBe(0)
   })
 
   it("rejects a fold which changes its own input forever", async () => {
@@ -390,5 +549,16 @@ describe("a screen's present work", () => {
       globalThis.setTimeout = originalSetTimeout
       app.stop()
     }
+  })
+
+  it("ignores unrelated shared-store wakes when settling a screen", async () => {
+    const app = await boot(undefined, undefined, (store) => {
+      const flush = store.flushNotifications.bind(store)
+      store.flushNotifications = () => flush() + 1
+    })
+    try {
+      await app.handle.settle()
+      expect(app.document.querySelector(".series")?.textContent).toBe("12,24")
+    } finally { app.stop() }
   })
 })

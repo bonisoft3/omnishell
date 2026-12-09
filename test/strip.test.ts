@@ -3,7 +3,7 @@
 // counting only some ways in once took the strip, and the only way to sign in,
 // from an app whose one route signs in through Google.
 import { describe, expect, it } from "@test/harness";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { CHROME_ICONS, drawStrip, hasStrip, localizeStrip } from "../interpreter/chrome.js";
 import { checkChrome } from "../check-i18n.ts";
 
@@ -23,6 +23,10 @@ describe("hasStrip", () => {
     expect(hasStrip({ routes: routes(1), auth: {} }, { user: { guest: false } })).toBe(true);
     expect(hasStrip({ routes: routes(2), auth: {} }, null)).toBe(true);
     expect(hasStrip({ routes: routes(1), brand: { label: "Daily Five" }, auth: {} }, null)).toBe(true);
+  });
+  it("never shows a strip when shell.nav is none", () => {
+    expect(hasStrip({ nav: "none", routes: routes(2), brand: { label: "App" }, auth: { providers: ["google"] } }, { user: { guest: false } })).toBe(false);
+    expect(hasStrip({ nav: "none", routes: routes(1), auth: {} }, null, true)).toBe(false);
   });
 });
 
@@ -122,5 +126,11 @@ describe("drawStrip icons and brand title", () => {
       es: { app_brand: "Cinco Diario", nav_play: "Jugar" },
     });
     expect(complete).toEqual([]);
+
+    const navNone = checkChrome(
+      { nav: "none", ...baseShell, brand: undefined, routes: [...baseShell.routes, { path: "/two", screen: "two", nav: { label: "Two" }, files: { html: "b.html", css: "b.css" } }] },
+      { en: {}, es: {} },
+    );
+    expect(navNone).toEqual([]);
   });
 });

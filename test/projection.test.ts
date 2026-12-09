@@ -198,7 +198,7 @@ describe("the clause set is closed", () => {
       files: FILES,
       tables: {
         choice: [{ id: "the", value: "b" }],
-        option: [...options(), { id: "d", label: "Pending", pos: 4, $synced: false }],
+        option: [...options(), { id: "d", label: "Pending", pos: 4, $hasPendingWrites: true }],
       },
       seed: 1,
     })
@@ -232,7 +232,7 @@ describe("the fixture tier", () => {
       </div>
     </section>`
     const { renderStorybook, stopStorybook } = await import("../interpreter/storybook.js")
-    const { parseHTML } = await import("npm:linkedom@0.18.4")
+    const { parseHTML } = await import("npm:linkedom@0.18.15")
     // deno-lint-ignore no-explicit-any
     const g = globalThis as any
     const [doc, fetched] = [g.document, g.fetch]

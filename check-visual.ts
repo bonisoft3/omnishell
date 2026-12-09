@@ -15,9 +15,7 @@
 // Only `critical` exits non-zero. Visual lint reports genuine but
 // advisory design findings at major/minor — tap targets below the AAA size,
 // focus-order nits — and a gate that fails on advice is muted within a week,
-// taking the criticals with it.
-import { parse as parseYaml } from "jsr:@std/yaml@1.0.5"
-
+// focusing the criticals on real visual defects.
 import { optionalSegment } from "./interpreter/fragment.js"
 import { checkInteractiveOverlap } from "./src/lint/playwright/checks/interactive-overlap.ts"
 import { checkClippedContent } from "./src/lint/playwright/checks/clipped-content.ts"
@@ -30,7 +28,9 @@ import { checkFocusOrder } from "./src/lint/playwright/checks/focus-order.ts"
 import { checkClippedControls } from "./src/lint/playwright/checks/clipped-controls.ts"
 import { checkAlignmentDrift } from "./src/lint/playwright/checks/alignment-drift.ts"
 import { checkGridBaseline } from "./src/lint/playwright/checks/grid-baseline.ts"
+import { loadShell } from "./load-shell.ts"
 import { checkWhiteSpace } from "./src/lint/playwright/checks/whitespace-balance.ts"
+import { checkEmptyStrip } from "./src/lint/playwright/checks/empty-strip.ts"
 import { baseUrl } from "./base-url.ts"
 import { checkContrast, contrastFloor, contrastRatio } from "./src/lint/playwright/checks/contrast.ts"
 import { armCLS, checkCLS } from "./src/lint/playwright/checks/cls.ts"
@@ -105,7 +105,12 @@ export function parseViewports(spec?: string): Viewport[] {
 
 // Cap live pages across the browser; multiplying this by viewport count
 // makes readiness deadlines depend on how many viewport sizes were requested.
-const LANES = 4
+export function visualLanes(value: string | undefined): number {
+  if (value === undefined) return 4
+  const lanes = Number(value)
+  if (!Number.isSafeInteger(lanes) || lanes < 1) throw new Error(`VISUAL_LANES must be a positive integer, got ${value}`)
+  return lanes
+}
 
 // A screen is ready to measure when it stops changing. This long without a
 // mutation, a moved box or a loading image means it has; past the cap it is
@@ -126,32 +131,32 @@ const IGNORE = [
   /^Removing intrinsics\./,
 ]
 
-/** shell.yaml, parsed once by main and handed to each reader; a reader given
+/** shell.json, parsed once by main and handed to each reader; a reader given
  * text parses it itself, which is what the unit tests do. */
 type ShellDoc = Record<string, unknown>
-const shellDoc = (yaml: string | ShellDoc): ShellDoc => typeof yaml === "string" ? (parseYaml(yaml) as ShellDoc) ?? {} : yaml
+const shellDoc = (json: string | ShellDoc): ShellDoc => typeof json === "string" ? (JSON.parse(json) as ShellDoc) ?? {} : json
 
 /** An emitted key the lint cannot do without: pronto always writes it, so
- * its absence is a file that is not a shell.yaml, never a default. */
+ * its absence is a file that is not a shell.json, never a default. */
 function emitted<T>(doc: ShellDoc, key: string, is: (v: unknown) => v is T): T {
   const v = doc[key]
-  if (!is(v)) throw new Error(`no ${key}: in shell.yaml; run plugins/pronto/write.ts`)
+  if (!is(v)) throw new Error(`no ${key}: in shell.json; run plugins/pronto/write.ts`)
   return v
 }
 
-export function routesFrom(yaml: string | ShellDoc): Route[] {
-  return emitted(shellDoc(yaml), "routes", (v): v is Route[] => Array.isArray(v) && v.length > 0)
+export function routesFrom(json: string | ShellDoc): Route[] {
+  return emitted(shellDoc(json), "routes", (v): v is Route[] => Array.isArray(v) && v.length > 0)
 }
 
 /**
- * The terminal's measured floors, in device px, off the emitted shell.yaml.
+ * The terminal's measured floors, in device px, off the emitted shell.json.
  * The terminal declares them, and
  * omnishell.#Terminal.capabilities.floors argues why it is one declaration. A
  * file without them raises: a default here would be a second number.
  */
-export function floorsFrom(yaml: string | ShellDoc): Record<string, number> {
-  const doc = shellDoc(yaml) as { floors?: Record<string, number> }
-  if (typeof doc.floors?.touch !== "number") throw new Error("no floors.touch in shell.yaml; run plugins/pronto/write.ts")
+export function floorsFrom(json: string | ShellDoc): Record<string, number> {
+  const doc = shellDoc(json) as { floors?: Record<string, number> }
+  if (typeof doc.floors?.touch !== "number") throw new Error("no floors.touch in shell.json; run plugins/pronto/write.ts")
   return doc.floors
 }
 
@@ -257,7 +262,7 @@ async function guestSession(base: string): Promise<Session> {
 function crudReader(base: string, token: string | undefined): Reader {
   return async (q) => {
     if (token === undefined) {
-      throw new Error(`GET /crud/${q}: shell.yaml says server: false, so no crud service answers it`)
+      throw new Error(`GET /crud/${q}: shell.json says server: false, so no crud service answers it`)
     }
     const r = await fetch(`${base}/crud/${q}`, { headers: { Authorization: `Bearer ${token}` } })
     if (!r.ok) throw new Error(`GET /crud/${q} -> ${r.status} ${await r.text()}`)
@@ -804,18 +809,55 @@ export async function motion(
   ) as string | null
 }
 
+/** Measures one already-loaded state; contrast may scroll and change appearance. */
+export async function measureVisualState(page: any, floors: Record<string, number>): Promise<VisualBug[]> {
+  const b = batchEvaluates(page) as never
+  const bugs = (await Promise.all([
+    checkInteractiveOverlap(b), checkHorizontalOverflow(b), checkVerticalFit(b),
+    checkUnstyledControls(b), checkClippedContent(b), checkFocusableInvisible(b),
+    checkConstrainedImages(b), checkViewportBounds(b),
+    checkTouchTargets(b, { minSize: floors.touch }), checkFocusOrder(b),
+    checkClippedControls(b), checkAlignmentDrift(b), checkGridBaseline(b),
+    checkWhiteSpace(b), checkEmptyStrip(b), checkCLS(b),
+  ])).flat()
+  bugs.push(...await checkContrast(page))
+  return bugs
+}
+
+export { armCLS }
+
 async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): Promise<number> {
+  const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
   // --self-test must stay runnable with no permissions.
-  const { chromium } = await import("npm:playwright@1.61.1")
+  const { chromium, request } = await import("npm:playwright@1.65.1")
   const base = await baseUrl(appDir)
-  const shell = shellDoc(await Deno.readTextFile(`${appDir}/shell/shell.yaml`))
+  const shell = shellDoc(await loadShell(appDir, { inlineSeed: true }))
   const routes = routesFrom(shell)
   const floors = floorsFrom(shell)
   const tiers = tiersFrom(shell)
-  // One guest for the resolver's reads and the browser's session alike,
-  // minted only where a cluster runs the auth service that mints it.
-  const session = tiers.server ? await guestSession(base) : undefined
+  let session: Session | undefined
+  let storageState: Awaited<ReturnType<import("npm:playwright@1.65.1").APIRequestContext["storageState"]>> | undefined
+  if (tiers.server) {
+    if ((shell.auth as {guests?:boolean} | undefined)?.guests === false) {
+      const dir = await Deno.realPath(appDir)
+      const { pathToFileURL } = await import("node:url")
+      const fixture = await import(pathToFileURL(dir + "/tests/visual-session.ts").href)
+      const client = await request.newContext({ ignoreHTTPSErrors: true })
+      try {
+        session = await fixture.visualSession(base, async (origin: string, path: string, data: unknown) => {
+          const response = await client.post(origin + "/auth/" + path, { data: JSON.stringify(data), headers: { Origin: origin, "Content-Type": "application/json" } })
+          if (!response.ok()) throw Error("auth/" + path + " returned " + response.status())
+          return response.json()
+        })
+        storageState = await client.storageState()
+      } finally {
+        await client.dispose()
+      }
+    } else {
+      session = await guestSession(base)
+    }
+  }
 
   const markup: Record<string, string> = {}
   for (const route of routes) {
@@ -833,7 +875,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   if (tabHoles.length) {
     const browser = await chromium.launch({ args: ["--ignore-certificate-errors"] })
     try {
-      const context = await browser.newContext()
+      const context = await browser.newContext({ storageState })
       try {
         if (session !== undefined) await context.addInitScript((s) => { if (window === window.top) localStorage.setItem("pronto-token", JSON.stringify(s)) }, session)
         for (const hole of tabHoles) {
@@ -983,31 +1025,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
       }
       const p = page as never
       const b = batchEvaluates(page) as never
-      // theme-stability is absent by design: it toggles a `.dark` class,
-      // and pronto themes through prefers-color-scheme plus a `-dark`
-      // state suffix, so the toggle changes no computed colour and the
-      // check passes without measuring.
-      const bugs: VisualBug[] = (
-        await Promise.all([
-          checkInteractiveOverlap(b),
-          checkHorizontalOverflow(b),
-          checkVerticalFit(b),
-          checkUnstyledControls(b),
-          checkClippedContent(b),
-          checkFocusableInvisible(b),
-          checkConstrainedImages(b),
-          checkViewportBounds(b),
-          checkTouchTargets(b, { minSize: floors.touch }),
-          checkFocusOrder(b),
-          checkClippedControls(b),
-          checkAlignmentDrift(b),
-          checkGridBaseline(b),
-          checkWhiteSpace(b),
-          checkCLS(b),
-        ])
-      ).flat()
-      // After the parallel batch: checkContrast says why.
-      bugs.push(...await checkContrast(p))
+      const bugs = await measureVisualState(page, floors)
       bugs.push(...analyzeConsole(console_, { ignore: IGNORE }))
       let consoleCursor = console_.messages.length
       // The sampler above and this settled read are one scan over one projection,
@@ -1163,6 +1181,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
                 checkAlignmentDrift(b),
                 checkGridBaseline(b),
                 checkWhiteSpace(b),
+                checkEmptyStrip(b),
               ])
             ).flat()
             // Geometry checks run on every pairwise interaction; checkContrast
@@ -1238,6 +1257,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   try {
     for (const { viewport, failure, jobs } of boards) {
       const context = await browser.newContext({
+        storageState,
         viewport: { width: viewport.width, height: viewport.height },
       })
       try {
@@ -1254,11 +1274,11 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
             await lintRoute(context, viewport, job.route, job.out)
           }
         }
-        await Promise.all(Array.from({ length: Math.min(LANES, jobs.length) }, lane))
+        await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, lane))
       } catch (err) {
         failure.push({
           severity: "critical",
-          path: "shell/shell.yaml",
+          path: "shell/shell.json",
           message: `${viewport.name}: the viewport went unlinted — ${err instanceof Error ? err.message : String(err)}`,
         })
       } finally {
@@ -1288,33 +1308,18 @@ function selfTest() {
   // `reads`. A fixture shaped the other way lets paramPlans pass here while
   // planning nothing for any app, which is a green self-test over a lint
   // that opens no parametrized route.
-  const yaml = [
-    "routes:",
-    "  - path: /",
-    "    files:",
-    "      html: shell/screens/home.html",
-    "  - path: '/article/:slug'",
-    "    files:",
-    "      html: shell/screens/article.html",
-    "  - path: '/tag/:name'",
-    "    files:",
-    "      html: shell/screens/tag.html",
-    "  - path: '/older/:when'",
-    "    files:",
-    "      html: shell/screens/older.html",
-    "  - path: '/search/:q'",
-    "    files:",
-    "      html: shell/screens/search.html",
-    "  - path: '/profile/:handle'",
-    "    files:",
-    "      html: shell/screens/profile.html",
-    "  - path: '/category/:id'",
-    "    files:",
-    "      html: shell/screens/category.html",
-    "  - path: '/entry/:id'",
-    "    files:",
-    "      html: shell/screens/entry.html",
-  ].join("\n")
+  const config = {
+    routes: [
+      { path: "/", files: { html: "shell/screens/home.html" } },
+      { path: "/article/:slug", files: { html: "shell/screens/article.html" } },
+      { path: "/tag/:name", files: { html: "shell/screens/tag.html" } },
+      { path: "/older/:when", files: { html: "shell/screens/older.html" } },
+      { path: "/search/:q", files: { html: "shell/screens/search.html" } },
+      { path: "/profile/:handle", files: { html: "shell/screens/profile.html" } },
+      { path: "/category/:id", files: { html: "shell/screens/category.html" } },
+      { path: "/entry/:id", files: { html: "shell/screens/entry.html" } },
+    ],
+  }
   const markup: Record<string, string> = {
     "/article/:slug": `<div data-live="article" data-filter="slug=eq.{param.slug}"></div>`,
     "/tag/:name": `<div data-live="article" data-filter="article_tag.tag=eq.{param.name}&amp;limit=20"></div>`,
@@ -1326,20 +1331,20 @@ function selfTest() {
     "/category/:id": `<div data-live="category" data-filter="id=eq.{param.id}"></div>`,
     "/entry/:id": `<div data-live="expense" data-filter="id=eq.{param.id}"></div>`,
   }
-  const routes = routesFrom(yaml)
+  const routes = routesFrom(config)
   // The floors ride the same file. Pinned here because the number is one
   // declaration shared with #scale's --min-* rungs, and a lint that fell back
   // to its own constant would let the two drift apart.
-  const floors = floorsFrom("floors:\n  touch: 24\n" + yaml)
+  const floors = floorsFrom({ floors: { touch: 24 }, ...config })
   if (floors.touch !== 24) throw new Error(`floors.touch: got ${floors.touch}, want 24`)
   let raised = ""
   try {
-    floorsFrom(yaml)
+    floorsFrom(config)
   } catch (e) {
     raised = (e as Error).message
   }
-  if (raised !== "no floors.touch in shell.yaml; run plugins/pronto/write.ts") {
-    throw new Error(`a shell.yaml with no floors must raise, got ${JSON.stringify(raised)}`)
+  if (raised !== "no floors.touch in shell.json; run plugins/pronto/write.ts") {
+    throw new Error(`a shell.json with no floors must raise, got ${JSON.stringify(raised)}`)
   }
   const { plans, unplanned } = paramPlans(routes, markup)
   const by = Object.fromEntries(plans.map((p) => [p.route, p]))

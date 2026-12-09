@@ -11,7 +11,7 @@
 // column's arbitrary is built from its supported field domain. Cross-field
 // invariants and producer preconditions require relational witnesses.
 
-import fc from "npm:fast-check@3.23.2";
+import fc from "npm:fast-check@4.11.0";
 
 /** A column's value domain, as shell.yaml states it. */
 export type FieldBounds = {
@@ -102,11 +102,11 @@ export function arbitraryField(field: FieldDef, bounds: FieldBounds): fc.Arbitra
   }
 
   if (field.type === "timestamptz") {
-    return fc.date().map((d) => d.toISOString());
+    return fc.date({ noInvalidDate: true }).map((d) => d.toISOString());
   }
 
   if (field.type === "timestamp") {
-    return fc.date({ min: new Date("0001-01-01"), max: new Date("9999-12-31") })
+    return fc.date({ min: new Date("0001-01-01"), max: new Date("9999-12-31"), noInvalidDate: true })
       .map((d) => d.toISOString().replace("Z", "000Z"));
   }
   if (field.type === "double") return fc.double({ noNaN: true, noDefaultInfinity: true });
@@ -137,7 +137,7 @@ export function arbitraryField(field: FieldDef, bounds: FieldBounds): fc.Arbitra
     });
   }
   if (field.type === "date") {
-    return fc.date({ min: new Date("1970-01-01"), max: new Date("2099-12-31") }).map((d) => d.toISOString().slice(0, 10));
+    return fc.date({ min: new Date("1970-01-01"), max: new Date("2099-12-31"), noInvalidDate: true }).map((d) => d.toISOString().slice(0, 10));
   }
 
   if (field.type === "bool") {
@@ -256,10 +256,16 @@ const TERMINAL_EVENTS = ["click", "input", "change", "submit", "mutation", "focu
  * to draw only where the check knows the module sits somewhere that produces
  * one, which no call site says.
  */
+// The instant an event carries and the reader's zone a reduce is handed: any
+// instant the terminal's clock can read, and zones at both ends of the offsets
+// and across daylight saving, so a module computing a reader's day meets each.
+const INSTANTS = fc.integer({ min: 0, max: 4102444800000 });
+const ZONES = fc.constantFrom("UTC", "Pacific/Kiritimati", "Pacific/Pago_Pago", "America/Sao_Paulo", "Asia/Kolkata", "Europe/London");
+
 export function arbitraryHandlerInput(
   entities: Record<string, EntityDef>,
   region?: string,
-): fc.Arbitrary<{ state: { rows: Record<string, unknown[]>; items: unknown[] }; event: Record<string, unknown> }> {
+): fc.Arbitrary<{ state: { rows: Record<string, unknown[]>; items: unknown[]; timeZone: string }; event: Record<string, unknown> }> {
   const tables = Object.values(entities).map((e) => e.table);
   if (tables.length === 0) throw new Error("no entity to draw a module's world from");
   if (region !== undefined && entities[region] === undefined) {
@@ -286,8 +292,8 @@ export function arbitraryHandlerInput(
           fc.constantFrom(...standing),
           fc.string({ minLength: 0, maxLength: 8 }),
         );
-        const eventArb = fc.record({ id: idArb, type: fc.constantFrom(...TERMINAL_EVENTS) });
-        return eventArb.map((event) => ({ state: { rows, items }, event }));
+        const eventArb = fc.record({ id: idArb, type: fc.constantFrom(...TERMINAL_EVENTS), at: INSTANTS });
+        return fc.tuple(eventArb, ZONES).map(([event, timeZone]) => ({ state: { rows, items, timeZone }, event }));
       })
     )
   );

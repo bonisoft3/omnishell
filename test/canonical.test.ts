@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@test/harness"
-import { createMachine, initialTransition, transition } from "npm:xstate@5.32.6"
+import { createMachine, initialTransition, transition } from "npm:xstate@5.33.4"
 import { canonical, guardNames, type Machine } from "./canonical.ts"
 
 // The fib specimen from the machines doc — every v2 construct in one chart.

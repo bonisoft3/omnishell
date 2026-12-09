@@ -1,0 +1,9 @@
+<section class="screen" data-screen="sealed">
+  <!-- Two arrows into a state with no way out: one tour takes only one of
+       them, and the walk puts the row back to take the other. -->
+  <div data-live="seal" data-order="id.asc"><template data-item>
+    <div class="slot">
+      <button data-live="seal" data-filter="id=eq.{id}" data-machine='{"field":"state","initial":"off","states":{"off":{"on":{"click":"done","dblclick":"done"}},"done":{}}}'></button>
+    </div>
+  </template></div>
+</section>

@@ -141,7 +141,7 @@ describe("region reconciliation", () => {
   // The DOMStringMap setter stringifies, so assigning undefined would stamp
   // the literal "undefined" and [data-pending] would match forever.
   it("clears the pending badge when the row confirms", async () => {
-    const app = await boot([row("a", "Alpha", { $synced: false })])
+    const app = await boot([row("a", "Alpha", { $hasPendingWrites: true })])
     expect(app.items()[0].dataset.pending).toBe("true")
 
     await app.render([row("a", "Alpha")])

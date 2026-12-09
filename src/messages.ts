@@ -3,7 +3,7 @@
 // in SES receives an AST for anything that binds and the unescaped text for
 // anything that does not — one apostrophe rule for both.
 
-import { parse, TYPE } from "npm:@formatjs/icu-messageformat-parser@3.5.20";
+import { parse, TYPE } from "npm:@formatjs/icu-messageformat-parser@3.5.23";
 
 export type LiteralNode = { type: 0; value: string };
 export type ArgumentNode = { type: 1; value: string };
@@ -90,6 +90,8 @@ export function compileCatalog(
       } catch (err) {
         throw new Error(`key "${key}": ${(err as Error).message}`);
       }
+    } else if (Array.isArray(val) && val.every(node => node?.type === TYPE.literal && typeof node.value === "string")) {
+      out[key] = val.map(node => node.value).join("");
     } else {
       out[key] = val;
     }

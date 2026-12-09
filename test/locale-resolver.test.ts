@@ -3,6 +3,7 @@
 // disagree, so the order is one function and these are its claims.
 import { acceptedLanguages, directionOf, localeByPath, localeTable, negotiateLocale, resolveLocale, restatedHref, routeAt } from "../interpreter/fragment.js";
 import { shellPreferredLanguages } from "../interpreter/shell.js";
+import { loadShell } from "../load-shell.ts";
 
 const assert = (ok: unknown, msg: string) => {
   if (!ok) throw new Error(msg);
@@ -138,15 +139,13 @@ Deno.test("every tag an app declares is classified the same by the list and by t
   let seen = 0;
   for await (const app of Deno.readDir(apps)) {
     if (!app.isDirectory) continue;
-    let yaml: string;
+    let shell: { i18n?: { locales?: Record<string, unknown> } };
     try {
-      yaml = await Deno.readTextFile(new URL(`${app.name}/shell/shell.yaml`, apps));
+      shell = await loadShell(new URL(`${app.name}/`, apps), { inlineSeed: false }) as { i18n?: { locales?: Record<string, unknown> } };
     } catch {
       continue;
     }
-    // The emitted `i18n.locales` block: one tag per line, each opening a map.
-    const block = yaml.match(/\n {2}locales:\n((?: {4}\S.*\n(?: {6}.*\n)*)+)/)?.[1] ?? "";
-    for (const [, tag] of block.matchAll(/^ {4}([\w-]+):$/gm)) {
+    for (const tag of Object.keys(shell.i18n?.locales ?? {})) {
       seen++;
       const listed = rtlLanguages.includes(tag.split("-")[0]) ? "rtl" : "ltr";
       const engine = directionOf(tag);

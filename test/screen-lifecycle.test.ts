@@ -119,4 +119,41 @@ describe("screen lifecycle", () => {
     app.handle.stop()
     expect(app.subscribers()).toBe(0)
   })
+
+  for (const ending of ["stop", "update"]) it(`keeps render ownership and settlement across a browser yield: ${ending}`, async () => {
+    const app = await boot([row("a", "Alpha")])
+    const oldScheduler = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+    const oldNow = Object.getOwnPropertyDescriptor(performance, 'now')
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const base = performance.now()
+    let reads = 0
+    Object.defineProperty(performance, 'now', { configurable: true, value: () => base + (reads++ > 0 ? 10 : 0) })
+    Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: {
+      yield: () => { entered.resolve(); return resume.promise },
+    } })
+    try {
+      const pending = app.push([row("b", "Beta")])
+      await entered.promise
+      expect(app.titles()).toEqual(["Alpha"])
+      let settled = false
+      const settlement = app.handle.settle().then(() => { settled = true })
+      await tick()
+      expect(settled).toBe(false)
+      if (ending === "stop") app.handle.stop()
+      else await app.push([row("c", "Gamma")])
+      resume.resolve()
+      await pending
+      await settlement
+      expect(app.titles()).toEqual(ending === "stop" ? ["Alpha"] : ["Gamma"])
+      expect(app.subscribers()).toBe(ending === "stop" ? 0 : 1)
+    } finally {
+      resume.resolve()
+      app.handle.stop()
+      if (oldScheduler) Object.defineProperty(globalThis, 'scheduler', oldScheduler)
+      else Reflect.deleteProperty(globalThis, 'scheduler')
+      if (oldNow) Object.defineProperty(performance, 'now', oldNow)
+      else Reflect.deleteProperty(performance, 'now')
+    }
+  })
 })

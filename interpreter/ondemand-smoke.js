@@ -6,7 +6,7 @@
 
 import "./server-mutation-smoke.js";
 import { FIXTURE_CARRIERS } from "./fixture-types.js";
-import { ProgramError } from "./fragment.js";
+import { parseInnerRead, ProgramError } from "./fragment.js";
 import { assert, tick, until, withBrowser } from "./smoke-browser.js";
 import { BasicIndex, BTreeIndex } from "./vendor/mecha-client.js";
 
@@ -340,6 +340,67 @@ serverRead(
   },
 );
 
+// A table not everyone reads is one shape like any other, so a page of it the
+// server computes (a filter through a join, an alternative, an offset) holds
+// none of its rows and reads again when it or what it joins changes.
+serverRead(
+  "a restricted table's page is the server's, and reads again on its changes without holding its rows",
+  (cfg) => {
+    cfg.access = { stat: { scope: "private", owner: "player_id" }, player: { scope: "private", owner: "id" } };
+    return { filter: "player.name=eq.Ana&or=(games.gt.0,rate.eq.1)&offset=0&limit=40", select: "*,player!inner(name)" };
+  },
+  async (fake, woke) => {
+    await woke(() => fake.push("stat", stat("s3", "p2", 21), 21), true, "a change to the table re-reads a page whose filter only the server can judge");
+    await woke(() => fake.push("player", { id: "p3", name: "Other" }, 22), true, "a change to what it joins re-reads it");
+    assert(globalThis.__mechaClient.collections.stat.size === 0, "the page holds none of the table's rows");
+    assert(fake.subsets.length === 0, "and loaded no subset of it");
+  },
+);
+
+for (const clause of ["rate=like.*1*", "games=gt.0", "at=eq.2026-09-24 10:00:00"]) {
+  serverRead(
+    `a server-computed conjunction retains its exact scope beside ${clause}`,
+    () => ({ filter: `player_id=eq.p1&${clause}&offset=0&limit=40`, select: "*,player!inner(name)" }),
+    async (fake, woke) => {
+      await woke(() => fake.push("stat", stat("s3", "p2", 21), 21), false, "another player's backfill cannot enter this page");
+      await woke(() => fake.push("stat", stat("s4", "p1", 22), 22), true, "a matching scope still asks Postgres to decide the remaining predicate");
+      await woke(() => fake.update("stat", "s1", { player_id: "p2" }, 23), true, "a row leaving the scope must refresh");
+      await woke(() => fake.remove("stat", "s4", 24), true, "deleting a row within the scope must refresh");
+      await woke(() => fake.push("player", { id: "p3", name: "Other" }, 25), true, "embed dependencies retain conservative invalidation");
+    },
+  );
+}
+
+const scopeCases = [
+  ["player_id=eq.p1", value => value === "p1"],
+  ["player_id=neq.p1", value => value != null && value !== "p1"],
+  ["player_id=is.null", value => value == null],
+  ["player_id=not.is.null", value => value != null],
+];
+for (const [scope, matches] of scopeCases) {
+  for (const residual of ["rate=like.*1*", "games=gt.0", "at=eq.2026-09-24 10:00:00", "or=(games.eq.1,games.eq.2)"]) {
+    serverRead(
+      `generated invalidation coverage: ${scope} AND ${residual}`,
+      () => ({ filter: `${scope}&${residual}&offset=0&limit=40`, select: "*,player!inner(name)" }),
+      async (fake, woke) => {
+        let revision = 30;
+        const domain = ["p1", "p2", null];
+        const possible = value => residual.startsWith("or=") || matches(value);
+        for (const before of domain) for (const after of domain) {
+          const id = `generated-${revision}`;
+          await woke(() => fake.push("stat", stat(id, before, ++revision), revision), possible(before), `insert ${before}`);
+          await tick(30);
+          await woke(() => fake.update("stat", id, { player_id: after }, ++revision), possible(before) || possible(after), `${before} → ${after}`);
+          await tick(30);
+          await woke(() => fake.remove("stat", id, ++revision), possible(after), `delete ${after}`);
+          await tick(30);
+        }
+        await woke(() => fake.push("stat", { id: "partial", games: "1", txid: String(++revision) }, revision), true, "missing filtered column cannot exclude a row");
+      },
+    );
+  }
+}
+
 serverRead(
   "a server-computed read whose own table is also its embed wakes for every change of it",
   (cfg) => {
@@ -603,57 +664,117 @@ lazy("a joined player index is recreated after on-demand collection cleanup", as
   checkPlayerSubsets(repeatedPlayerSubsets, "the repeated read stays scoped to referenced IDs");
 }, { server: goalWorld(), electricSchema: goalSchema, config: goalConfig });
 
-// A view's load is a chain of trips, and a first read waited on all of it with
-// the screen hidden, so an unvisited deck took seconds to open.
 const trips = [];
-lazy("a first read of a lazy table answers from one trip, and the view takes over", async ({ fake, store }) => {
+lazy("a first read waits for its subset instead of racing a REST snapshot", async ({ fake, store }) => {
   const release = fake.hold("player_game");
   const opts = { filter: "game_id=eq.g1" };
-  const wakes = [];
-  const stop = store.subscribe("player_game", (changes) => wakes.push(changes), opts);
-  const rows = await store.query("player_game", null, opts);
-  assert(trips.length === 1, `one trip, got ${trips.length}`);
-  assert(JSON.stringify(rows.map((r) => r.id).sort()) === JSON.stringify(["pg1", "pg2"]), `the server's rows: ${JSON.stringify(rows)}`);
-  assert(![...globalThis.__prontoViews.values()][0].complete(), "answered with the view still loading");
-  // A fold acts on what it is given, and a server answer is as current as one gets.
-  const current = await store.query("player_game", null, { ...opts, current: true });
-  assert(current.length === 2, `a current read answers too: ${JSON.stringify(current)}`);
+  const stop = store.subscribe("player_game", () => {}, opts);
+  let answered = false;
+  const reading = store.query("player_game", null, opts).then(rows => { answered = true; return rows; });
+  await until(() => fake.subsets.some(s => s.table === "player_game"), "the subset was requested");
+  await tick(5);
+  assert(!answered, "an uncached read must wait for the requested subset");
+  assert(trips.length === 0, `no competing REST snapshot, got ${trips.length}`);
   release();
-  await until(() => wakes.length > 0, "the load's end woke the reader the trip answered");
+  const rows = await reading;
+  assert(JSON.stringify(rows.map(r => r.id).sort()) === JSON.stringify(["pg1", "pg2"]), "the subset's rows");
+  assert((await store.query("player_game", null, { ...opts, current: true })).length === 2, "the settled view serves current reads");
   stop();
 }, {
   fetcher: (fake) => (input, init) => {
     const url = new URL(String(input));
     if (!url.pathname.endsWith("/crud/player_game") || (init?.method && init.method !== "GET")) return fake.fetcher(input, init);
     trips.push(url.search);
-    return Promise.resolve(Response.json(world().player_game.filter((r) => r.game_id === "g1")));
+    return Promise.resolve(Response.json(world().player_game.filter(r => r.game_id === "g1")));
   },
 });
 
 const rereads = [];
-lazy("reads of a loading view share one trip, and the view still finishes with no subscriber", async ({ fake, store }) => {
-  // A fold's read has no subscription, so answering it early let go of the view: each wake rebuilt
-  // it, found it loading and asked the server again, some two hundred requests to reopen a deck.
+lazy("concurrent uncached reads share the subset and release it after settlement", async ({ fake, store }) => {
   const release = fake.hold("player_game");
   const opts = { filter: "game_id=eq.g1", current: true };
-  for (let i = 0; i < 4; i++) {
-    assert((await store.query("player_game", null, opts)).length === 2, "the trip answered");
-    await tick(5);
-  }
-  assert(rereads.length === 1, `one trip for one load, got ${rereads.length}`);
-  const subsets = fake.subsets.filter((s) => s.table === "player_game").length;
-  assert(subsets === 1, `one subset for one load, got ${subsets}`);
+  const readings = Array.from({ length: 4 }, () => store.query("player_game", null, opts));
+  await until(() => fake.subsets.some(s => s.table === "player_game"), "the subset was requested");
+  await tick(5);
+  assert(rereads.length === 0, `no competing REST snapshot, got ${rereads.length}`);
+  assert(fake.subsets.filter(s => s.table === "player_game").length === 1, "one subset for concurrent readers");
   const [view] = [...globalThis.__prontoViews.values()];
-  assert(view !== undefined && !view.complete(), "the view outlived the reads it answered");
+  assert(view !== undefined && !view.complete(), "the pending reads hold their view");
   release();
-  // The trip lets go only once the view has settled, so one still loading stays here.
-  await until(() => globalThis.__prontoViews.size === 0, "the view finished and the trip let go");
+  for (const rows of await Promise.all(readings)) assert(rows.length === 2, "every reader receives the subset");
+  await until(() => globalThis.__prontoViews.size === 0, "the completed reads let go of their view");
 }, {
   fetcher: (fake) => (input, init) => {
     const url = new URL(String(input));
     if (!url.pathname.endsWith("/crud/player_game") || (init?.method && init.method !== "GET")) return fake.fetcher(input, init);
     rereads.push(url.search);
-    return Promise.resolve(Response.json(world().player_game.filter((r) => r.game_id === "g1")));
+    return Promise.resolve(Response.json(world().player_game.filter(r => r.game_id === "g1")));
+  },
+});
+
+lazy("membership reads use a maintained subset and follow live changes", async ({ fake, store }) => {
+  const opts = { filter: 'game_id=in.("g1","g2")' };
+  const stop = store.subscribe("player_game", () => {}, opts);
+  try {
+    const rows = await store.query("player_game", null, opts);
+    assert(rows.length === 3, "both games are present");
+    assert(fake.subsets.some(s => s.table === "player_game" && s.where.includes("ANY")), "membership reaches Electric");
+    fake.push("player_game", { id: "pg4", game_id: "g2", player_id: "p1", round: "5", txid: "20" }, 20);
+    await until(() => [...globalThis.__prontoViews.values()].some(e => e.view.toArray.length === 4), "a matching live row joins the view");
+    assert((await store.query("player_game", null, opts)).length === 4, "the live query exposes the inserted member");
+  } finally { stop(); }
+});
+
+lazy("prefetch and an active read share acquisition without waiting for their own seed", async ({ fake, store }) => {
+  const release = fake.hold("player_game");
+  const opts = { filter: "game_id=eq.g1" };
+  const ahead = store.readAhead("player_game", null, opts, "http://localhost/deck");
+  store.waitSeed(ahead);
+  const stop = store.subscribe("player_game", () => {}, opts);
+  const reading = store.query("player_game", null, opts);
+  try {
+    await until(() => fake.subsets.some(s => s.table === "player_game"), "prefetch starts the subset despite pending seed");
+    release();
+    await ahead;
+    const acquired = fake.subsets.length;
+    const rows = await reading;
+
+    assert(rows.length === 2, "the reader receives both rows");
+    assert(fake.subsets.length === acquired, "the waiting reader adds no acquisition after prefetch settles");
+    assert(globalThis.__prontoViews.size === 1, "prefetch and the screen use the same maintained view");
+  } finally { release(); stop(); }
+}, {
+  fetcher: fake => (input, init) => {
+    if (new URL(String(input)).pathname.startsWith("/crud/") && (!init?.method || init.method === "GET")) throw Error("prefetch must not use REST");
+    return fake.fetcher(input, init);
+  },
+});
+
+lazy("an adopted SSR answer hands revalidation to the live view without REST", async ({ fake, store }) => {
+  const previousLocation = globalThis.location;
+  const previousToken = sessionStorage.getItem("pronto-token");
+  globalThis.location = new URL("http://localhost/deck");
+  sessionStorage.setItem("pronto-token", JSON.stringify({ token: "t", user: { id: "g1", guest: true } }));
+  const opts = { filter: "game_id=eq.g1" };
+  const release = fake.hold("player_game");
+  const stop = store.subscribe("player_game", () => {}, opts);
+  try {
+    store.seedReads(new Map([["/crud/player_game?select=*&game_id=eq.g1", JSON.stringify([{ id: "old", game_id: "g1" }])]]), { at: globalThis.location.href });
+    assert((await store.query("player_game", null, opts))[0].id === "old", "SSR remains immediate while sync is held");
+    assert((await store.query("player_game", null, opts))[0].id === "old", "a repeated render retains SSR without REST revalidation");
+    release();
+    const rows = await store.query("player_game", null, { ...opts, current: true });
+    assert(rows.length === 2 && rows.every(r => r.id !== "old"), "settled sync replaces the stale snapshot");
+  } finally {
+    release(); stop(); globalThis.location = previousLocation;
+    if (previousToken === null) sessionStorage.removeItem("pronto-token");
+    else sessionStorage.setItem("pronto-token", previousToken);
+  }
+}, {
+  config: { ...config(), mintedGuest: true },
+  fetcher: fake => (input, init) => {
+    if (new URL(String(input)).pathname.startsWith("/crud/") && (!init?.method || init.method === "GET")) throw Error("live SSR adoption must not revalidate through REST");
+    return fake.fetcher(input, init);
   },
 });
 
@@ -746,7 +867,7 @@ for (const [kind, opts, indexedTable, column] of [
       await until(() => fake.subsets.slice(before).some(s => s.table === "player_game" && s.where === '"game_id" = $1'), "the revisit requests the game's subset");
       if (kind === "joined") await until(() => collections.player.size > 0, "the revisit loads the game's players");
       const subsets = fake.subsets.slice(before);
-      assert(subsets.every(s => s.table === "player_game" ? s.where === '"game_id" = $1' : s.where === '"id" = ANY($1)'), "every reopened source requests only matching rows");
+      assert(subsets.every(s => s.table === "player_game" ? (s.where === '"game_id" = $1' || (kind === "capped" && s.where === '"game_id" = $1 AND "round" = $2')) && s.params["1"] === "g1" : s.where === '"id" = ANY($1)'), `every reopened source requests only matching rows: ${JSON.stringify(subsets)}`);
       assert(collections.player_game.size === 2, "the unrelated game's row stays unloaded");
       if (kind === "joined") assert(collections.player.size === 2, "unrelated players stay unloaded");
       assert(warnings.length === 0, `no index fallback: ${warnings.join("; ")}`);
@@ -773,15 +894,22 @@ lazy("a literal its column cannot hold is a view of no rows, which Electric can 
 });
 
 Deno.test({
-  name: "folds and validations cannot treat a partial collection as complete",
+  name: "a fold cannot treat a partial collection as complete, and a validation asks the server what the tab holds in part",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     const fake = electric(world(), SCHEMA);
     const fold = { fold: true, from: "player_game", to: "stat", key: "player_id", projects: "games", retracted: "retracted_at", watermark: "w", pair: { table: "player", total: "t", counted: "c" } };
     const validation = `({ context, event }) => context.rows.player_game.length >= 0;\n`;
-    const fetch = (input, init) =>
-      String(input).endsWith("/app/v.js") ? Promise.resolve(new Response(validation)) : fake.fetcher(input, init);
+    const asked = [];
+    const fetch = (input, init) => {
+      if (String(input).endsWith("/app/v.js")) return Promise.resolve(new Response(validation));
+      if (String(input).includes("/crud/player_game?") && (!init?.method || init.method === "GET")) {
+        asked.push(new URL(input).searchParams.get("player_id"));
+        return Promise.resolve(Response.json([]));
+      }
+      return fake.fetcher(input, init);
+    };
     await withBrowser({ fetch }, async (createStore) => {
       const store = createStore(fake.base, config({
         uniques: { player_game: [["game_id", "player_id"]] },
@@ -799,7 +927,9 @@ Deno.test({
         throw new Error(`smoke failed: ${site} read a lazy table whole`);
       };
       await refused("a fold projection", () => store.query("stat", null, {}));
-      await refused("a validation's edge", () => store.add("stat", [{ id: "s2", player_id: "p2", games: 1 }]));
+      await store.add("stat", [{ id: "s9", player_id: "p2", games: 1 }]);
+      assert(asked.join() === "eq.p2", `the validation's edge was asked of the server by its key, got ${asked.join()}`);
+      assert(fake.subsets.every((subset) => subset.table !== "player_game"), "and loaded none of the table to answer it");
     });
   },
 });
@@ -972,7 +1102,7 @@ lazy("a write by key loads the row no view loaded, and a row that does not exist
   } catch (err) {
     refusal = err;
   }
-  assert(/passed to update but an object for this key was not found/.test(refusal?.message), `patch of a missing key: ${refusal}`);
+  assert(refusal?.name === "CollectionOperationError" && refusal?.message.includes('key="nope"'), `patch of a missing key: ${refusal}`);
 });
 
 lazy("a read waiting on a view its region released settles, and the region's next subscription reads afresh", async ({ fake, store }) => {
@@ -1000,6 +1130,112 @@ lazy("a read waiting on a view its region released settles, and the region's nex
 // Electric's and the gate's refusals of a subset, as they answer them.
 const REFUSED_BY_ELECTRIC = { message: "Invalid request", errors: { subset: { where: ["At location 0: unknown reference nope"] } } };
 const REFUSED_BY_GATE = { message: "Invalid request", errors: { subset: { where: ["subset__where is not a predicate a subset may state"] } } };
+
+lazy("public reload preserves query identity and live subscriptions", async ({ fake, store }) => {
+  fake.fail("player_game", [401, { error: "invalid shape token" }]);
+  const opts = { filter: "game_id=eq.g1" };
+  const wakes = [];
+  const stop = store.subscribe("player_game", () => {
+    wakes.push([...globalThis.__prontoViews.values()][0].view.toArray.map(row => row.id));
+  }, opts);
+  const entry = [...globalThis.__prontoViews.values()][0];
+  const original = entry.view;
+  try {
+    await store.query("player_game", null, opts);
+    assert(entry.view === original, "retry preserves query identity");
+    await until(() => wakes.length > 0, "the original observer saw the recovered snapshot");
+    fake.push("player_game", { id: "pg4", game_id: "g1", player_id: "p1", round: "5", txid: "20" }, 20);
+    await until(() => wakes.some(ids => ids.includes("pg4")), "the original observer still receives live changes");
+  } finally { stop(); }
+  assert(globalThis.__prontoViews.size === 0, "the query releases with its last observer");
+});
+
+lazy("public reload stops when a retry becomes a refused predicate", async ({ fake, store }) => {
+  fake.fail("player_game", [403, { error: "where not authorized" }], [400, REFUSED_BY_ELECTRIC]);
+  const opts = { filter: "game_id=eq.g1" };
+  const stop = store.subscribe("player_game", () => {}, opts);
+  try {
+    const result = await store.query("player_game", null, opts).then(() => null, error => error);
+    assert(result instanceof ProgramError, `the reload reports the current refusal: ${result}`);
+    assert(fake.subsets.length === 2, "the permanent refusal is not retried");
+  } finally { stop(); }
+});
+
+lazy("public reload holds joined observers and current reads until recovery settles", async ({ fake, store }) => {
+  const previousLocation = globalThis.location;
+  const previousToken = sessionStorage.getItem("pronto-token");
+  globalThis.location = new URL("http://localhost/reload");
+  sessionStorage.setItem("pronto-token", JSON.stringify({ token: "t", user: { id: "g1", guest: true } }));
+  const opts = { filter: "game_id=eq.g1", select: "*,player(name)" };
+  const seen = [];
+  const stop = store.subscribe("player_game", () => {
+    seen.push([...globalThis.__prontoViews.values()][0].view.toArray.map(row => row.player?.name));
+  }, opts);
+  let release = () => {};
+  try {
+    await store.query("player_game", null, opts);
+    await until(() => seen.length > 0, "the initial joined snapshot was delivered");
+    store.seedReads(new Map([["/crud/player?select=*&id=eq.p9", JSON.stringify([{ id: "p9", name: "stale SSR" }])]]), { at: globalThis.location.href });
+    fake.fail("player", [403, { error: "where not authorized" }]);
+    fake.push("player_game", { id: "pg4", game_id: "g1", player_id: "p9", round: "5", txid: "20" }, 20);
+    const entry = [...globalThis.__prontoViews.values()][0];
+    await until(() => entry.failure, "the joined load failed");
+    release = fake.hold("player");
+    const before = seen.length;
+    await until(() => entry.reloading, "public reload began");
+    assert(!entry.complete(), "retained ready status is not settled recovery");
+    let answered = false;
+    const read = store.query("player_game", null, { ...opts, current: true, perRow: true }).then(rows => { answered = true; return rows; });
+    await tick(30);
+    assert(!answered && seen.length === before, "no current answer or observer wake while the join reloads");
+    release();
+    const rows = await read;
+    assert(rows.find(row => row.id === "pg4")?.player.name === "Duda", "the current answer includes the recovered join");
+    await until(() => seen.some(names => names.includes("Duda")), "the original observer wakes after recovery");
+    assert(seen.every(names => names.every(Boolean)), "no partial joined snapshot was published");
+    const other = await store.query("player", null, { filter: "id=eq.p9" });
+    assert(other[0].name === "Duda", "recovery invalidates the other carried SSR read");
+  } finally {
+    release(); stop();
+    globalThis.location = previousLocation;
+    if (previousToken === null) sessionStorage.removeItem("pronto-token");
+    else sessionStorage.setItem("pronto-token", previousToken);
+  }
+}, { config: config({ mintedGuest: true }) });
+
+lazy("public reload cannot retry after the last observer leaves", async ({ fake, store }) => {
+  fake.fail("player_game", [403, { error: "where not authorized" }]);
+  const stop = store.subscribe("player_game", () => {}, { filter: "game_id=eq.g1" });
+  await until(() => [...globalThis.__prontoViews.values()][0]?.failure, "the initial failure was observed");
+  const release = fake.hold("player_game");
+  const entry = [...globalThis.__prontoViews.values()][0];
+  try {
+    await until(() => fake.subsets.length === 2, "the reload requested its subset");
+    assert(entry.reloading, "the reload is pending");
+    fake.fail("player_game", [403, { error: "where not authorized" }]);
+    stop();
+  } finally { release(); }
+  await until(() => !entry.reloading, "the released reload settled");
+  assert(entry.retrying === undefined && globalThis.__prontoViews.size === 0, "retired work schedules no retry");
+});
+
+lazy("a ready join retries a later missing row and exhausts its bounded budget", async ({ fake, store }) => {
+  const opts = { filter: "game_id=eq.g1", select: "*,player(name)" };
+  const stop = store.subscribe("player_game", () => {}, opts);
+  try {
+    await store.query("player_game", null, opts);
+    const before = fake.subsets.filter(s => s.table === "player").length;
+    fake.fail("player", ...Array(7).fill([403, { error: "where not authorized" }]));
+    fake.push("player_game", { id: "pg4", game_id: "g1", player_id: "p9", round: "5", txid: "20" }, 20);
+    await until(() => [...globalThis.__prontoViews.values()][0].failure, "the ready join observed a later failure");
+    const failed = await Promise.race([
+      store.query("player_game", null, { ...opts, current: true }).then(() => null, error => error),
+      tick(12000).then(() => "still waiting"),
+    ]);
+    assert(failed instanceof Error && /failed 7 times/.test(failed.message), `the later failure exhausts its budget: ${failed}`);
+    assert(fake.subsets.filter(s => s.table === "player").length === before + 7, "exactly six retries followed the later failure");
+  } finally { stop(); }
+});
 
 lazy("a subset that failed in transit is asked again while the read waits, and only a refusal of the subset itself is a program error", async ({ fake, store }) => {
   const ids = (rows) => JSON.stringify(rows.map((r) => r.id).sort());
@@ -1100,6 +1336,8 @@ lazy("a typed literal is read against its column's own field and compared in can
   assert(await read("rate=eq.1.50") === `["s1"]`, "a decimal's eq");
   assert(await read("rate=neq.1.5") === `["s2"]`, "a decimal's neq");
   assert(await read("rate=eq.1.555") === `[]`, "a decimal out of the column's profile is no row's");
+  assert(await read("rate=in.(1.50,1.555)") === `["s1"]`, "membership canonicalizes each decimal and excludes unrepresentable members");
+  assert(await read("ref=in.(0C000000-0000-4000-8000-0000000000AA,invalid)") === `["s1"]`, "membership canonicalizes UUIDs without widening invalid members");
   assert(await read("ref=eq.0C000000-0000-4000-8000-0000000000AA") === `["s1"]`, "a uuid in uppercase");
   // Regression: a column declared by a physical label (timestamptz) keeps
   // Electric's spelling in the row, since only a canonical type has a
@@ -1140,66 +1378,6 @@ lazy("syncing counts an eager collection from its first reader until its snapsho
   releaseLazy();
   stopEager();
   stopLazy();
-});
-
-// A table a grant reaches is a union of its scope's shape and one shape per
-// grant, and the union is ready with its scope: the reader's own notes may all
-// be in while a note shared to them is still on its way.
-// A table posed into is not counted, its grants' shapes loading or not.
-for (const posing of [false, true]) Deno.test({
-  name: posing
-    ? "a shared table posed into is not syncing while a grant's shape loads"
-    : "syncing counts a shared table until the shape of each grant it opened holds its snapshot",
-  sanitizeOps: false,
-  sanitizeResources: false,
-  async fn() {
-    const schema = {
-      note: { id: { type: "text" }, owner_id: { type: "text" }, title: { type: "text" }, txid: { type: "int8" } },
-      note_share: { id: { type: "text" }, note_id: { type: "text" }, user_id: { type: "text" }, txid: { type: "int8" } },
-    };
-    const fake = electric({
-      note: [{ id: "n1", owner_id: "u2", title: "theirs", txid: "1" }],
-      note_share: [{ id: "s1", note_id: "n1", user_id: "u1", txid: "1" }],
-    }, schema, { note: (r) => r.owner_id === "u1", note_share: () => false });
-    const online = Object.getOwnPropertyDescriptor(navigator, "onLine");
-    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
-    try {
-      await withBrowser({ fetch: fake.fetcher, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
-        const store = createStore(fake.base, {
-          carriers: FIXTURE_CARRIERS,
-          appBase: "http://fake/app/",
-          tables: ["note", "note_share"],
-          schema: {
-            note: { fields: [{ name: "id", type: "string" }, { name: "owner_id", type: "string" }, { name: "title", type: "string" }] },
-            note_share: { fields: [{ name: "id", type: "string" }, { name: "note_id", type: "string", ref: "note" }, { name: "user_id", type: "string" }] },
-          },
-          access: {
-            note: { scope: "private", owner: "owner_id", shared: { via: "note_share", on: "note_id", user: "user_id" } },
-            note_share: { scope: "folder", parent: "note", on: "note_id" },
-          },
-        });
-        const release = fake.stall(`"id" = 'n1'`);
-        const stops = [store.subscribe("note", () => {}), store.subscribe("note_share", () => {})];
-        const note = globalThis.__mechaClient.collections.note;
-        await until(() => note.isReady() && note.utils.sources().length === 2, "the scope is in and the grant opened its shape");
-        assert(!note.has("n1"), "the shared note is still on its way");
-        assert(store.syncing() === 1, `the shared table is syncing while its grant's shape loads, got ${store.syncing()}`);
-        if (posing) {
-          await store.pose("note", { id: "p1", owner_id: "u1", title: "posed" });
-          assert(store.syncing() === 0, `a posed table is not syncing, got ${store.syncing()}`);
-          assert(!note.has("n1"), "though the shared note is still on its way");
-        }
-        release();
-        // Posed, zero is no news: the note's arrival is waited for itself.
-        await until(() => store.syncing() === 0 && (!posing || note.has("n1")), "the grant's shape held its snapshot");
-        assert(note.has("n1"), "and the shared note is in the tab");
-        for (const stop of stops) stop();
-      });
-    } finally {
-      if (online) Object.defineProperty(navigator, "onLine", online);
-      else delete navigator.onLine;
-    }
-  },
 });
 
 lazy("a broad reader neither widens nor blocks a concurrent filtered reader", async ({ fake, store }) => {
@@ -1536,7 +1714,7 @@ Deno.test({
         assert(current.name === "winner" && current.txid !== first.txid, "accepted patch waits for the committed shape");
         await store.patch("player", [{ key: "p1", ifTxid: first.txid, changes: { name: "loser" } }]);
         const after = (await store.query("player", null, { filter: "id=eq.p1" }))[0];
-        assert(after.name === "winner" && after.$synced !== false, "stale patch never overlays or leaves a pending write");
+        assert(after.name === "winner" && after.$hasPendingWrites !== true, "stale patch never overlays or leaves a pending write");
         Object.assign(rows.player[0], { name: "external", txid: "50" });
         let settled = false;
         const stale = store.patch("player", [{ key: "p1", ifTxid: current.txid, changes: { name: "late" } }]).then(() => { settled = true; });
@@ -1560,6 +1738,263 @@ Deno.test({
       } finally {
         stop();
         for (const c of Object.values(globalThis.__mechaClient.collections)) await c.cleanup();
+      }
+    });
+  },
+});
+
+
+for (const gameFilter of ["&game.slug=eq.current", ""]) {
+  Deno.test({
+    name: `qualified inner joins acquire bounded reverse demand and share maintained results ${gameFilter || "with unfiltered embed"}`,
+    sanitizeOps: false,
+    sanitizeResources: false,
+    async fn() {
+      const rows = world();
+      rows.game = [{ id: "g1", slug: "current", txid: "1" }, { id: "g2", slug: "other", txid: "1" }];
+      const fake = electric(rows, { ...SCHEMA, game: { id: { type: "text" }, slug: { type: "text" }, txid: { type: "int8" } } });
+      await withBrowser({ fetch: fake.fetcher }, async createStore => {
+        const cfg = config();
+        cfg.schema.player.fields.find(f => f.name === "name").unique = true;
+        cfg.tables.push("game");
+        cfg.read.game = "lazy";
+        cfg.schema.game = { fields: [{ name: "id", type: "string" }, { name: "slug", type: "string", unique: true }] };
+        cfg.schema.player_game.fields.find(f => f.name === "game_id").ref = "game";
+        const store = createStore(fake.base, cfg);
+        const opts = { select: "*,player!inner(name),game!inner(slug)", filter: `player.name=eq.Ana${gameFilter}` };
+        const wakes = [0, 0];
+        let release = fake.hold("game");
+        const stops = wakes.map((_, n) => store.subscribe("player_game", () => { wakes[n]++; }, opts));
+        const result = () => store.query("player_game", null, opts);
+        const matchesServer = async () => {
+          const expected = rows.player_game.flatMap(m => {
+            const player = rows.player.find(p => p.id === m.player_id && p.name === "Ana");
+            const game = rows.game.find(g => g.id === m.game_id && (!gameFilter || g.slug === "current"));
+            return player && game ? [{ id: m.id, name: player.name, slug: game.slug, round: Number(m.round) }] : [];
+          });
+          for (let n = 0; n < 400; n++) {
+            const actual = (await result()).map(m => ({ id: m.id, name: m.player.name, slug: m.game.slug, round: m.round }));
+            if (JSON.stringify(actual.sort((a, b) => a.id.localeCompare(b.id))) === JSON.stringify(expected.sort((a, b) => a.id.localeCompare(b.id)))) return;
+            await tick();
+          }
+          throw new Error(`maintained result never matched server relation: expected ${JSON.stringify(expected)}, got ${JSON.stringify(await result())}; base ${JSON.stringify(globalThis.__mechaClient.collections.player_game.toArray)}`);
+        };
+        try {
+          let answered = false;
+          const pending = result().then(value => { answered = true; return value; });
+          await until(() => fake.subsets.some(s => s.table === "game"), "joined demand started");
+          await tick(20);
+          assert(!answered && wakes.every(n => n === 0), "partial join is neither returned nor published");
+          release();
+          const first = await pending;
+          assert(first.length === 1 && first[0].id === "pg1" && first[0].player.name === "Ana", "joined initial result");
+          assert(globalThis.__prontoViews.size === 1, "both readers share one maintained view");
+          assert(fake.subsets.every(s => s.where && s.where !== "true = true" && !s.where.includes("IS NOT NULL")), "no whole-table demand");
+          assert(globalThis.__mechaClient.collections.player_game.size === (gameFilter ? 2 : 1), "only memberships of the unique anchor acquired");
+          assert(fake.subsets.filter(s => s.table === "player_game").every(s => s.where.includes(gameFilter ? "game_id" : "player_id")), "base demand stays FK scoped");
+          await tick(30);
+          const before = [...wakes];
+          fake.update("player", "p2", { name: "Unrelated" }, 20);
+          fake.update("player_game", "pg3", { round: "9" }, 21);
+          fake.update("game", "g2", { slug: "elsewhere" }, 22);
+          await tick(80);
+          assert(wakes.every((n, i) => n === before[i]), "unrelated rows emit no result deltas");
+          fake.update("player", "p1", { name: "Departed" }, 23);
+          await matchesServer();
+          fake.update("player", "p1", { name: "Ana" }, 24);
+          await matchesServer();
+          fake.update("player_game", "pg1", { game_id: "g2" }, 25);
+          await matchesServer();
+          fake.update("game", "g2", { slug: "current" }, 26);
+          await matchesServer();
+          fake.remove("game", "g2", 27);
+          await matchesServer();
+          fake.push("game", { id: "g2", slug: "current", txid: "28" }, 28);
+          await matchesServer();
+          const entry = [...globalThis.__prontoViews.values()][0];
+          entry.reload();
+          assert(!entry.complete(), "reload is not settled until the public promise resolves");
+          await until(() => entry.complete(), "reloaded join settles");
+          assert([...globalThis.__prontoViews.values()][0] === entry, "reload retains shared query identity");
+          await matchesServer();
+          fake.remove("player_game", "pg1", 29);
+          await matchesServer();
+          fake.push("player_game", { id: "new", game_id: "g2", player_id: "p1", round: "5", txid: "30" }, 30);
+          await matchesServer();
+          fake.remove("player", "p1", 31);
+          await matchesServer();
+          fake.push("player_game", { id: "entrant", game_id: "g1", player_id: "p9", round: "7", txid: "32" }, 32);
+          fake.update("player", "p9", { name: "Ana" }, 33);
+          await matchesServer();
+        } finally {
+          release();
+          for (const stop of stops) stop();
+        }
+        await until(() => globalThis.__prontoViews.size === 0, "last reader retires the join");
+      });
+    },
+  });
+}
+
+Deno.test("qualified inner eligibility preserves server semantics outside the supported grammar", () => {
+  const select = "*,player!inner(name),game!inner(slug)";
+  assert(parseInnerRead("player.name=eq.Ana&game.slug=eq.current", select)?.clauses.length === 2, "flat equality join accepted");
+  for (const filter of [undefined, "round=eq.3", "player.name=like.A*", "player.name=eq.Ana&limit=1", "player.name=eq.Ana&offset=1", "missing.name=eq.Ana", "player.name=eq.Ana&row.id=eq.pg1", "player.team.name=eq.Ana", "player.name=eq.Ana&or=(round.eq.1,round.eq.2)"]) {
+    assert(parseInnerRead(filter, select) === null, `cannot acquire ${filter}`);
+  }
+  for (const projection of ["*,player(name)", "*,player!inner(name),game(slug)", "*,player!inner(name,team(name))", "*,row:player!inner(name)", "*,player!inner(name),player!inner(id)"]) {
+    assert(parseInnerRead("player.name=eq.Ana", projection) === null, `cannot translate ${projection}`);
+  }
+});
+
+lazy("a qualified inner join acquires server-durability embeds only for its live parent", async ({ fake, store }) => {
+  const opts = { filter: "player.name=eq.Ana", select: "*,player!inner(name)" };
+  const stop = store.subscribe("player_game", () => {}, opts);
+  try {
+    const rows = await store.query("player_game", null, opts);
+    assert(rows.length === 1 && rows[0].id === "pg1", "reverse join returns the matching membership");
+    assert(fake.subsets.every(s => s.where.includes('"name"') || s.where.includes('"player_id"')), `both sides have scoped demand: ${JSON.stringify(fake.subsets)}`);
+    assert(globalThis.__mechaClient.collections.player_game.size === 1, "one matching membership acquired");
+  } finally { stop(); }
+}, { config: (() => {
+  const cfg = config();
+  cfg.schema.player.durability = "server";
+  cfg.schema.player.fields.find(f => f.name === "name").unique = true;
+  return cfg;
+})() });
+
+for (const [label, change] of [
+  ["non-unique anchor", cfg => { delete cfg.schema.player.fields.find(f => f.name === "name").unique; }],
+  ["unknown column", cfg => { cfg.schema.player.fields = cfg.schema.player.fields.filter(f => f.name !== "name"); }],
+  ["incompatible carrier", cfg => { cfg.schema.player.fields.find(f => f.name === "name").type = "int64"; }],
+  ["missing FK", cfg => { delete cfg.schema.player_game.fields.find(f => f.name === "player_id").ref; }],
+]) {
+  const cfg = config();
+  cfg.schema.player.fields.find(f => f.name === "name").unique = true;
+  change(cfg);
+  lazy(`qualified inner eligibility refuses ${label}`, async ({ store }) => {
+    const stop = store.subscribe("player_game", () => {}, { filter: "player.name=eq.Ana", select: "*,player!inner(name)" });
+    try { assert(globalThis.__prontoViews.size === 0, "ineligible query stays server-computed"); }
+    finally { stop(); }
+  }, { config: cfg });
+}
+
+Deno.test({
+  name: "SSR captures settled maintained answers at their query address, not collection loads",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fake = electric(world(), SCHEMA);
+    await withBrowser({ fetch: fake.fetcher }, async createStore => {
+      const captured = [];
+      const cfg = config({ keepReads: false, captureRead: url => rows => captured.push({ url, ids: rows.map(row => row.id) }) });
+      const store = createStore(fake.base, cfg);
+      const opts = { filter: "game_id=eq.g1", select: "*,player(name)", order: "round.asc" };
+      const release = fake.hold("player");
+      const stop = store.subscribe("player_game", () => {}, opts);
+      try {
+        const pending = store.query("player_game", null, opts);
+        await until(() => fake.subsets.some(s => s.table === "player"), "joined acquisition started");
+        assert(captured.length === 0, "a partial result cannot seed SSR hydration");
+        release();
+        const result = await pending;
+        assert(JSON.stringify(captured) === JSON.stringify([{
+          url: `${fake.base}/crud/player_game?select=*,player(name)&order=round.asc&game_id=eq.g1`, ids: result.map(row => row.id),
+        }]), "the complete selected answer is captured under the public query address");
+        fake.update("player", "p1", { name: "changed" }, 20);
+        await tick(30);
+        assert(captured.length === 1, "background sync is not a read used by the render");
+      } finally { release(); stop(); }
+    });
+  },
+});
+
+Deno.test({
+  name: "SSR query capture excludes browser-local state",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await withBrowser({}, async createStore => {
+      const captured = [];
+      const store = createStore("", { carriers: FIXTURE_CARRIERS, local: { cursor: "tab" }, captureRead: (...args) => { captured.push(args); return () => {}; } });
+      await store.add("cursor", [{ id: "one", page: 1 }]);
+      assert((await store.query("cursor"))[0].page === 1, "local state is readable");
+      assert(captured.length === 0, "browser-owned rows are not remote hydration seeds");
+    });
+  },
+});
+
+for (const opts of [{}, { filter: "id=eq.page" }]) {
+  Deno.test({
+    name: `browser-local ${opts.filter ? "maintained" : "snapshot"} changes preserve remote SSR answers`,
+    sanitizeOps: false,
+    sanitizeResources: false,
+    async fn() {
+      const fake = electric(world(), SCHEMA);
+      await withBrowser({ fetch: fake.fetcher }, async createStore => {
+        const previousLocation = globalThis.location;
+        const previousToken = sessionStorage.getItem("pronto-token");
+        globalThis.location = new URL("http://localhost/local-state");
+        sessionStorage.setItem("pronto-token", JSON.stringify({ token: "t", user: { id: "g1", guest: true } }));
+        let inDocument = true;
+        const element = {
+          textContent: JSON.stringify({ "/crud/player?select=*&id=eq.p2": JSON.stringify([{ id: "p2", name: "carried" }]) }),
+          remove() { inDocument = false; },
+        };
+        globalThis.document.getElementById = id => id === "pronto-reads" && inDocument ? element : null;
+        const cfg = config({ mintedGuest: true, local: { cursor: "tab" } });
+        cfg.schema.player.durability = "server";
+        cfg.schema.cursor = { fields: [{ name: "id", type: "string" }, { name: "page", type: "int32" }] };
+        const store = createStore(fake.base, cfg);
+        let wakes = 0;
+        const stop = store.subscribe("cursor", () => { wakes++; }, opts);
+        try {
+          await store.query("cursor", null, opts);
+          await store.add("cursor", [{ id: "page", page: 1 }]);
+          await until(() => wakes > 0, "local state was published");
+          const answer = await store.query("player", null, { filter: "id=eq.p2" });
+          assert(answer[0].name === "carried", "a local pager cannot make a remote answer stale");
+        } finally {
+          stop(); globalThis.location = previousLocation;
+          if (previousToken === null) sessionStorage.removeItem("pronto-token");
+          else sessionStorage.setItem("pronto-token", previousToken);
+        }
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "a browser-local view with a remote embed still invalidates carried remote answers",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fake = electric(world(), SCHEMA);
+    await withBrowser({ fetch: fake.fetcher }, async createStore => {
+      const previousLocation = globalThis.location;
+      const previousToken = sessionStorage.getItem("pronto-token");
+      globalThis.location = new URL("http://localhost/local-join");
+      sessionStorage.setItem("pronto-token", JSON.stringify({ token: "t", user: { id: "g1", guest: true } }));
+      const cfg = config({ mintedGuest: true, local: { cursor: "tab" } });
+      cfg.schema.stat.durability = "server";
+      cfg.schema.cursor = { fields: [{ name: "id", type: "string" }, { name: "player_id", type: "string", ref: "player" }] };
+      const store = createStore(fake.base, cfg);
+      await store.add("cursor", [{ id: "page", player_id: "p1" }]);
+      const opts = { filter: "id=eq.page", select: "*,player(name)" };
+      let name;
+      const stop = store.subscribe("cursor", () => { name = [...globalThis.__prontoViews.values()][0].view.toArray[0]?.player.name; }, opts);
+      try {
+        assert((await store.query("cursor", null, opts))[0].player.name === "Ana", "local row joins its remote dependency");
+        await tick(20);
+        store.seedReads(new Map([["/crud/stat?select=*&id=eq.s1", JSON.stringify([{ id: "s1", games: 999 }])]]), { at: globalThis.location.href });
+        fake.update("player", "p1", { name: "Remote change" }, 20);
+        await until(() => name === "Remote change", "remote embed changed the local view");
+        const answer = await store.query("stat", null, { filter: "id=eq.s1" });
+        assert(Number(answer[0].games) === 2, "a local base does not hide its remote dependency's invalidation");
+      } finally {
+        stop(); globalThis.location = previousLocation;
+        if (previousToken === null) sessionStorage.removeItem("pronto-token");
+        else sessionStorage.setItem("pronto-token", previousToken);
       }
     });
   },

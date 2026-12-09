@@ -1,0 +1,9 @@
+<section class="screen" data-screen="cells">
+  <!-- The chart sits one level inside its item, so the item's row fills
+       {id}: each row's chart is walked, once, against the first row. -->
+  <div data-live="stamped" data-order="id.asc"><template data-item>
+    <div class="slot">
+      <button data-live="stamped" data-filter="id=eq.{id}" data-machine='{"field":"state","initial":"off","states":{"off":{"on":{"click":"on"}},"on":{"on":{"click":"off"}}}}'></button>
+    </div>
+  </template></div>
+</section>

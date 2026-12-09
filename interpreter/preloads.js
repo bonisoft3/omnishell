@@ -48,6 +48,10 @@ export function assetURL(value, doc = globalThis.document) {
  * priority, and warned about when unused, which a screen the reader may never
  * visit is; a prefetch is for a navigation that may come. */
 export function preloadScreen(doc, appBase, route, { template = true, rel = "preload" } = {}) {
+  preloadScreens(doc, appBase, [route], { template, rel });
+}
+
+function preloadScreens(doc, appBase, routes, { template = true, rel = "preload", breathe, active = () => true } = {}) {
   const app = new URL(appBase);
   const base = new URL(doc.head.querySelector("base[href]")?.getAttribute("href") ?? ".", app);
   const styles = new Set([...doc.head.querySelectorAll('link[rel="stylesheet"]')]
@@ -58,11 +62,12 @@ export function preloadScreen(doc, appBase, route, { template = true, rel = "pre
     if (seen.has(url)) link.remove();
     else seen.add(url);
   }
-  const ahead = [
+  const ahead = routes.flatMap((route) => [
     ...(template ? [[route.files.html, "fetch"], [route.files.css, "fetch"]] : []),
     ...["handlers", "renderers", "adapters"].flatMap((kind) => (route.files[kind] ?? []).map((path) => [path, "fetch"])),
     ...(route.files.shared ?? []).map((path) => [path, "style"]),
-  ];
+  ]);
+  const links = doc.createDocumentFragment();
   for (const [path, as] of ahead) {
     const url = assetURL(new URL(path, app), doc);
     if (seen.has(url.href) || (as === "style" && styles.has(url.href))) continue;
@@ -74,8 +79,22 @@ export function preloadScreen(doc, appBase, route, { template = true, rel = "pre
     link.setAttribute("href", url.origin === app.origin ? `${url.pathname}${url.search}${url.hash}` : url.href);
     link.setAttribute("as", as);
     if (as === "fetch") link.setAttribute("crossorigin", "anonymous");
-    doc.head.append(link);
+    links.append(link);
   }
+  if (!breathe) {
+    doc.head.append(links);
+    return;
+  }
+  // Inserting hints starts browser acquisition; preparation alone does not
+  // account for that native work. Resumed insertion belongs to its navigation.
+  return (async () => {
+    while (links.firstChild) {
+      const pause = breathe();
+      if (pause) await pause;
+      if (!active()) return;
+      doc.head.append(links.firstChild);
+    }
+  })();
 }
 
 /** Screen names targeted by `data-route="..."` anywhere in a skeleton template,
@@ -92,15 +111,14 @@ export function skeletonRoutes(html) {
 
 /** Preloads every screen reachable from `screen` via its skeleton `data-route`
  * links, top navigation strip, or generate-time `#pronto-assets` screen graph. */
-export function preloadLinkedScreens(doc, appBase, cfg, screen, names = []) {
+export function preloadLinkedScreens(doc, appBase, cfg, screen, names = [], scheduling = {}) {
   if (!doc) return;
   const map = doc.getElementById?.("pronto-assets");
   const generated = map?.textContent ? (JSON.parse(map.textContent).screens?.[screen] ?? []) : [];
   const routes = new Map((cfg?.routes ?? []).map((r) => [r.screen, r]));
-  for (const name of new Set([...generated, ...names])) {
-    if (!name || name === screen) continue;
-    const target = routes.get(name);
-    if (target) preloadScreen(doc, appBase, target, { rel: "prefetch" });
-  }
+  const targets = [...new Set([...generated, ...names])]
+    .filter((name) => name && name !== screen && routes.has(name))
+    .map((name) => routes.get(name));
+  if (targets.length) return preloadScreens(doc, appBase, targets, { ...scheduling, rel: "prefetch" });
 }
 

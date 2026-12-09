@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom'
+import { evaluateFlagRows, hasClientFlags } from '../interpreter/feature-flags.js'
 import { carryReads, progressiveReadsComment, servedReadsScript } from '../interpreter/data-sync.js'
 import { renderDocument } from '../interpreter/document.js'
 import { acceptedLanguages, routeAt } from '../interpreter/fragment.js'
@@ -44,7 +45,13 @@ export function appRenderer(assets: Record<string, string>, origin: string) {
     if (!found) throw new Error(`unknown screen: ${url.pathname}`)
     if (!publicSSR(cfg, found.route)) return { html: 'no such address\n', status: 404 }
     const prefetch = typeof address !== 'string' && address.headers.get('x-pronto-prefetch') === '1'
-    const store = snapshotStore(cfg, appBase, reader)
+    let renderConfig = cfg
+    if (cfg.flags?.length && !cfg.staticFlags) {
+      const rows = await reader.read('/pronto_client_flags?select=id,definition,evaluators')
+      if (!hasClientFlags(rows, cfg.flags)) return { html: 'deployment flags are being seeded\n', status: 503 }
+      renderConfig = { ...cfg, staticFlags: evaluateFlagRows(rows, cfg.flags, null) }
+    }
+    const store = snapshotStore(renderConfig, appBase, reader)
     const sentReads = new Set<string>()
     const drainNewReads = () => {
       if (!prefetch) return ''

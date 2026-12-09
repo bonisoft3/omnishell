@@ -17,6 +17,7 @@ import { checkTouchTargets } from "../src/lint/playwright/checks/touch-targets.t
 import { checkAlignmentDrift } from "../src/lint/playwright/checks/alignment-drift.ts"
 import { checkGridBaseline } from "../src/lint/playwright/checks/grid-baseline.ts"
 import { checkWhiteSpace } from "../src/lint/playwright/checks/whitespace-balance.ts"
+import { checkEmptyStrip } from "../src/lint/playwright/checks/empty-strip.ts"
 
 const fixtures = new URL("../test/lint/fixtures/", import.meta.url).href
 const BAD = `${fixtures}bad-page.html`
@@ -217,6 +218,67 @@ describe("visualLint - the cheapest fix", () => {
       const dodged = ["viewport-bounds", "touch-target-size", "interactive-overlap"]
       expect(bugs.filter((b) => dodged.includes(b.rule))).toHaveLength(0)
       expect(bugs.filter((b) => b.rule === "focusable-but-invisible").length).toBeGreaterThan(0)
+    }))
+})
+
+describe("checkClippedContent carousel reachability", () => {
+  const carousel = (slide = 'inert aria-hidden="true"', control: string | null = "") => `<style>
+      #viewport { width: 160px; overflow: hidden } #content { display: flex } .slide { flex: 0 0 160px }
+    </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+      <article class="slide" role="group" aria-roledescription="slide">Visible copy</article>
+      <article class="slide" role="group" aria-roledescription="slide" ${slide}>Offscreen copy</article>
+    </div></div>${control === null ? "" : `<button aria-controls="content" ${control}>Next</button>`}</section>`
+
+  it("allows only inactive slides that an enabled associated control can reveal", () =>
+    withPage(async (page) => {
+      await page.setContent(carousel())
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
+    }))
+
+  it("still reports offscreen text when its slide is active, visible, or lacks a usable control", () =>
+    withPage(async (page) => {
+      for (const markup of [
+        carousel('aria-hidden="true"'),
+        carousel('inert'),
+        carousel('inert aria-hidden="true"', 'aria-disabled="true"'),
+        carousel('inert aria-hidden="true"', null),
+      ]) {
+        await page.setContent(markup)
+        expect((await checkClippedContent(asCheckPage(page))).map((bug) => bug.rule)).toContain("clipped-content")
+      }
+    }))
+
+  it("does not hide clipped direct text from the active slide", () =>
+    withPage(async (page) => {
+      await page.setContent(`<style>
+        #viewport { width: 160px; overflow: hidden } #content { display:flex } .slide { flex:0 0 160px; min-width:0; white-space:nowrap }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide">This active sentence is intentionally much too long for its slide.</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Inactive copy</article>
+      </div></div><button aria-controls="content">Next</button></section>`)
+      expect((await checkClippedContent(asCheckPage(page))).map((bug) => bug.rule)).toContain("clipped-content")
+    }))
+
+  it("accepts inactive slides clipped around the middle active slide on either axis", () =>
+    withPage(async (page) => {
+      await page.setContent(`<style>
+        #viewport { width:160px; overflow:hidden } #content { display:flex } .slide { flex:0 0 160px }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Previous</article>
+        <article class="slide" role="group" aria-roledescription="slide">Current</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Next</article>
+      </div></div><button aria-controls="content">Previous</button><button aria-controls="content">Next</button></section>`)
+      await page.locator("#viewport").evaluate((viewport) => { viewport.scrollLeft = 160 })
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
+      await page.setContent(`<style>
+        #viewport { height:40px; overflow:hidden } #content { display:flex; flex-direction:column } .slide { flex:0 0 40px }
+      </style><section aria-roledescription="carousel"><div id="viewport"><div id="content">
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Above</article>
+        <article class="slide" role="group" aria-roledescription="slide">Current</article>
+        <article class="slide" role="group" aria-roledescription="slide" inert aria-hidden="true">Below</article>
+      </div></div><button aria-controls="content">Previous</button><button aria-controls="content">Next</button></section>`)
+      await page.locator("#viewport").evaluate((viewport) => { viewport.scrollTop = 40 })
+      expect(await checkClippedContent(asCheckPage(page))).toEqual([])
     }))
 })
 
@@ -426,5 +488,52 @@ describe("checkVerticalFit", () => {
       },
       { viewport: { width: 1280, height: 800 } },
     ))
+})
+
+describe("checkEmptyStrip", () => {
+  it("flags visible body > nav with no visible content, even when CSS hides .shell-me", () =>
+    withPage(async (page) => {
+      await page.setContent(`
+        <!DOCTYPE html>
+        <html><head><style>
+          body { margin: 0; }
+          body > nav { min-height: 52px; display: flex; align-items: center; border-bottom: 1px solid #ccc; }
+          body > nav .shell-me { display: none; }
+        </style></head><body>
+          <nav><span class="shell-me"><button class="shell-signin">Sign in</button></span></nav>
+          <div id="app"><h1>Arena</h1></div>
+        </body></html>
+      `)
+      const bugs = await checkEmptyStrip(asCheckPage(page))
+      expect(bugs.map((b) => [b.rule, b.severity, b.element])).toEqual([
+        ["empty-strip", "critical", "body > nav"],
+      ])
+    }))
+
+  it("ignores hidden nav and allows populated nav", () =>
+    withPage(async (page) => {
+      await page.setContent(`
+        <!DOCTYPE html>
+        <html><head><style>
+          body > nav { min-height: 52px; display: flex; }
+          body > nav[hidden] { display: none; }
+        </style></head><body>
+          <nav hidden></nav>
+          <div id="app"><h1>Arena</h1></div>
+        </body></html>
+      `)
+      expect(await checkEmptyStrip(asCheckPage(page))).toEqual([])
+
+      await page.setContent(`
+        <!DOCTYPE html>
+        <html><head><style>
+          body > nav { min-height: 52px; display: flex; align-items: center; }
+        </style></head><body>
+          <nav><a href="/">Home</a></nav>
+          <div id="app"><h1>Arena</h1></div>
+        </body></html>
+      `)
+      expect(await checkEmptyStrip(asCheckPage(page))).toEqual([])
+    }))
 })
 

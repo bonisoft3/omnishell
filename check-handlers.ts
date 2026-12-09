@@ -44,8 +44,8 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any finding is reported.
 
-import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import { evaluateRole } from "./interpreter/jessie.js";
+import { loadShell } from "./load-shell.ts";
 
 type Finding = { severity: string; path: string; message: string };
 
@@ -125,16 +125,14 @@ export type Loaded = { findings: Finding[]; checked: number };
 export async function checkApp(appDir: URL): Promise<Loaded> {
   let shell: Shell;
   try {
-    shell = parseYaml(
-      await Deno.readTextFile(new URL("shell/shell.yaml", appDir)),
-    ) as Shell;
+    shell = await loadShell(appDir, { inlineSeed: false }) as Shell;
   } catch (err) {
     // The one file this check cannot do without. Unreadable or malformed, it is
     // a finding in the format the verb reads rather than a stack trace: a run
     // that cannot enumerate has covered nothing, and must say so in the same
     // words it would use for a module.
     return {
-      findings: [{ severity: "error", path: "shell/shell.yaml", message: said(err) }],
+      findings: [{ severity: "error", path: ".pronto/shell/index.json", message: said(err) }],
       checked: 0,
     };
   }

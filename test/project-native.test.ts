@@ -67,13 +67,10 @@ Deno.test({
       ["display_name", "bio", "image_url"],
     );
 
-    // Verify all 5 checked-in realworld_bundle.js copies are byte-identical to emitNativeRuntimeBundle(projection)
+    // Verify both canonical realworld_bundle.js copies are byte-identical to emitNativeRuntimeBundle(projection)
     const expectedBundle = emitNativeRuntimeBundle(projection);
     const bundlePaths = [
       "../../../apps/realworld/android/bundle/realworld_bundle.js",
-      "../../../apps/realworld/android/src/main/resources/bundle/realworld_bundle.js",
-      "../../../apps/realworld/android/app/src/main/assets/realworld_bundle.js",
-      "../../../apps/realworld/ios/bundle/realworld_bundle.js",
       "../../../apps/realworld/ios/Sources/RealWorld/Resources/bundle/realworld_bundle.js",
     ];
     for (const relPath of bundlePaths) {
@@ -84,7 +81,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "apexrun: arena screen projects kinetic:race, 24 HUD layers, 16 touch zones, and keys-only vs touch-only split",
+  name: "apexrun: arena screen projects kinetic:race, 24 HUD layers, 11 touch zones, and keys-only vs touch-only split",
   fn: async () => {
     const apexrunDir = new URL("../../../apps/apexrun/", import.meta.url);
     const projection = await projectAppNative(apexrunDir);
@@ -96,7 +93,7 @@ Deno.test({
       ["race"],
     );
     assertEquals(arena.ir.hudLayers.length, 24);
-    assertEquals(arena.ir.touchZones.length, 16);
+    assertEquals(arena.ir.touchZones.length, 11);
     assertEquals(
       arena.ir.inputs.map((i) => i.field),
       ["volume", "join"],

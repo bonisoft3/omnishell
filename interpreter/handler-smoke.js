@@ -1,8 +1,6 @@
-// Deno smoke: the handler path end to end through the REAL ses pin — the umd
-// dist pre-imported here installs Compartment, so ensureSes skips <script>
-// injection (linkedom does not execute scripts) and still runs lockdown +
-// compartment evaluation exactly as the browser does.
-import { parseHTML } from "npm:linkedom@0.18.4";
+// Exercise the delivered SES bundle, lockdown and cage evaluation in the
+// headless DOM, which cannot execute page scripts.
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { parseFilter } from "./fragment.js";
 import { batched } from "./batched-store.js";
 
@@ -111,7 +109,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const { interpretScreen } = await import("./screen.js");
 
@@ -145,7 +143,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     globalThis.fetch = ((inner) => (url, init) =>
       String(url).endsWith("reorder-items.js")
@@ -170,7 +168,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const { interpretScreen } = await import("./screen.js");
 
@@ -224,7 +222,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     withHandler(`const reduce = ({ context, event }) => event.type === "click"
   ? { updates: [{ op: "patch", id: "a", row: { position: 1 } }], then: { type: "settle" } }
@@ -254,7 +252,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url) => {
@@ -300,7 +298,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const asked = [];
     const inner = store.query;
@@ -345,7 +343,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url) => {
@@ -373,7 +371,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const asked = [];
     const inner = store.query;
@@ -435,7 +433,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const asked = [];
     const inner = store.query;
@@ -492,7 +490,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store } = boot();
     const asked = [];
     const inner = store.query;
@@ -547,7 +545,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     // The key is derived from what the row identifies, which is the whole
     // reason a reduce is allowed to write a row it has not seen.
@@ -582,7 +580,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url) => {
@@ -629,7 +627,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url) => {
@@ -670,11 +668,34 @@ reduce;`));
 });
 
 Deno.test({
+  name: "a reduce reads the reader's zone and the instant its event happened",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("./vendor/ses.umd.min.js");
+    const { document, Event, store, calls } = boot();
+    withHandler(`const reduce = ({ context, event }) =>
+  ({ updates: [{ op: "patch", id: "a", row: { position: event.at, zone: context.timeZone } }] });
+reduce;`);
+    const { interpretScreen } = await import("./screen.js");
+
+    const mount = document.getElementById("shell");
+    await interpretScreen(mount, "http://localhost:8080/keep/", ROUTE, store, {}, { timeZone: "Pacific/Kiritimati" });
+    const before = Date.now();
+    mount.querySelector(".items").dispatchEvent(new Event("click"));
+    await tick(40);
+    const { position, zone } = calls.updates[0]?.patch ?? {};
+    assert(position >= before && position <= Date.now(), `the click's instant, got ${position}`);
+    assert(zone === "Pacific/Kiritimati", `the screen's zone, got ${zone}`);
+  },
+});
+
+Deno.test({
   name: "a reduce asks for a draw and is called again with one",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     withHandler(`const reduce = ({ context, event }) => event.type === "click"
   ? { updates: [], then: { type: "drawn", seed: true } }
@@ -700,7 +721,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     const writing = (position) => `const reduce = () => ({ updates: [{ op: "patch", id: "a", row: { position: ${position} } }] });
 reduce;`;
@@ -736,7 +757,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     withHandler(`const reduce = ({ context, event }) => event.type === "click"
   ? { updates: [], then: { type: "minted", uuid: true } }
@@ -762,7 +783,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     withHandler(`const reduce = ({ context, event }) => event.type === "click"
   ? { updates: [{ op: "patch", id: "a", row: { position: 1 } }], then: { type: "settle", delay: 120 } }
@@ -793,7 +814,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     withHandler(`const reduce = () => ({
   updates: [{ op: "patch", id: "a", row: { position: 1 } }],
@@ -828,7 +849,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     store.update = async () => {
       throw refusal();
@@ -855,7 +876,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store } = boot();
     // The write reports success (the optimistic window closed); the store's
     // late-refusal callback is the only path left back to the screen.
@@ -888,7 +909,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     store.update = async () => {
       throw refusal();
@@ -938,7 +959,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     store.update = async () => {
       throw refusal();
@@ -965,7 +986,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     store.create = async () => {
       throw refusal();
@@ -1021,7 +1042,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     // The rows the reduce sees are the store's, not the DOM's: `position` is
     // never rendered into the markup, so a fold that reads it could not have
@@ -1062,7 +1083,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url, init) => {
@@ -1107,7 +1128,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     // Slowed so the first region's fold still holds its seat while the second
     // region wires — the coalesced re-run is exactly the hazard: it would
@@ -1160,7 +1181,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url, init) => {
@@ -1209,7 +1230,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store } = boot();
     // What the store is handed, rather than what it does with it: the whole
     // point of the batch is that the collection is touched once for it, and a
@@ -1263,7 +1284,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     // Recompute absolutely, write differentially: the fold keeps the rows it
     // wants and states the absence of the rest. Without a delete it could only
@@ -1297,7 +1318,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store, calls } = boot();
     // Inferring the op from which key is present is what lets a fold say one
     // thing and mean another: a patch that happens to carry a row is a put by
@@ -1338,7 +1359,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, Event, store } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url) => {
@@ -1362,7 +1383,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url, init) => {
@@ -1389,7 +1410,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store } = boot();
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -1422,7 +1443,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store, calls } = boot();
     const inner = globalThis.fetch;
     globalThis.fetch = (url, init) => {
@@ -1446,7 +1467,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store } = boot();
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -1479,7 +1500,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { document, store } = boot();
     let releaseWrite, releaseRead, drain;
     const writeGate = new Promise((resolve) => { releaseWrite = resolve; });

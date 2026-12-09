@@ -4,7 +4,7 @@ import { batched } from "./batched-store.js";
 // and the error is a precondition, not an outage: the guarded retry loop
 // never dresses it as network-error or schedules a 2s re-probe. One row and
 // zero rows (data-empty-row fallback) still bind.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const screenHtml = (extra = "") => `<section class="screen" data-screen="demo">
   <div id="slot" data-live="tint" data-filter="id=eq.the" data-hue="{hue}"${extra}></div>
@@ -55,7 +55,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, store } = boot(screenHtml(), [
       { id: "the", hue: "warm" },
       { id: "the", hue: "cool" },
@@ -80,7 +80,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
 
     {
@@ -112,7 +112,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, store, subs, rows } = boot(screenHtml(), [{ id: "the", hue: "warm" }]);
     const { interpretScreen } = await import("./screen.js");
 

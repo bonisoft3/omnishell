@@ -1,3 +1,4 @@
+import { withSignal } from "./abort.js";
 // Cluster store adapter: the shell as virtual terminal against the real
 // virtual cluster, riding mecha's published data plane (vendor/mecha-client):
 // live/offline rows use Electric-synced collections and durable transactions;
@@ -18,12 +19,14 @@ import {
   createMechaClient,
   eq,
   isNull,
+  isUndefined,
+  inArray,
   localOnlyCollectionOptions,
   localStorageCollectionOptions,
   not,
   or,
 } from "./vendor/mecha-client.js";
-import { canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
+import { ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
@@ -145,8 +148,15 @@ function token() {
   return currentSession()?.token ?? null;
 }
 
+/** The subject the device made for writes queued before a guest could be
+ * minted (signin.js's provisionalKey). */
+function provisionalSubject() {
+  return typeof localStorage === "undefined" ? null : localStorage.getItem("pronto-provisional");
+}
+
 function userId() {
-  return currentSession()?.user?.id ?? null;
+  const s = currentSession();
+  return s === null ? provisionalSubject() : s.user?.id ?? null;
 }
 
 /** Whether the reader is a guest: no session yet, or a guest's. */
@@ -155,8 +165,8 @@ function guest() {
   return s === null || s.user?.guest === true;
 }
 
-// The request-only reads a server-rendered document was drawn from, carried in
-// it: the server terminal records each /crud GET it made as a guest, and the
+// Remote answers a server-rendered document was drawn from: completed store
+// queries (including maintained views) and /crud GETs made as a guest. The
 // shell taking the document over answers the same address from it while the
 // page stands at that address and has written no remote table, so its first
 // paint and initial reduces ask the door again only for what it never had. A
@@ -220,186 +230,179 @@ export function readKey(url, base) {
   return u.pathname + u.search;
 }
 
-// What the document was served with, taken out of it by the first request
-// after it arrived, and the address it was served at. A remote write, or the
-// shell moving to another address, may move a read they answer, so either
-// drops them; writes to browser-owned tables (`cfg.local`) do not.
-let served = new Map();
-let servedAt = null;
-const prefetchedPages = new Map();
-let servedToReader = false;
-let pendingSession = null;
-
-function peekServedBody(url) {
-  if (!servedToReader || !guest()) return undefined;
-  const here = globalThis.location?.href;
-  const taken = takeServedReads(globalThis.document);
-  if (taken.size > 0) [served, servedAt] = [taken, here];
-  if (here !== servedAt) served.clear();
-  const rKey = readKey(url, here);
-  return served.get(rKey) ?? (here ? prefetchedPages.get(here)?.get(rKey) : undefined);
-}
-
-function takeServedBody(url) {
-  const body = peekServedBody(url);
-  if (body !== undefined) queueMicrotask(() => dropServedRead(url));
-  return body;
-}
-
-function hasServedRead(url) {
-  return peekServedBody(url) !== undefined;
-}
-
-function dropServedRead(url) {
-  const here = globalThis.location?.href;
-  const rKey = readKey(url, here);
-  served.delete(rKey);
-  if (here) prefetchedPages.get(here)?.delete(rKey);
-}
-
-function clearAllServed() {
-  served.clear();
-  servedAt = null;
-  prefetchedPages.clear();
-}
-
 /** How often a write a serialization conflict aborted is sent, and the first
  * pause between sends, doubling. The gateway reports the conflict as a 500
  * naming 40001 and leaves running the transaction again to the writer; one
  * that never clears is refused, so the outbox does not send it forever. */
 const CONFLICT_SENDS = 5;
 const CONFLICT_FIRST_MS = 25;
-const reloading = new Set();
+function createTransport(pendingSession = null) {
+  const reloading = new Set();
+  let closed = false;
+  const requireOpen = () => {
+    if (closed) throw new DOMException("store transport is closed", "AbortError");
+  };
+  let inflightRefresh = null;
+  let previousRendererBearer = null;
 
-let inflightRefresh = null;
-let previousRendererBearer = null;
-
-async function tryRefreshSession(requestUrl, held, refreshUrl) {
-  const refreshToken = held?.refresh_token ?? held?.refreshToken;
-  if (!refreshToken) return null;
-  if (inflightRefresh) return inflightRefresh;
-  const endpoint = refreshUrl ?? new URL("/auth/refresh", new URL(requestUrl, globalThis.location?.origin || globalThis.__omnishellOrigin || "https://localhost")).href;
-  inflightRefresh = (async () => {
-    try {
-      const r = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-      if (refreshUrl && (r.status >= 500 || r.status === 408 || r.status === 429)) return r;
-      if (!r.ok) return null;
-      const body = await r.json();
-      if (!body?.token) return null;
-      const updated = {
-        ...held,
-        token: body.token,
-        ...(body.refresh_token ? { refresh_token: body.refresh_token } : {}),
-        ...(body.user ? { user: body.user } : {}),
-      };
-      if (refreshUrl) previousRendererBearer = `Bearer ${held.token}`;
-      writeSession(updated);
-      return body.token;
-    } finally {
-      inflightRefresh = null;
-    }
-  })();
-  return inflightRefresh;
-}
-
-async function send(url, init, refreshUrl, retriedRefresh = false) {
-  if (init?.signal?.aborted) {
-    throw init.signal.reason ?? new DOMException("aborted", "AbortError");
-  }
-  if (pendingSession && !token()) await pendingSession();
-  const sender = currentSession();
-  const address = url instanceof Request ? url.url : String(url);
-  const electric = address.includes("/electric/");
-  const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));
-  const bearer = sender?.token ? `Bearer ${sender.token}` : null;
-  const sentBearer = headers.get("authorization");
-  // Public shapes use the session directly. Electric can back off with the
-  // previous header even after another read has successfully refreshed it.
-  const sessionShape = refreshUrl && electric && bearer && sentBearer &&
-    (sentBearer === bearer || sentBearer === previousRendererBearer);
-  if (bearer && (!sentBearer || (sessionShape && sentBearer !== bearer))) {
-    headers.set("Authorization", bearer);
-    init = { ...init, headers };
-  }
-  let res;
-  let conflicted = false;
-  for (let sent = 1; ; sent++) {
-    res = await fetch(url, init);
-    conflicted = res.status === 500 && (await res.clone().text()).includes('"code":"40001"');
-    if (!conflicted || sent >= CONFLICT_SENDS) break;
-    await new Promise((resolve) => setTimeout(resolve, CONFLICT_FIRST_MS * 2 ** (sent - 1)));
-  }
-  // PostgREST answers a row security refusal (42501) with 401 too, and that
-  // is the write's refusal, not the session's end. Electric's /v1/shape
-  // answers an expired shape token with 401 so the stream re-mints at /auth/shape.
-  if (
-    res.status === 401 &&
-    (!electric || sessionShape) &&
-    !address.endsWith("/auth/refresh") &&
-    !(await res.clone().text()).includes('"code":"42501"')
-  ) {
-    // The request was its sender's: another tab that made this device another
-    // account's meanwhile is no reason to retry it as that account, nor to
-    // end that account's session for it. The other tab's change reloads this one.
-    const current = currentSession();
-    if ((current?.user?.id ?? null) !== (sender?.user?.id ?? null)) {
-      throw new DOMException("the session changed while the request was out", "AbortError");
-    }
-    if (!retriedRefresh) {
-      // Renewed since it was sent, by another request: sent again with that token.
-      const refreshed = current && current.token !== sender?.token
-        ? current.token
-        : await tryRefreshSession(address, current, refreshUrl);
-      if (refreshed instanceof Response) return { res: refreshed.clone(), conflicted: false };
-      if (refreshed) {
-        headers.set("Authorization", `Bearer ${refreshed}`);
-        return send(url, { ...init, headers }, refreshUrl, true);
+  async function tryRefreshSession(requestUrl, held, refreshUrl) {
+    const refreshToken = held?.refresh_token ?? held?.refreshToken;
+    if (!refreshToken) return null;
+    if (inflightRefresh) return inflightRefresh;
+    const endpoint = refreshUrl ?? new URL("/auth/refresh", new URL(requestUrl, globalThis.location?.origin || globalThis.__omnishellOrigin || "https://localhost")).href;
+    inflightRefresh = (async () => {
+      try {
+        const r = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        requireOpen();
+        if (refreshUrl && (r.status >= 500 || r.status === 408 || r.status === 429)) return r;
+        if (!r.ok) return null;
+        const body = await r.json();
+        requireOpen();
+        if ((currentSession()?.user?.id ?? null) !== (held?.user?.id ?? null)) throw new DOMException("the session changed while refreshing", "AbortError");
+        if (!body?.token) return null;
+        const updated = {
+          ...held,
+          token: body.token,
+          ...(body.refresh_token ? { refresh_token: body.refresh_token } : {}),
+          ...(body.user ? { user: body.user } : {}),
+        };
+        if (refreshUrl) previousRendererBearer = `Bearer ${held.token}`;
+        writeSession(updated);
+        return body.token;
+      } finally {
+        inflightRefresh = null;
       }
-    }
-    // Expired/invalid token: re-gate through the login screen. The reload
-    // tears the page down, so this promise never settles while the store is
-    // open. The server terminal's reload is its end (server/render.ts inhabit).
-    clearStoredSession();
-    globalThis.location?.reload?.();
-    return new Promise((resolve) => {
-      reloading.add(() =>
-        resolve({
-          res: new Response(JSON.stringify({ token: "closed", where: "true", expires_in: 900 }), { status: 200 }),
-          conflicted: false,
-        })
-      );
-    });
+    })();
+    return inflightRefresh;
   }
-  return { res, conflicted };
+
+  async function send(url, init, refreshUrl, retriedRefresh = false, identity, steppedUp = false) {
+    requireOpen();
+    if (init?.signal?.aborted) {
+      throw init.signal.reason ?? new DOMException("aborted", "AbortError");
+    }
+    if (pendingSession && !token()) await pendingSession();
+    requireOpen();
+    const sender = currentSession();
+    const address = url instanceof Request ? url.url : String(url);
+    const electric = address.includes("/electric/");
+    const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));
+    const bearer = sender?.token ? `Bearer ${sender.token}` : null;
+    const sentBearer = headers.get("authorization");
+    // Public shapes use the session directly. Electric can back off with the
+    // previous header even after another read has successfully refreshed it.
+    const sessionShape = refreshUrl && electric && bearer && sentBearer &&
+      (sentBearer === bearer || sentBearer === previousRendererBearer);
+    if (bearer && (!sentBearer || (sessionShape && sentBearer !== bearer))) {
+      headers.set("Authorization", bearer);
+      init = { ...init, headers };
+    }
+    let res;
+    let conflicted = false;
+    for (let sent = 1; ; sent++) {
+      requireOpen();
+      res = await fetch(url, init);
+      requireOpen();
+      conflicted = res.status === 500 && (await res.clone().text()).includes('"code":"40001"');
+      if (!conflicted || sent >= CONFLICT_SENDS) break;
+      await new Promise((resolve) => setTimeout(resolve, CONFLICT_FIRST_MS * 2 ** (sent - 1)));
+    }
+    const denied = res.status === 401 && res.headers.get("content-type")?.includes("application/json")
+      ? await res.clone().json() : null;
+    requireOpen();
+    if (denied?.code === "PT401" && denied.message === "insufficient_user_authentication") {
+      // PT401 is raised before the effect is claimed; this transaction made no
+      // change. Authentication failure and a lost response are not this retry.
+      if (!identity || steppedUp || electric || (sentBearer && sentBearer !== bearer)) return { res, conflicted };
+      const sameAccount = () => (currentSession()?.user?.id ?? null) === (sender?.user?.id ?? null);
+      if (!sameAccount()) throw new DOMException("the session changed while the request was out", "AbortError");
+      try {
+        await identity(JSON.parse(denied.details));
+      } catch (error) {
+        if (["NotAllowedError", "AbortError"].includes(error?.name) || [401, 403, 409].includes(error?.status)) return { res, conflicted };
+        throw error;
+      }
+      requireOpen();
+      if (!sameAccount()) throw new DOMException("the session changed during step-up", "AbortError");
+      headers.set("Authorization", `Bearer ${token()}`);
+      return send(url, { ...init, headers }, refreshUrl, retriedRefresh, identity, true);
+    }
+    // PostgREST answers a row security refusal (42501) with 401 too, and that
+    // is the write's refusal, not the session's end. Electric's /v1/shape
+    // answers an expired shape token with 401 so the stream re-mints at /auth/shape.
+    if (
+      res.status === 401 &&
+      Boolean(bearer) &&
+      (!electric || sessionShape) &&
+      !address.endsWith("/auth/refresh") &&
+      !(await res.clone().text()).includes('"code":"42501"')
+    ) {
+      // The request was its sender's: another tab that made this device another
+      // account's meanwhile is no reason to retry it as that account, nor to
+      // end that account's session for it. The other tab's change reloads this one.
+      const current = currentSession();
+      if ((current?.user?.id ?? null) !== (sender?.user?.id ?? null)) {
+        throw new DOMException("the session changed while the request was out", "AbortError");
+      }
+      if (!retriedRefresh) {
+        // Renewed since it was sent, by another request: sent again with that token.
+        const refreshed = current && current.token !== sender?.token
+          ? current.token
+          : await tryRefreshSession(address, current, refreshUrl);
+        if (refreshed instanceof Response) return { res: refreshed.clone(), conflicted: false };
+        if (refreshed) {
+          headers.set("Authorization", `Bearer ${refreshed}`);
+          return send(url, { ...init, headers }, refreshUrl, true, identity, steppedUp);
+        }
+      }
+      // Expired/invalid token: re-gate through the login screen. The reload
+      // tears the page down, so this promise never settles while the store is
+      // open. The server terminal's reload is its end (server/render.ts inhabit).
+      requireOpen();
+      clearStoredSession();
+      globalThis.location?.reload?.();
+      return new Promise((resolve) => {
+        reloading.add(() =>
+          resolve({
+            res: new Response(JSON.stringify({ token: "closed", where: "true", expires_in: 900 }), { status: 200 }),
+            conflicted: false,
+          })
+        );
+      });
+    }
+    return { res, conflicted };
+  }
+
+  async function http(url, init, refreshUrl, identity) {
+    if (pendingSession && !token()) await pendingSession();
+    const headers = { ...init?.headers };
+    const t = token();
+    if (t) headers.Authorization = `Bearer ${t}`;
+    const { res, conflicted } = await send(url, { ...init, headers }, refreshUrl, false, identity);
+    if (!res.ok) {
+      const method = init?.method ?? "GET";
+      const detail = await res.text();
+      const err = new Error(`${res.status} ${method} ${url}${detail === "" ? "" : `: ${detail}`}`);
+      if (method !== "GET" && (conflicted || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429))) {
+        err.name = "NonRetriableError";
+      }
+      throw err;
+    }
+    return res;
+  }
+  return { send, http, close() {
+    closed = true;
+    for (const abort of reloading) abort();
+    reloading.clear();
+  } };
 }
 
-export async function http(url, init, refreshUrl = /** @type {string | undefined} */ (undefined)) {
-  if ((init?.method ?? "GET") === "GET" && init?.cache !== "no-store") {
-    const body = takeServedBody(url);
-    if (body !== undefined) {
-      return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
-    }
-  }
-  if (pendingSession && !token()) await pendingSession();
-  const headers = { ...init?.headers };
-  const t = token();
-  if (t) headers.Authorization = `Bearer ${t}`;
-  const { res, conflicted } = await send(url, { ...init, headers }, refreshUrl);
-  if (!res.ok) {
-    const method = init?.method ?? "GET";
-    const detail = await res.text();
-    const err = new Error(`${res.status} ${method} ${url}${detail === "" ? "" : `: ${detail}`}`);
-    if (method !== "GET" && (conflicted || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429))) {
-      err.name = "NonRetriableError";
-    }
-    throw err;
-  }
-  return res;
-}
+export const http = createTransport().http;
+
 
 /**
  * Whether a batch of collection changes is this region's input changing.
@@ -438,6 +441,92 @@ export function isMaintainable(embeds, access, accessOf = () => undefined) {
   return access.scope === "public";
 }
 
+/**
+ * A reader's visibility test per table: cfg.access, the emitted mirror of the
+ * row policies, with what the reader holds (the grants naming them, the
+ * groups they are in) read once per table and not once per row. `uid` is the
+ * reader, null when nobody is signed in; `rows` and `row` read a table's
+ * collection and one row of it, undefined where the tab has none; `visible`
+ * judges a folder's parent row, so what the caller exempts is exempt there too.
+ */
+export function reachOf(access, uid, { rows, row: rowOf, keyOf, visible }) {
+  const tests = new Map();
+  // The groups the reader is in, by the list that says so: one list serves
+  // every table whose grants and groups name it.
+  const memberships = new Map();
+  const groupsOf = (m, site) => {
+    const at = `${m.table}\n${m.user}\n${m.group}`;
+    let mine = memberships.get(at);
+    if (mine === undefined) {
+      mine = new Set((rows(m.table, site) ?? []).filter((r) => r[m.user] === uid).map((r) => r[m.group]));
+      memberships.set(at, mine);
+    }
+    return mine;
+  };
+  const build = (table) => {
+    const a = access[table];
+    if (!a || a.scope === "public") return () => true;
+    if (a.scope === "internal") return (row) => row.$hasPendingWrites === true;
+    const site = `${table}'s visibility`;
+    // Optimistic rows are this session's own writes; their DB-defaulted
+    // owner column has not materialized yet.
+    const own = (row) => row.$hasPendingWrites === true;
+    // folder: visible exactly when the parent row is (a vanished parent
+    // hides the child, matching the policy's EXISTS).
+    if (a.scope === "folder") {
+      return (row) => {
+        if (own(row)) return true;
+        const p = rowOf(a.parent, row[a.on], site);
+        return p !== undefined && visible(a.parent, p);
+      };
+    }
+    // Nobody is signed in: no row is theirs, and a grant that names a group
+    // leaves its user empty, which must not read as this nobody's.
+    if (uid == null) return own;
+    // A membership row is its member's.
+    if (a.scope === "group") return (row) => own(row) || row[a.user] === uid;
+    if (a.scope !== "private") return () => true;
+    // Read at the first row that is neither the reader's own nor their
+    // write: a read of their own rows scans no grant and no membership.
+    let held;
+    const hold = () => {
+      const granted = new Set();
+      if (a.shared) {
+        const via = rows(a.shared.via, site);
+        // A grant that names a group is this subject's while the membership
+        // list has their row for it.
+        const mine = a.shared.group !== undefined && via !== undefined ? groupsOf(a.shared.members, site) : undefined;
+        for (const s of via ?? []) {
+          if (s[a.shared.user] === uid || (mine !== undefined && s[a.shared.group] != null && mine.has(s[a.shared.group]))) granted.add(s[a.shared.on]);
+        }
+      }
+      // A group the row is shared with: `<row[of]>:<group>`, held when the
+      // membership list has this subject's row for it.
+      return { granted, groups: (a.groups ?? []).map((g) => ({ g, mine: groupsOf(g.members, site) })) };
+    };
+    const key = keyOf(table);
+    return (row) => {
+      if (own(row) || row[a.owner] === uid) return true;
+      held ??= hold();
+      if (held.granted.has(row[key])) return true;
+      for (const { g, mine } of held.groups) {
+        // A row that names no owner of the group is shared with no group,
+        // as the cluster's NULL answers.
+        if (row[g.of] == null) continue;
+        // The cluster's own spelling where the row carries it: a value's text
+        // there need not be its text here.
+        if (mine.has((g.column !== undefined ? row[g.column] : undefined) ?? `${row[g.of]}:${g.group}`)) return true;
+      }
+      return false;
+    };
+  };
+  return (table) => {
+    let test = tests.get(table);
+    if (test === undefined) tests.set(table, test = build(table));
+    return test;
+  };
+}
+
 /** A table not everyone may read. undefined means no policy at all, so anyone may. */
 const isRestricted = (a) => a !== undefined && a.scope !== "public";
 
@@ -448,18 +537,18 @@ const TXID = { name: "txid", type: "int64" };
 /** A filter literal its column cannot hold: equal to no row of it. */
 const NOHOLD = Symbol("a literal its column cannot hold");
 // The filter clauses a maintained view states (snapshotDemands).
-const STATED = /^(eq|neq)\.|^is\.null$|^not\.is\.null$/;
+const STATED = /^(eq|neq|in)\.|^is\.null$|^not\.is\.null$/;
 // A page being left takes its requests with it: what fails then failed
 // because the document is going, and is not said. It is still asked again —
 // the timer goes with a page that unloads, and one the back-forward cache
-// gives back rebuilds the view it held.
+// gives back resumes retries on its held view.
 let leaving = false;
 globalThis.addEventListener("pagehide", () => { leaving = true; });
 globalThis.addEventListener("pageshow", () => { leaving = false; });
-/** The pause before a view whose subset failed in transit is rebuilt, and the
+/** The pause before a view whose subset failed in transit is reloaded, and the
  * most it doubles to. Electric's own fetch already waits out a 5xx and a
  * dropped connection; what reaches a view is a 4xx a retry answers, so the
- * first retry is prompt. A view rebuilt this many times without settling
+ * first retry is prompt. A view reloaded this many times without settling
  * fails the reads waiting on it, about six seconds on: a failure that keeps
  * coming back is an outage the screen says, not one the console alone does. */
 const RETRY_FIRST_MS = 100;
@@ -527,7 +616,7 @@ const stateOf = (p, r) => (r[p.retracted] == null ? 1 : 0);
 // stays answerable offline — there is no branch that waits on the network.
 export function othersFor(p, sinkRow, mine, pair, compareTxid) {
   const total = sinkRow[p.projects];
-  const acked = mine !== undefined && mine.$synced !== false && mine.txid != null;
+  const acked = mine !== undefined && mine.$hasPendingWrites !== true && mine.txid != null;
   // The public total's read is at or after this exact acknowledged version,
   // so it counted the reader as the row now reads. No pair needed, and this
   // is the one question a watermark answers exactly: two server txids about
@@ -562,20 +651,114 @@ export function refetchOnControl(container, urls, fetcher) {
   return () => container.removeEventListener("controllerchange", again);
 }
 
-export function createStore(base = "", cfg = {}, {
-  refreshUrl = /** @type {string | undefined} */ (undefined),
-  request = (url, init) => http(url, init, refreshUrl),
-  schedule: enqueue = later,
-} = {}) {
-  servedToReader = cfg.mintedGuest === true;
-  pendingSession = cfg.ensureSession ?? null;
-  prefetchedPages.clear();
+export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient } = {}) {
+  const pendingSession = cfg.ensureSession ?? null;
+  const ensureWriteSession = cfg.ensureWriteSession ?? null;
+  const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
+  const deferPrivateReads = () => subjectlessVisitor && !pendingSession && !token();
+  const flagListeners = new Set();
+  const visitorWaiters = new Set();
+  const notifySessionAvailable = () => {
+    for (const wake of flagListeners) wake();
+    for (const wake of [...visitorWaiters]) {
+      visitorWaiters.delete(wake);
+      wake();
+    }
+  };
+  let writingSession = null;
+  async function requireWriteSession() {
+    if (token()) return;
+    if (pendingSession) await pendingSession();
+    else if (ensureWriteSession) await (writingSession ??= Promise.resolve().then(ensureWriteSession).finally(() => { writingSession = null; }));
+    if (token()) notifySessionAvailable();
+  }
+  // A write to a collection needs only a subject to be queued under: the
+  // session, or the provisional one the shell makes while no guest can be
+  // minted. The outbox holds the write until the guest exists.
+  const ensureWriteSubject = cfg.ensureWriteSubject ?? null;
+  async function requireWriteSubject() {
+    if (token()) return;
+    if (!ensureWriteSubject) return requireWriteSession();
+    await ensureWriteSubject();
+    if (token()) notifySessionAvailable();
+  }
+  const queuedProvisionally = () => token() === null && provisionalSubject() !== null;
+  const transport = createTransport(pendingSession);
+  const { send } = transport;
+  // What the document was served with, taken out of it by the first request
+  // after it arrived, and the address it was served at. A remote write, or the
+  // shell moving to another address, may move a read they answer, so either
+  // drops them; writes to browser-owned tables (`cfg.local`) do not.
+  let served = new Map();
+  const prefetchedPages = new Map();
+  let adoption = cfg.mintedGuest === true
+    ? { reader: token(), document: globalThis.document, page: globalThis.location?.href }
+    : null;
+
+  function canServeReads() {
+    if (adoption === null) return false;
+    const current = token();
+    if (guest() && (adoption.reader === null || current === adoption.reader)) {
+      adoption.reader = current;
+      return true;
+    }
+    clearAllServed();
+    adoption = null;
+    return false;
+  }
+
+  function peekServedBody(url) {
+    if (!canServeReads()) return undefined;
+    const here = globalThis.location?.href;
+    const taken = takeServedReads(adoption.document);
+    if (taken.size > 0) served = taken;
+    if (here !== adoption.page) served.clear();
+    const rKey = readKey(url, here);
+    return served.get(rKey) ?? (here ? prefetchedPages.get(here)?.get(rKey) : undefined);
+  }
+
+  function takeServedBody(url) {
+    const body = peekServedBody(url);
+    const at = globalThis.location?.href;
+    if (body !== undefined) queueMicrotask(() => dropServedRead(url, at));
+    return body;
+  }
+
+  function hasServedRead(url) {
+    return peekServedBody(url) !== undefined;
+  }
+
+  function dropServedRead(url, here = globalThis.location?.href) {
+    const rKey = readKey(url, here);
+    served.delete(rKey);
+    if (here) prefetchedPages.get(here)?.delete(rKey);
+  }
+
+  function clearAllServed() {
+    served.clear();
+    if (adoption !== null) {
+      takeServedReads(adoption.document);
+      adoption.page = null;
+    }
+    prefetchedPages.clear();
+  }
+
+  const request = async (url, init) => {
+    if ((init?.method ?? "GET") === "GET" && init?.cache !== "no-store") {
+      const body = takeServedBody(url);
+      if (body !== undefined) {
+        return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+    }
+    return (transportRequest ?? transport.http)(url, init, refreshUrl, cfg.identity);
+  };
   // cfg.local names the browser-owned tables (shell.yaml `local:`), which are
   // collections like any other here — read by a region, mutated by a form —
   // but built from a local factory rather than an Electric shape, so they are
   // listed apart from the tables the terminal subscribes.
   const local = cfg.local ?? {};
-  const tables = [...(cfg.tables ?? []), ...Object.keys(local)];
+  const liveFlags = !!cfg.flags?.length && !cfg.staticFlags;
+  const tables = [...(cfg.tables ?? []).filter(t => !cfg.flags || t !== "pronto_client_flags" || liveFlags), ...Object.keys(local)];
   // The carrier table the shell was served with (shell.yaml `carriers`); it
   // decides what canonical is, and the client converts into it. Bound on the
   // first question that needs it, because a store whose config declares no
@@ -595,8 +778,21 @@ export function createStore(base = "", cfg = {}, {
   const deviceStorage = cfg.deviceStorage ?? globalThis.__omnishellDeviceStorage ?? (
     hostStorage?.kv ? { getItem: (k) => hostStorage.kv.get(k), setItem: (k, v) => hostStorage.kv.set(k, v) } : undefined
   );
-  const provisional = cfg.provisional ?? globalThis.__omnishellProvisional;
-  const client = createMechaClient({
+  const provisional = cfg.provisional ?? globalThis.__omnishellProvisional ?? queuedProvisionally;
+  let flags, hasClientFlags;
+  let online = true;
+  const connected = state => { online = state; flags?.connected(state); };
+  const disconnected = () => connected(false);
+  const providerReady = liveFlags && import("./feature-flags.js").then(module => {
+    if (flagsClosed.signal.aborted) return;
+    hasClientFlags = module.hasClientFlags;
+    flags = module.clientFlagProvider(cfg.flags, () => currentSession()?.user?.id ?? null);
+    flags.connected(online);
+    for (const wake of flagListeners) wake();
+  });
+  if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
+  const client = createClient({
+    ...(liveFlags && { onShapeConnection(table, state) { if (table === "pronto_client_flags") connected(state); } }),
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
     // sinks like note_progress key on their subject). Without it the synced
@@ -610,18 +806,40 @@ export function createStore(base = "", cfg = {}, {
       id: t,
       table: t,
       key: cfg.keys?.[t],
-      fields: cfg.schema?.[t]?.fields,
+      // mecha's client knows a subject column by its SQL default, which is
+      // how it finds the columns a provisional subject's rows are rebound by.
+      fields: local[t] === undefined
+        ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
+        : cfg.schema?.[t]?.fields,
       durability: local[t],
-      access: cfg.access?.[t],
+      // An account-gated public declaration can have additional database
+      // policies. Mint its shape token and keep its cache per account.
+      access: cfg.auth?.guests === false && cfg.access?.[t]?.scope === "public" ? undefined : cfg.access?.[t],
       // mecha's client names the two modes in Electric's words.
       sync: lazy(t) ? "on-demand" : "eager",
     })),
     electricUrl: `${base || globalThis.location?.origin || ""}/electric`,
     crudUrl: `${base}/crud`,
     authUrl: `${base}/auth`,
-    fetcher: (url, init) => send(url, init, refreshUrl).then(({ res }) => res),
+    // A cluster whose door serves `/electric/v1/live` says so (pronto emits it).
+    ...(cfg.batchLive ? { batchLive: true } : {}),
+    // A write queued under the provisional subject stays in the outbox: sent
+    // with no session, or naming that subject under the session that has not
+    // yet taken it, it would be refused for good. A failure the outbox
+    // retries, as a network that gave no answer is.
+    fetcher: (url, init) => {
+      const method = (init?.method ?? (url instanceof Request ? url.method : "GET")).toUpperCase();
+      const address = url instanceof Request ? url.url : String(url);
+      const queuedAs = provisionalSubject();
+      if (queuedAs !== null && method !== "GET" && method !== "HEAD" && address.includes("/crud/")
+        && (token() === null || (typeof init?.body === "string" && init.body.includes(queuedAs)))) {
+        return Promise.reject(new TypeError("the write waits for its guest session"));
+      }
+      return send(url, init, refreshUrl, false, cfg.identity).then(({ res }) => res);
+    },
     token,
     subject: userId,
+    allowProvisionalAdoption: cfg.auth?.guests !== false,
     ...(sql ? { sql } : {}),
     ...(deviceStorage ? { deviceStorage } : {}),
     ...(provisional ? { provisional } : {}),
@@ -630,11 +848,20 @@ export function createStore(base = "", cfg = {}, {
   // Debug seam: the running client is inspectable from the console.
   globalThis.__mechaClient = client;
 
-  // cfg.access is the emitted RLS mirror (shell.yaml `access`): collection
-  // reads re-apply row visibility, and a region re-renders when a table that
-  // decides it changes (accessDeps below). PostgREST reads (embeds, fts) are
-  // RLS-scoped server-side.
+  // cfg.access is the emitted RLS mirror (shell.yaml `access`). A synced
+  // table's rows are the ones its shape's predicate admits, which the gate
+  // mints as the table's whole reach, and PostgREST reads are RLS-scoped
+  // server-side: neither is judged again here. A table of the tab's own holds
+  // whatever was written to it, so `judged` is the mirror for those alone:
+  // their reads re-apply row visibility, and a region re-renders when a table
+  // that decides it changes (accessDeps below).
   const access = cfg.access ?? {};
+  const judged = Object.fromEntries(Object.entries(access).filter(([t]) => local[t] !== undefined));
+  const subjectlessReadable = (t) =>
+    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public"));
+  const needsSessionForRead = (table, opts = {}) =>
+    [table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)]
+      .some((t) => !subjectlessReadable(t));
   const keyOf = (t) => cfg.keys?.[t] ?? "id";
   const requestOnly = (table) => cfg.schema?.[table]?.durability === "server";
 
@@ -657,6 +884,61 @@ export function createStore(base = "", cfg = {}, {
     return c;
   }
 
+  let previousSubject, resolvedFlags, dirtyFlags = true;
+  let waitingForFlags;
+  const flagsClosed = new AbortController();
+  const flagSubscription = liveFlags ? client.collections.pronto_client_flags.subscribeChanges(() => {
+    dirtyFlags = true;
+    resolvedFlags = undefined;
+    if (waitingForFlags && hasClientFlags(client.collections.pronto_client_flags.toArray, cfg.flags)) {
+      waitingForFlags.resolve();
+      waitingForFlags = undefined;
+    }
+  }, { includeInitialState: false }) : undefined;
+  async function waitForFlags(signal) {
+    if (!liveFlags) return;
+    const lifetime = signal ? AbortSignal.any([signal, flagsClosed.signal]) : flagsClosed.signal;
+    await withSignal(providerReady, lifetime);
+    const collection = await withSignal(wholeCollection("pronto_client_flags", "flags"), lifetime);
+    while (!hasClientFlags(collection.toArray, cfg.flags)) {
+      waitingForFlags ??= Promise.withResolvers();
+      await withSignal(waitingForFlags.promise, lifetime);
+    }
+  }
+  function flagSnapshot(required = false) {
+    if (cfg.staticFlags) return structuredClone(cfg.staticFlags);
+    if (!cfg.flags) return undefined;
+    if (!cfg.flags.length) return { values: {}, variants: {} };
+    const collection = client.collections.pronto_client_flags;
+    if (!flags || !collection?.isReady() || (dirtyFlags && !hasClientFlags(collection.toArray, cfg.flags))) {
+      if (required) throw new ClientFlagsPending("client flags have not synced");
+      return undefined;
+    }
+    const subject = currentSession()?.user?.id ?? null;
+    if (!resolvedFlags || previousSubject !== subject) {
+      if (dirtyFlags) {
+        flags.update(collection.toArray);
+        dirtyFlags = false;
+      }
+      resolvedFlags = flags.snapshot();
+      previousSubject = subject;
+    }
+    return structuredClone(resolvedFlags);
+  }
+
+  function flagRows(opts) {
+    const snapshot = flagSnapshot();
+    if (!snapshot) return undefined;
+    const row = snapshot.values;
+    const predicates = parseFilter(opts.filter);
+    if (!predicates) throw new ProgramError(`unsupported flags filter: ${opts.filter}`);
+    if (Number(new URLSearchParams(opts.filter).get("offset")) > 0 || parseLimit(opts.filter) === 0 || !predicates.every(test => test(row))) return [];
+    if (!opts.select || opts.select === "*") return [{ ...row }];
+    const columns = opts.select.split(",").map(col => col.trim());
+    for (const col of columns) if (!Object.hasOwn(row, col)) throw new ProgramError(`unknown flags column: ${col}`);
+    return [Object.fromEntries(columns.map(col => [col, row[col]]))];
+  }
+
   function completeDemand(table) {
     const entry = maintainedView(table, { filter: `${keyOf(table)}=not.is.null` }, true);
     if (entry === null) throw new ProgramError(`cannot demand all rows of ${table}`);
@@ -674,12 +956,16 @@ export function createStore(base = "", cfg = {}, {
   // answers null where one is not open.
   function snapshotDemands(table, opts, create = true) {
     const tables = snapshotTables(table, opts).filter(lazy);
+    if (tables.includes(table) && !isMaintainable([], judged[table]) && parseLimit(opts.filter) !== undefined) {
+      throw new ProgramError(`a capped lazy read of ${table} needs a visibility-aware bounded plan`);
+    }
     const stated = (opts.filter ?? "").split("&").filter(part => {
       const at = part.indexOf("=");
       return !["limit", "offset"].includes(part.slice(0, at)) && STATED.test(part.slice(at + 1));
     }).join("&");
+    // Acquisition establishes completeness only; snapshots still enforce visibility.
     const bound = tables.includes(table) && stated !== ""
-      ? maintainedView(table, { filter: stated, select: opts.select }, create)
+      ? maintainedView(table, { filter: stated, select: opts.select }, create, "acquisition")
       : null;
     if (bound !== null) return [bound];
     if (create) return tables.map(completeDemand);
@@ -689,11 +975,9 @@ export function createStore(base = "", cfg = {}, {
 
   // Adapter references alone do not prevent TanStack's five-second GC after
   // a screen's last subscriber leaves. Reads and writes need a real listener
-  // across the wait too, reattached if a failed subset rebuilds the view.
+  // across the wait too.
   function lease(entry) {
-    entry.acquire();
-    const stop = entry.attach(view => watch(view, () => {}));
-    return () => { stop(); entry.release(); };
+    return watch(entry.view, () => {});
   }
 
   // Registering a dependency does not prove a to-one relationship. Reverse
@@ -767,6 +1051,12 @@ export function createStore(base = "", cfg = {}, {
   // first write tries again. A store that keeps no reads renders a document
   // on the server (keepReads below), where there is no worker to keep them
   // and a store per render, so its modules load on a write, if one comes.
+  const seedUrl = (target) => {
+    const resolved = globalThis.document ? assetURL(target).href : target;
+    return typeof base === "string" && base !== "" && !/^[a-z]+:/i.test(resolved)
+      ? `${base.replace(/\/$/, "")}${resolved.startsWith("/") ? "" : "/"}${resolved}`
+      : resolved;
+  };
   let unwatchControl = () => {};
   if (cfg.keepReads !== false) {
     for (const table of Object.keys(validations)) predicatesFor(table).catch(() => {});
@@ -782,6 +1072,21 @@ export function createStore(base = "", cfg = {}, {
     }
     // A validation runs in the cage, so the worker keeps the cage's bundle too.
     if (sources.length > 0) sources.push(sesAddress());
+    const seedSources = [];
+    for (const target of Object.values(cfg.seedFiles ?? {})) {
+      if (typeof target !== "string") continue;
+      try {
+        seedSources.push(seedUrl(target));
+      } catch {
+        // A seed with no address fails its table's load, which says so.
+      }
+    }
+    if (seedSources.length > 0) {
+      if (globalThis.navigator?.serviceWorker?.controller != null) {
+        for (const url of seedSources) fetch(url).catch(() => {});
+      }
+      sources.push(...seedSources);
+    }
     unwatchControl = refetchOnControl(globalThis.navigator?.serviceWorker, sources, (url) => fetch(url));
   }
 
@@ -799,10 +1104,17 @@ export function createStore(base = "", cfg = {}, {
       .sort((a, b) => a.order[type][0] - b.order[type][0] || a.order[type][1] - b.order[type][1]);
     if (list.length === 0) return;
     const key = keyOf(table);
-    const collection = requestOnly(table) ? undefined : await wholeCollection(table, `validation of ${table}`);
-    const held = type === "insert" ? undefined : current ?? (requestOnly(table)
-      ? (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}` }))[0]
-      : collection.toArray.find((r) => String(r[key]) === String(row[key])));
+    // A table the tab holds whole answers from what it holds. One it holds
+    // in part, or not at all, answers by its key: from the tab where the row
+    // is loaded, its pending write with it, and from the server where not.
+    const whole = !requestOnly(table) && !lazy(table);
+    const collection = whole ? await wholeCollection(table, `validation of ${table}`) : undefined;
+    const asked = async () =>
+      (lazy(table) ? client.collections[table]?.get(row[key]) : undefined) ??
+        (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}` }))[0];
+    const held = type === "insert" ? undefined : current ?? (whole
+      ? collection.toArray.find((r) => String(r[key]) === String(row[key]))
+      : await asked());
     // An update states the fields that change, so judging it without the row
     // it changes would judge a fragment as if it were the whole row.
     if (type === "update" && held === undefined) {
@@ -814,7 +1126,9 @@ export function createStore(base = "", cfg = {}, {
       // with nobody signed in there is none to address.
       if (edge.from === "$origin" && userId() == null) return [];
       const want = String(edge.from === "$origin" ? userId() : produced[edge.from]);
-      if (requestOnly(table) || requestOnly(edge.table)) {
+      // The rows an edge reaches are asked of the server where the tab does
+      // not hold their table whole: what it holds in part is not all of them.
+      if (requestOnly(table) || requestOnly(edge.table) || lazy(edge.table)) {
         return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}` });
       }
       await ensurePrepared(edge.table);
@@ -823,13 +1137,15 @@ export function createStore(base = "", cfg = {}, {
       let index = edgeIndex.get(at);
       if (index === undefined) {
         index = new Map();
-        for (const r of c.toArray) {
-          if (!visible(edge.table, r)) continue;
-          const k = String(r[edge.key]);
-          const bucket = index.get(k);
-          if (bucket === undefined) index.set(k, [r]);
-          else bucket.push(r);
-        }
+        seeing(() => {
+          for (const r of c.toArray) {
+            if (!visible(edge.table, r)) continue;
+            const k = String(r[edge.key]);
+            const bucket = index.get(k);
+            if (bucket === undefined) index.set(k, [r]);
+            else bucket.push(r);
+          }
+        });
         edgeIndex.set(at, index);
       }
       return index.get(want) ?? [];
@@ -911,6 +1227,38 @@ export function createStore(base = "", cfg = {}, {
     return filled;
   };
 
+  // A row this session inserts states the session as its subject where the
+  // database would: the owner column of its access and every field whose
+  // default is the session's subject (`subject` in shell.yaml), so the
+  // optimistic row is already the reader's own before the synced one arrives.
+  // A server table's command shows no row, and leaves both to the database.
+  const subjected = (table, row) => {
+    const uid = userId();
+    if (uid === null || requestOnly(table)) return row;
+    const owner = access[table]?.owner;
+    let out = row;
+    for (const field of cfg.schema?.[table]?.fields ?? []) {
+      if (field.name in row || !(field.subject || field.name === owner)) continue;
+      if (out === row) out = { ...row };
+      out[field.name] = uid;
+    }
+    return out;
+  };
+
+  // Judging a write awaits, and the session may arrive meanwhile and take
+  // what is queued as its own: a row stated before is restated, so it is
+  // queued as whoever the reader is by then.
+  const restated = (table, rows, from) => {
+    const uid = userId();
+    if (uid === from || from === null) return rows;
+    const owner = access[table]?.owner;
+    const names = (cfg.schema?.[table]?.fields ?? []).filter((f) => f.subject || f.name === owner).map((f) => f.name);
+    return rows.map((row) => {
+      const stale = names.filter((name) => row[name] === from);
+      return stale.length === 0 ? row : { ...row, ...Object.fromEntries(stale.map((name) => [name, uid])) };
+    });
+  };
+
   // A client's write, held to its fields' behaviour (pronto's
   // #Field.outputOnly and #Field.immutable, in Google AIP-203's words) before
   // its optimistic row stands, so the row never shows what the server will
@@ -965,11 +1313,27 @@ export function createStore(base = "", cfg = {}, {
   // row's own. Called only where the store is built, which is what makes the
   // empty collection the whole ledger #Entity.seed relies on.
   async function seed(table) {
-    const rows = restoredTabs.has(table) ? restoredTabs.get(table) : cfg.seed?.[table];
-    if (rows === undefined) return;
+    const restored = restoredTabs.has(table);
+    let rows = restored ? restoredTabs.get(table) : cfg.seed?.[table];
+    const seedFile = !restored && rows === undefined ? cfg.seedFiles?.[table] : undefined;
+    if (rows === undefined && seedFile === undefined) return;
     const c = client.collections[table];
     if (c === undefined) throw new Error(`seed on unknown table: ${table}`);
     if (!c.isReady()) await c.toArrayWhenReady();
+    if ((c.toArray?.length ?? 0) > 0) return;
+    if (seedFile !== undefined) {
+      const url = seedUrl(seedFile);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`seed ${table}: fetch ${url} failed with HTTP ${res.status}`);
+      const text = await res.text();
+      rows = text.split("\n").map((line) => line.trim()).filter(Boolean).map((line, i) => {
+        try {
+          return JSON.parse(line);
+        } catch (err) {
+          throw new Error(`seed ${table}: ${url}:${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      });
+    }
     const key = keyOf(table);
     for (const row of rows) {
       if (row[key] === undefined) throw new Error(`seed ${table}: a row carries no ${key}`);
@@ -1026,68 +1390,38 @@ export function createStore(base = "", cfg = {}, {
   }
   const posed = new Map();
   const posedServerBase = new Map();
+  // What the reader holds is the same for every row one read tests, so
+  // `seeing` resolves it once for the rows `fn` tests, and no longer: the next
+  // read may be another account's, or follow a grant's end. `fn` returns
+  // before anything else runs, so nothing it read has changed.
+  let reading = null;
+  function seeing(fn) {
+    if (reading !== null) return fn();
+    reading = reachOf(judged, userId(), {
+      rows: (t, site) => (whole(t, site), client.collections[t]?.toArray),
+      row: (t, key, site) => (whole(t, site), client.collections[t]?.get(key)),
+      keyOf,
+      visible,
+    });
+    try {
+      return fn();
+    } finally {
+      reading = null;
+    }
+  }
   function visible(table, row) {
+    // Outside a read it would resolve the reader's holdings for one row, and
+    // a loop of such calls is their scan per row.
+    if (reading === null) throw new Error(`visible(${table}) outside seeing(): wrap the read that tests its rows`);
     if (posed.get(table)?.has(String(row?.[keyOf(table)]))) return true;
-    const a = access[table];
-    if (!a) return true;
-    // Optimistic rows are this session's own writes; their DB-defaulted
-    // owner column has not materialized yet.
-    if (row.$synced === false) return true;
-    if (a.scope === "public") return true;
-    if (a.scope === "internal") return false;
-    const uid = userId();
-    // Nobody is signed in: no row is theirs, and a grant that names a group
-    // leaves its user empty, which must not read as this nobody's.
-    if (uid == null && a.scope !== "folder") return false;
-    // A membership row is its member's.
-    if (a.scope === "group") return row[a.user] === uid;
-    if (a.scope === "private") {
-      if (row[a.owner] === uid) return true;
-      if (a.shared) {
-        whole(a.shared.via, `${table}'s visibility`);
-        const via = client.collections[a.shared.via];
-        const pk = row[keyOf(table)];
-        if (via !== undefined && via.toArray.some((s) => s[a.shared.on] === pk && s[a.shared.user] === uid)) return true;
-        // A grant that names a group is this subject's while the membership
-        // list has their row for it.
-        if (a.shared.group !== undefined && via !== undefined) {
-          whole(a.shared.members.table, `${table}'s visibility`);
-          const list = client.collections[a.shared.members.table];
-          const mine = new Set((list?.toArray ?? []).filter((m) => m[a.shared.members.user] === uid).map((m) => m[a.shared.members.group]));
-          if (via.toArray.some((s) => s[a.shared.on] === pk && s[a.shared.group] != null && mine.has(s[a.shared.group]))) return true;
-        }
-      }
-      // A group the row is shared with: `<row[of]>:<group>`, held when the
-      // membership list has this subject's row for it.
-      for (const g of a.groups ?? []) {
-        whole(g.members.table, `${table}'s visibility`);
-        const list = client.collections[g.members.table];
-        // A row that names no owner of the group is shared with no group,
-        // as the cluster's NULL answers.
-        if (row[g.of] == null) continue;
-        // The cluster's own spelling where the row carries it: a value's text
-        // there need not be its text here.
-        const group = (g.column !== undefined ? row[g.column] : undefined) ?? `${row[g.of]}:${g.group}`;
-        if (list !== undefined && list.toArray.some((m) => m[g.members.group] === group && m[g.members.user] === uid)) return true;
-      }
-      return false;
-    }
-    // folder: visible exactly when the parent row is (a vanished parent
-    // hides the child, matching the policy's EXISTS).
-    if (a.scope === "folder") {
-      whole(a.parent, `${table}'s visibility`);
-      const parent = client.collections[a.parent];
-      const p = parent?.get(row[a.on]);
-      return p !== undefined && visible(a.parent, p);
-    }
-    return true;
+    return reading(table)(row);
   }
 
   // Tables whose changes can flip a row's visibility (the share table of a
   // private scope, the parent chain of a folder scope): regions must re-render
   // when they change — an unshare must revoke the row from the open wall.
   function accessDeps(table, out = new Set()) {
-    const a = access[table];
+    const a = judged[table];
     if (!a) return out;
     if (a.scope === "private" && a.shared) out.add(a.shared.via);
     if (a.scope === "private" && a.shared?.members) out.add(a.shared.members.table);
@@ -1134,9 +1468,9 @@ export function createStore(base = "", cfg = {}, {
   // A server-computed read's filter as far as the client states it exactly.
   // Postgres decides the result, and its casts and comparisons are not the
   // client's: a pattern or a range, a column the schema does not type, or a
-  // literal the client's carrier refuses but Postgres may cast, leaves which
-  // rows the read can hold unknown (null). A row the change does not carry a
-  // filtered column of is unknown too, and passes.
+  // literal the client's carrier refuses but Postgres may cast is left to the
+  // server. The remaining conjuncts still bound which rows can affect the read.
+  // Missing columns pass conservatively; an unparsed expression stays unknown.
   function serverPredicates(table, filter) {
     const spec = parseFilterSpec(filter);
     if (spec === null) return null;
@@ -1144,8 +1478,8 @@ export function createStore(base = "", cfg = {}, {
     for (const { col, op, value } of spec) {
       if (op === "offset") continue;
       const field = col === TXID.name ? TXID : cfg.schema?.[table]?.fields?.find(f => f.name === col);
-      if (field === undefined || cfg.carriers?.aliases?.[field.type] !== undefined) return null;
-      if (cfg.carriers?.types?.[field.type]?.json === "value") return null;
+      if (field === undefined || cfg.carriers?.aliases?.[field.type] !== undefined) continue;
+      if (cfg.carriers?.types?.[field.type]?.json === "value") continue;
       let test;
       if (op === "null") test = (v) => v == null;
       else if (op === "notnull") test = (v) => v != null;
@@ -1153,9 +1487,9 @@ export function createStore(base = "", cfg = {}, {
       else if (op === "false") test = (v) => v === false;
       else if (op === "eq" || op === "neq") {
         const typed = literal(table, col, value);
-        if (typed === undefined || typed === NOHOLD) return null;
+        if (typed === undefined || typed === NOHOLD) continue;
         test = op === "eq" ? (v) => v === typed : (v) => v != null && v !== typed;
-      } else return null;
+      } else continue;
       preds.push((row) => !(col in row) || test(row[col]));
     }
     return preds;
@@ -1163,10 +1497,14 @@ export function createStore(base = "", cfg = {}, {
   function queryPredicates(table, filter) {
     const predicates = parseFilter(filter, orderOf(table));
     if (predicates === null) return null;
-    return parseFilterSpec(filter).map(({ col, op, value }, i) => {
-      if (op !== "eq" && op !== "neq") return predicates[i];
+    return parseFilterSpec(filter).map(({ col, op, value, values }, i) => {
+      if (!["eq", "neq", "in"].includes(op)) return predicates[i];
       const type = col === TXID.name ? TXID.type : cfg.schema?.[table]?.fields?.find(f => f.name === col)?.type;
       if (cfg.carriers?.types?.[type]?.json === "value") return predicates[i];
+      if (op === "in") {
+        const members = values.map(v => literal(table, col, v));
+        return row => row[col] != null && values.some((v, n) => members[n] === undefined ? String(row[col]) === v : members[n] !== NOHOLD && row[col] === members[n]);
+      }
       const typed = literal(table, col, value);
       if (typed === undefined) return predicates[i];
       if (typed === NOHOLD) return op === "eq" ? () => false : row => row[col] != null;
@@ -1184,6 +1522,13 @@ export function createStore(base = "", cfg = {}, {
   // disqualifiers.
   const views = new Map();
   const indexed = new WeakMap();
+  // Locale collation cannot form ordered cursors; canonical dates and UUIDs share lexical order with their carrier.
+  const canonicalCollation = (table, column) => {
+    const field = cfg.schema?.[table]?.fields?.find(f => f.name === column);
+    if (field === undefined) return undefined;
+    const type = carrier().canonicalType(field.type);
+    return type === "date" || type === "uuid" ? "lexical" : undefined;
+  };
   // createIndex refuses to choose a type, and the two questions want different
   // ones: equality for a join's key, ordered for an orderBy the engine should
   // be able to stop scanning early.
@@ -1196,34 +1541,40 @@ export function createStore(base = "", cfg = {}, {
     const id = types.get(indexType);
     const existing = id === undefined ? undefined : collection.indexes.get(id);
     if (existing instanceof indexType) return;
-    const index = collection.createIndex((r) => r[column], { indexType });
+    const stringSort = indexType === BTreeIndex ? canonicalCollation(table, column) : undefined;
+    const index = collection.createIndex((r) => r[column], {
+      indexType,
+      ...(stringSort ? { options: { compareOptions: { direction: "asc", nulls: "first", stringSort } } } : {}),
+    });
     types.set(indexType, index.id);
   };
   // Debug seam, like the client above: which reads entered the graph, and
   // which fell to the snapshot path, is the first question when a region
   // re-renders more than it should.
   globalThis.__prontoViews = views;
-  function maintainedView(table, opts = {}, create = false) {
+  function maintainedView(table, opts = {}, create = false, purpose = "display") {
     const order = opts.order;
     // Views are keyed by the read they stand for, so the many nested regions
     // that share one — every row's comment probe on a screen — enter the graph
     // once between them.
-    const key = `${table}|${order ?? ""}|${opts.filter ?? ""}|${opts.select ?? ""}`;
+    const acquisition = purpose === "acquisition" && !isMaintainable([], judged[table]);
+    const key = `${acquisition ? "acquisition:" : ""}${table}|${order ?? ""}|${opts.filter ?? ""}|${opts.select ?? ""}`;
     const held = views.get(key);
     if (held !== undefined) return held;
     // A subscription or a temporary read lease owns every opened view.
     if (!create) return null;
     const collection = client.collections[table];
     if (collection === undefined) return null;
-    const spec = parseFilterSpec(opts.filter);
-    const embeds = parseSelect(opts.select);
+    const inner = order ? null : parseInnerRead(opts.filter, opts.select);
+    const spec = inner ? inner.clauses.filter(s => s.alias === "row") : parseFilterSpec(opts.filter);
+    const embeds = inner?.embeds ?? parseSelect(opts.select);
     const limit = parseLimit(opts.filter);
     // A whole read gets no view either: the collection already is that set,
     // kept current by the stream a view would be fed from, and a view over it
     // would keep its order by moving array elements, a bulk write the length
     // of the table per row (subscribe-smoke.js, "a whole-table read is served
     // by the collection").
-    if (routeOf(spec, embeds, limit) !== "view" || !isMaintainable(embeds, access[table], (t) => access[t])) return null;
+    if (routeOf(spec, embeds, limit) !== "view" || !isMaintainable(embeds, acquisition ? undefined : judged[table], (t) => judged[t])) return null;
     // A column the engine would order differently from the carrier — or not at
     // all — is left to the snapshot path, which sorts by carrier and refuses
     // what has no order. An untyped column keeps the engine's own comparison.
@@ -1240,16 +1591,41 @@ export function createStore(base = "", cfg = {}, {
     const comparable = (t, col) => profile(t, col)?.subset !== false;
     // These restrictions belong to this query, not every use of its table.
     // Null tests bind no typed value, including the PK test for completeness.
-    if (lazy(table) && spec.some(s => ["eq", "neq"].includes(s.op) && !comparable(table, s.col))) return null;
+    if (lazy(table) && spec.some(s => ["eq", "neq", "in"].includes(s.op) && !comparable(table, s.col))) return null;
     if (lazy(table) && limit !== undefined && (order ?? "").split(",").some(k => {
       const p = profile(table, k.split(".")[0]);
       return p?.subset === false || (p?.order === "text" && p.pattern === undefined);
     })) return null;
     if (embeds.some(e => lazy(e.table) && !comparable(e.table, keyOf(e.table)))) return null;
-    const clause = (row, { col, op, value }) => {
+    if (inner) {
+      if (embeds.some(e => e.cols.length === 0 || e.cols.some(col => col !== TXID.name &&
+        !cfg.schema?.[e.table]?.fields?.some(f => f.name === col)))) return null;
+      const anchor = inner.clauses.findLast(s => {
+        if (s.alias === "row") return false;
+        const source = embeds.find(e => e.alias === s.alias).table;
+        return s.col === keyOf(source) || cfg.schema?.[source]?.fields?.some(f => f.name === s.col && f.unique);
+      });
+      if (!anchor || embeds.some(e => !comparable(table, `${e.alias}_id`))) return null;
+      inner.anchor = anchor.alias;
+    }
+    if (inner && inner.clauses.some(s => {
+      const t = s.alias === "row" ? table : embeds.find(e => e.alias === s.alias).table;
+      return !comparable(t, s.col) || literal(t, s.col, s.value) === undefined || literal(t, s.col, s.value) === NOHOLD;
+    })) return null;
+    const clause = (row, { col, op, value, values }, source = table) => {
+      if (op === "in") {
+        const members = values.flatMap(v => {
+          const typed = literal(source, col, v);
+          if (typed === NOHOLD) return [];
+          if (typed !== undefined) return [typed];
+          const num = Number(v);
+          return v !== "" && String(num) === v ? [v, num] : [v];
+        });
+        return members.length ? inArray(row[col], members) : isNull(row[keyOf(table)]);
+      }
       const num = Number(value);
       const isNum = value !== "" && !Number.isNaN(num) && String(num) === value;
-      const typed = op === "eq" || op === "neq" ? literal(table, col, value) : undefined;
+      const typed = op === "eq" || op === "neq" ? literal(source, col, value) : undefined;
       // Said as a key that is null rather than as the literal, which a subset
       // would send Electric to cast and Electric would refuse.
       if (typed === NOHOLD) {
@@ -1268,116 +1644,111 @@ export function createStore(base = "", cfg = {}, {
             ? isNull(row[col])
             : not(isNull(row[col]));
     };
-    // Started as it is built, not on its first listener: a write holding a
-    // row's view waits on it with no listener at all.
-    const started = () => {
-      // Joins and capped ordering load whole collections without indexes.
-      // Check on rebuild too, before compilation: creating an index inside
-      // the query builder leaves its view unready.
-      for (const e of embeds) ensureIndex(e.table, keyOf(e.table), BasicIndex);
-      if (limit !== undefined) {
-        for (const k of (order ?? "").split(",").filter(Boolean)) {
-          ensureIndex(table, k.split(".")[0], BTreeIndex);
-        }
+    // Joins and capped ordering load whole collections without indexes.
+    // Indexes must precede compilation; creating one inside the query
+    // builder leaves its view unready.
+    for (const e of embeds) ensureIndex(e.table, keyOf(e.table), BasicIndex);
+    if (inner) for (const e of embeds) ensureIndex(table, `${e.alias}_id`, BasicIndex);
+    if (limit !== undefined) {
+      for (const k of (order ?? "").split(",").filter(Boolean)) {
+        ensureIndex(table, k.split(".")[0], BTreeIndex);
       }
-      const view = createLiveQueryCollection({
-        query: (q) => {
-          let built = q.from({ row: collection });
-          for (const s of spec) built = built.where(({ row }) => clause(row, s));
+    }
+    const view = createLiveQueryCollection({
+      query: (q) => {
+        // Left + a joined-row presence test is inner, but preserves scoped demand
+        // from the filtered anchor. A native inner join can choose an unfiltered
+        // base as its acquisition root and request the entire table.
+        const anchor = inner && embeds.find(e => e.alias === inner.anchor);
+        let built = anchor ? q.from({ [anchor.alias]: client.collections[anchor.table] }) : q.from({ row: collection });
+        if (anchor) {
+          for (const s of inner.clauses.filter(s => s.alias === anchor.alias)) {
+            built = built.where(refs => clause(refs[anchor.alias], s, anchor.table));
+          }
+          built = built.join({ row: collection }, refs => eq(refs[anchor.alias][keyOf(anchor.table)], refs.row[`${anchor.alias}_id`]), "left");
+          built = built.where(({ row }) => not(isUndefined(row)));
+        }
+        for (const s of spec) built = built.where(({ row }) => clause(row, s));
 
-          for (const k of (order ?? "").split(",").filter(Boolean)) {
-            const [col, dir] = k.split(".");
-            built = built.orderBy(({ row }) => row[col], dir === "desc" ? "desc" : "asc");
+        for (const k of (order ?? "").split(",").filter(Boolean)) {
+          const [col, dir] = k.split(".");
+          const direction = dir === "desc" ? "desc" : "asc";
+          const stringSort = canonicalCollation(table, col);
+          built = built.orderBy(({ row }) => row[col], stringSort ? { direction, stringSort } : direction);
+        }
+        if (limit !== undefined) built = built.limit(limit);
+        if (embeds.length === 0) return built;
+        // Ordinary embeds retain unmatched base rows; !inner excludes the
+        // absent namespace, not nullable fields of a present joined row.
+        for (const e of embeds) {
+          if (e === anchor) continue;
+          built = built.join(
+            { [e.alias]: client.collections[e.table] },
+            (refs) => eq(refs.row[`${e.alias}_id`], refs[e.alias][keyOf(e.table)]),
+            "left",
+          );
+          if (inner) built = built.where(refs => not(isUndefined(refs[e.alias])));
+          for (const s of inner?.clauses.filter(s => s.alias === e.alias) ?? []) {
+            built = built.where(refs => clause(refs[e.alias], s, e.table));
           }
-          if (limit !== undefined) built = built.limit(limit);
-          if (embeds.length === 0) return built;
-          // A flat FK embed is a left join on `<alias>_id`, and left is what
-          // makes an unmatched row bind blank instead of vanishing — the same
-          // thing the snapshot path means by a null embed.
+        }
+        // The row the region binds: every base column, plus each embed under
+        // the name it is addressed by.
+        return built.select((refs) => {
+          const out = { ...refs.row };
           for (const e of embeds) {
-            built = built.join(
-              { [e.alias]: client.collections[e.table] },
-              (refs) => eq(refs.row[`${e.alias}_id`], refs[e.alias][keyOf(e.table)]),
-              "left",
-            );
+            out[e.alias] = Object.fromEntries(e.cols.map((col) => [col, refs[e.alias][col]]));
           }
-          // The row the region binds: every base column, plus each embed under
-          // the name it is addressed by.
-          return built.select((refs) => {
-            const out = { ...refs.row };
-            for (const e of embeds) {
-              out[e.alias] = Object.fromEntries(e.cols.map((col) => [col, refs[e.alias][col]]));
-            }
-            return out;
-          });
-        },
-      });
-      view.startSyncImmediate();
-      return view;
-    };
+          return out;
+        });
+      },
+    });
     const sources = [[table, collection], ...embeds.map((e) => [e.table, client.collections[e.table]])];
     const entry = {
-      view: started(),
-      // Held by each subscription standing on the view, each read waiting on
-      // it and each write holding its row: a view released while a read waits
-      // would never settle, and the region awaiting that read would hold its
-      // refresh, and every parent's, for good.
-      refs: 0,
+      view,
       // The subset failure charged to this view, as {table, error, refused}: a
       // load of one of its sources failed while it was loading, so it may hold
-      // a partial set. TanStack does not say which subscription a load was
-      // for, so a failure landing while two views of one table load is charged
-      // to both; a rebuild re-asks for what each needs. A refusal stays; any
-      // other failure is cleared by the rebuild `retry` schedules.
+      // a partial set. The source failure callback names no subscription,
+      // so a failure landing while two views of one table load is charged
+      // to both; a reload re-asks for what each needs. A refusal stays; any
+      // other failure is cleared by the reload `retry` schedules.
       failure: undefined,
-      // The pending rebuild after a failure in transit, and the rebuilds since
+      // The pending reload after a failure in transit, and the retries since
       // the view last settled, which double the pause before the next.
       retrying: undefined,
       attempts: 0,
-      // Who stands on the view: each is attached again to the view a rebuild
-      // replaces it with.
-      attached: new Set(),
-      // settled() checks waiting on it, rechecked when it is rebuilt.
       waiters: new Set(),
-      attach(fn) {
-        const a = { fn, stop: fn(entry.view) };
-        entry.attached.add(a);
-        return () => {
-          a.stop();
-          entry.attached.delete(a);
-        };
-      },
-      acquire() {
-        entry.refs += 1;
-        return entry;
-      },
-      release() {
-        entry.refs -= 1;
-        if (entry.refs > 0) return;
+      dispose() {
+        if (views.get(key) !== entry) return;
         views.delete(key);
         clearTimeout(entry.retrying);
         for (const off of offs) off();
-        entry.view.cleanup();
+        return entry.view.cleanup();
       },
-      // A view whose subset failed holds what it held when it failed, and
-      // nothing asks for the rest again; a view built afresh does.
-      rebuild() {
-        const old = entry.view;
-        for (const a of entry.attached) a.stop();
+      // Reload retains query identity and observers; policy owns only backoff
+      // and the distinction between a transport failure and a refused predicate.
+      reloading: false,
+      reload() {
+        entry.reloading = true;
         entry.failure = undefined;
-        entry.view = started();
-        for (const a of entry.attached) a.stop = a.fn(entry.view);
-        old.cleanup();
-        for (const check of [...entry.waiters]) check();
+        entry.view.reload().then(() => {
+          entry.reloading = false;
+          if (entry.failure !== undefined) return entry.retry(entry.failure);
+          for (const check of [...entry.waiters]) check();
+        }, (error) => {
+          entry.reloading = false;
+          entry.failure ??= { table, error, refused: refusal(error) };
+          entry.retry(entry.failure);
+        });
       },
-      // A failure in transit is said, and the view rebuilt after a pause,
+      // A failure in transit is said, and the view reloaded after a pause,
       // while every read waiting on it goes on waiting: the read's own
       // backoff is the screen's, a network-error and seconds per miss, where
-      // a load asked again costs one request. Once the rebuilds run out the
+      // a load asked again costs one request. Once the retries run out the
       // failure is the reads', and the next read starts them over.
       retry(failure) {
-        if (entry.retrying !== undefined) return;
-        if (exhausted(entry)) {
+        if (entry.view.subscriberCount === 0 || entry.retrying !== undefined) return;
+        if (entry.failure.refused || exhausted(entry)) {
           for (const check of [...entry.waiters]) check();
           return;
         }
@@ -1386,14 +1757,14 @@ export function createStore(base = "", cfg = {}, {
         entry.retrying = setTimeout(() => {
           entry.retrying = undefined;
           entry.attempts += 1;
-          entry.rebuild();
+          entry.reload();
         }, pause);
       },
       // Whether the view holds every row it stands for: ready, loading no
       // subset, and charged with no failure. A view that does has spent its
-      // rebuilds.
+      // retries.
       complete() {
-        if (entry.failure !== undefined || !entry.view.isReady() || entry.view.isLoadingSubset) return false;
+        if (entry.reloading || entry.failure !== undefined || !entry.view.isReady() || entry.view.isLoadingSubset) return false;
         entry.attempts = 0;
         return true;
       },
@@ -1402,9 +1773,12 @@ export function createStore(base = "", cfg = {}, {
       c.utils.onSubsetFailure((error) => {
         if (!entry.view.isLoadingSubset || entry.failure !== undefined) return;
         entry.failure = { table: t, error, refused: refusal(error) };
-        if (!entry.failure.refused) entry.retry(entry.failure);
+        if (!entry.reloading && !entry.failure.refused) entry.retry(entry.failure);
       })
     );
+    offs.push(view.on("subscribers:change", ({ subscriberCount }) => {
+      if (subscriberCount === 0) entry.dispose();
+    }));
     views.set(key, entry);
     return entry;
   }
@@ -1414,31 +1788,34 @@ export function createStore(base = "", cfg = {}, {
    * loading no subset, the lazy side of a join included. Built on the
    * collection's public readiness and its `loadingSubset:change` event alone.
    *
-   * Not toArrayWhenReady: it answers as soon as the view holds any row, and an
-   * lazy view holds rows while its subset is still arriving — the first
-   * read would render a partial list as if it were the whole one.
+   * toArrayWhenReady covers initial readiness, not subsequent joined demand.
    *
    * A view that failed rejects, and so does one whose subset was refused: the
    * program asking for a predicate that cannot be stated, which no retry
    * repairs, is a ProgramError naming the table. A subset that failed in
-   * transit is asked again (`retry`), and the read waits on the rebuilt view
-   * until the rebuilds run out.
+   * transit is asked again (`retry`), and the read waits on the reloaded view
+   * until the retries run out.
    */
-  function settled(entry) {
+  function settled(entry, signal) {
+    signal?.throwIfAborted();
     if (exhausted(entry)) {
       entry.attempts = 0;
-      entry.rebuild();
+      entry.reload();
     }
     return new Promise((resolve, reject) => {
       const { view } = entry;
       const offs = [];
+      let finished = false;
+      const abort = () => done(reject, signal.reason);
       const done = (settle, value) => {
+        if (finished) return;
+        finished = true;
+        signal?.removeEventListener("abort", abort);
         entry.waiters.delete(check);
         for (const off of offs.splice(0)) off();
         settle(value);
       };
       function check() {
-        if (entry.view !== view) return done(resolve, settled(entry));
         const failure = entry.failure;
         if (failure?.refused) {
           return done(reject, new ProgramError(`the stack refused a subset of ${failure.table}: ${failure.error.message}`));
@@ -1446,19 +1823,20 @@ export function createStore(base = "", cfg = {}, {
         if (exhausted(entry)) {
           return done(reject, new Error(`a subset of ${failure.table} failed ${RETRY_ATTEMPTS + 1} times in a row: ${failure.error?.message ?? failure.error}`, { cause: failure.error }));
         }
-        if (failure !== undefined) return;
+        if (failure !== undefined || entry.reloading) return;
         if (view.status === "error") return done(reject, new Error(`a view of ${view.id} failed`));
         if (view.status === "cleaned-up") return done(reject, new Error(`a view of ${view.id} was cleaned up while a read waited on it`));
         if (entry.complete()) done(resolve);
       }
+      signal?.addEventListener("abort", abort, { once: true });
       entry.waiters.add(check);
       offs.push(view.on("loadingSubset:change", check), view.on("status:change", check));
-      view.onFirstReady(check);
+      offs.push(view.onFirstReady(check));
       check();
     });
   }
-  /** A failure in transit the view's rebuilds ran out on: the reads' now. */
-  const exhausted = (entry) => entry.failure !== undefined && !entry.failure.refused && entry.attempts >= RETRY_ATTEMPTS;
+  /** A failure in transit the view's retries ran out on: the reads' now. */
+  const exhausted = (entry) => !entry.reloading && entry.failure !== undefined && !entry.failure.refused && entry.attempts >= RETRY_ATTEMPTS;
   /** A refusal of the subset itself, which every retry would meet again: a
    * 400 whose `errors.subset` names the parameter, as Electric, the stack's
    * gate and the page's cluster answer one. Anything else may be answered on
@@ -1494,12 +1872,13 @@ export function createStore(base = "", cfg = {}, {
   function projectNow(table, rows) {
     const p = foldSinks.get(table);
     if (p === undefined || rows.length === 0 || p.pair === undefined) return rows;
+    if (deferPrivateReads() && (!subjectlessReadable(p.from) || !subjectlessReadable(p.pair.table))) return rows;
     const source = client.collections[p.from];
     if (source === undefined) return rows;
     whole(p.from, `the fold projection of ${table}`);
     whole(p.pair.table, `the fold projection of ${table}`);
     const pairs = client.collections[p.pair.table];
-    return rows.map((sinkRow) => {
+    return seeing(() => rows.map((sinkRow) => {
       const k = sinkRow[p.key];
       // One row per natural key: the unique index says the reader holds at
       // most one, and the newest wins.
@@ -1516,11 +1895,26 @@ export function createStore(base = "", cfg = {}, {
       // The projected column is the one the fold DECLARES; the interpreter is
       // generic and must never name an app's column.
       return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid) + intent };
-    });
+    }));
   }
 
-  const query = async (table, order, opts = {}) =>
-    projectNow(table, await read(table, order, opts));
+  const query = async (table, order, opts = {}, signal) => {
+    signal?.throwIfAborted();
+    if (cfg.flags && table === "flags") {
+      await waitForFlags(signal);
+      return flagRows(opts);
+    }
+    const { captureRead, ...readOpts } = opts ?? {};
+    const deferred = deferPrivateReads() && needsSessionForRead(table, readOpts);
+    // Bind capture to the render that asked, before an asynchronous read can
+    // outlive it. The browser applies its own reader-specific fold projection.
+    const capture = !deferred && local[table] === undefined
+      ? (captureRead ?? cfg.captureRead)?.(`${crud(table)}?${search(order ?? readOpts.order, readOpts)}`)
+      : undefined;
+    const rows = deferred ? [] : await withSignal(read(table, order, readOpts, signal), signal);
+    if (!rows.fillsIn) capture?.(rows);
+    return projectNow(table, rows);
+  };
 
   // Server reads as the tab last read them, by reader and address: a later
   // read of the same address answers from here at once, as a view answers
@@ -1532,7 +1926,7 @@ export function createStore(base = "", cfg = {}, {
   //
   // A tab's alone: the server terminal renders every document from one store,
   // where a kept answer would grow with every address rendered and answer a
-  // later render without the request its document has to record and carry
+  // later render without the answer its document has to record and carry
   // (render.ts sets keepReads: false). Each map keeps the KEPT_READS answers
   // used last.
   const keepsReads = cfg.keepReads !== false;
@@ -1547,15 +1941,7 @@ export function createStore(base = "", cfg = {}, {
   // A guest session minted while adopting a served document is the same reader
   // before and after its token settles: keying on token() alone would orphan
   // every read answered from #pronto-reads before POST /auth/guest returned.
-  let initialGuestToken = null;
-  const readerKey = () => {
-    const t = token();
-    if (servedToReader && guest()) {
-      if (t && initialGuestToken === null) initialGuestToken = t;
-      if (!t || t === initialGuestToken) return "guest";
-    }
-    return t ?? "";
-  };
+  const readerKey = () => canServeReads() ? "guest" : token() ?? "";
   const recallKey = (table, order, opts) => `${readerKey()} ${table} ${JSON.stringify([order ?? null, opts.filter ?? null, opts.select ?? null])}`;
   function keep(memo, key, entry) {
     memo.delete(key);
@@ -1579,51 +1965,13 @@ export function createStore(base = "", cfg = {}, {
     if (opts.current || opts.confirmed) return undefined;
     const last = kept(recalled, key);
     const carried = last !== undefined || !keepsReads ? undefined : kept(answered, memoKey(`${crud(table)}?${search(order, opts)}`));
-    if (last === undefined && carried === undefined) return undefined;
+    if (last === undefined && carried === undefined) {
+      if (!opts.fillsIn) return undefined;
+      stoodIn.add(key);
+      return Object.assign([], { fillsIn: true });
+    }
     stoodIn.add(key);
     return last !== undefined ? [...last.rows] : JSON.parse(carried.body);
-  }
-  // A first read has no stand-in, and a view's load is a chain of trips the
-  // screen sat hidden behind. One trip to the server answers it, unless the
-  // view settles first, and the view takes over either way. A failed trip
-  // leaves the read to the view, which says so if it fails too. A table this
-  // tab has written waits for the view, whose rows include what the server may
-  // not have yet.
-  //
-  // The trip holds the views until they settle and is shared until then. A
-  // reader answered early lets go of its view, and a fold's read has no other
-  // holder: each wake rebuilt the view, found it loading and asked again, some
-  // two hundred requests to reopen a deck.
-  const trips = new Map();
-  async function oneTrip(key, table, order, opts, views) {
-    if (opts.fillsIn && !opts.current) {
-      stoodIn.add(key);
-      const empty = [];
-      empty.fillsIn = true;
-      return empty;
-    }
-    if (!keepsReads || opts.perRow) return undefined;
-    const tables = readDeps(table, opts);
-    if ([...tables].some((t) => (generation.get(t) ?? 0) > 0)) return undefined;
-    const url = `${crud(table)}?${search(order, opts)}`;
-    const address = memoKey(url);
-    const loaded = () => Promise.all(views.map((view) => settled(view))).then(() => undefined, () => undefined);
-    let trip = trips.get(address);
-    if (trip === undefined) {
-      const before = generations(tables);
-      trip = fetchServer(url).then((answer) => (generations(tables) === before ? answer : undefined), () => undefined);
-      trips.set(address, trip);
-      const releases = views.map((view) => lease(view));
-      loaded().finally(() => {
-        trips.delete(address);
-        for (const release of releases) release();
-      });
-    }
-    const answer = await Promise.race([trip, loaded()]);
-    if (answer === undefined) return undefined;
-    keep(answered, address, { body: answer.body, tables, refreshing: null, served: false, servedAt: null });
-    if (!opts.current) stoodIn.add(key);
-    return JSON.parse(answer.body);
   }
   function recall(key, table, opts, rows) {
     stoodIn.delete(key);
@@ -1658,20 +2006,12 @@ export function createStore(base = "", cfg = {}, {
   }
   function dropHeldServed(url) {
     const held = answered.get(memoKey(url));
-    if (held?.served) {
-      held.served = false;
-      held.servedAt = null;
-    }
+    if (held) held.servedAt = null;
     dropServedRead(url);
   }
   function clearRemoteServed() {
     clearAllServed();
-    for (const entry of answered.values()) {
-      if (entry.served) {
-        entry.served = false;
-        entry.servedAt = null;
-      }
-    }
+    for (const entry of answered.values()) entry.servedAt = null;
   }
   function refresh(key, url, held) {
     if (held.refreshing) return;
@@ -1742,7 +2082,7 @@ export function createStore(base = "", cfg = {}, {
    * store whose page minted its guest takes them, while that guest reads;
    * an address the tab already answers keeps its own. */
   function seedReads(reads, opts) {
-    if (!keepsReads || !servedToReader || !guest()) return;
+    if (!keepsReads || !canServeReads()) return;
     const at = opts?.at;
     let pageReads;
     if (at !== undefined && reads.size > 0) {
@@ -1771,16 +2111,17 @@ export function createStore(base = "", cfg = {}, {
         pageReads.set(readKey(address, at), body);
         if (globalThis.location?.href === at) answered.delete(key);
       } else if (!answered.has(key)) {
-        keep(answered, key, { body, tables, refreshing: null, served: false, servedAt: null });
+        keep(answered, key, { body, tables, refreshing: null, servedAt: null });
       }
       notifySeeded(key);
     }
   }
 
   const isServedAtPage = (at) =>
-    Boolean(at && servedToReader && guest() && at === globalThis.location?.href && (at === servedAt || prefetchedPages.has(at)));
+    Boolean(at && canServeReads() && at === globalThis.location?.href && (at === adoption?.page || prefetchedPages.has(at)));
 
-  async function readServer(table, order, opts) {
+  async function readServer(table, order, opts, signal) {
+    signal?.throwIfAborted();
     if (posed.has(table) && (requestOnly(table) || client.collections[table] === undefined)) {
       const preds = parseFilter(opts.filter, orderOf(table));
       if (preds === null) {
@@ -1804,23 +2145,23 @@ export function createStore(base = "", cfg = {}, {
     const url = `${crud(table)}?${search(order, opts)}`;
     const key = memoKey(url);
     // Absence can trigger a state transition; a document snapshot cannot prove it.
-    if (opts.confirmed) return requestRows(url, { cache: "no-store" });
+    if (opts.confirmed) return withSignal(requestRows(url, { cache: "no-store" }), signal);
     if (!hasServedRead(url) && !(keepsReads && answered.has(key))) {
-      await awaitSeedForUrl(url);
+      await withSignal(awaitSeedForUrl(url), signal);
+      signal?.throwIfAborted();
     }
     const fromServed = hasServedRead(url);
     const held = keepsReads ? kept(answered, key) : undefined;
     if (!keepsReads || opts.current) {
-      if (held?.served && isServedAtPage(held.servedAt) && !fromServed) {
-        held.served = false;
+      if (held && isServedAtPage(held.servedAt) && !fromServed) {
         held.servedAt = null;
         return JSON.parse(held.body);
       }
-      return (await fetchServer(url)).rows;
+      return (await withSignal(fetchServer(url), signal)).rows;
     }
     // Each answer is its own copy: a reader may sort or edit what it is given.
     if (held !== undefined && (!fromServed || isServedAtPage(held.servedAt))) {
-      if (requestOnly(table) || !held.served || !isServedAtPage(held.servedAt)) {
+      if (requestOnly(table) || !isServedAtPage(held.servedAt)) {
         refresh(key, url, held);
       }
       return JSON.parse(held.body);
@@ -1828,8 +2169,8 @@ export function createStore(base = "", cfg = {}, {
     const at = fromServed ? globalThis.location?.href ?? null : null;
     const tables = readDeps(table, opts);
     const before = generations(tables);
-    const { rows, body } = await fetchServer(url);
-    if (generations(tables) === before) keep(answered, key, { body, tables, refreshing: null, served: fromServed, servedAt: at });
+    const { rows, body } = await withSignal(fetchServer(url), signal);
+    if (generations(tables) === before) keep(answered, key, { body, tables, refreshing: null, servedAt: at });
     return rows;
   }
 
@@ -1838,7 +2179,13 @@ export function createStore(base = "", cfg = {}, {
   /** One read of a screen not on show yet, kept for the page at `at` as a document's would be,
    * and with the reader's own token, so it holds for any reader. */
   async function readAhead(table, order, opts, at) {
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return;
     if (!keepsReads || local[table] !== undefined || answersLocally(table, order, opts)) return;
+    if (!requestOnly(table) && routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) !== "server") {
+      await readSynced(table, order, { ...opts, current: true });
+      notifySeeded(memoKey(`${crud(table)}?${search(order, opts)}`));
+      return;
+    }
     const url = `${crud(table)}?${search(order, opts)}`;
     const tables = readDeps(table, opts);
     const before = generations(tables);
@@ -1862,22 +2209,35 @@ export function createStore(base = "", cfg = {}, {
         !hasServedRead(url) && !(keepsReads && answered.has(memoKey(url))) &&
         !answersLocally(table, order, opts)) return "seed";
     const heldAnswer = keepsReads ? (touch ? kept(answered, memoKey(url)) : answered.get(memoKey(url))) : undefined;
-    const servedForPage = !opts.confirmed && (hasServedRead(url) || Boolean(heldAnswer?.served && isServedAtPage(heldAnswer.servedAt)));
+    const servedForPage = !opts.confirmed && (hasServedRead(url) || isServedAtPage(heldAnswer?.servedAt));
     if (requestOnly(table) || (servedForPage && !recalled.has(rKey))) return "server";
     return "tab";
   }
 
-  async function read(table, order, opts = {}) {
+  async function read(table, order, opts = {}, signal) {
+    signal?.throwIfAborted();
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return [];
     order ??= opts.order;
     const url = `${crud(table)}?${search(order, opts)}`;
     const rKey = recallKey(table, order, opts);
     let by = owner(table, order, opts, true);
     if (by === "seed") {
-      await awaitSeedForUrl(url);
+      await withSignal(awaitSeedForUrl(url), signal);
+      signal?.throwIfAborted();
       by = owner(table, order, opts, true);
     }
-    if (by === "server") return readServer(table, order, opts);
-    await Promise.all([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)].map(ensurePrepared));
+    if (by === "server") {
+      const rows = await readServer(table, order, opts, signal);
+      if (!requestOnly(table) && !opts.confirmed && routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) !== "server") return recall(rKey, table, opts, rows);
+      return rows;
+    }
+    return readSynced(table, order, opts, signal);
+  }
+
+  async function readSynced(table, order, opts, signal) {
+    const rKey = recallKey(table, order, opts);
+    await withSignal(Promise.all([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)].map(ensurePrepared)), signal);
+    signal?.throwIfAborted();
     // A read the engine already maintains needs no re-derivation: the view is
     // the filter and the order, kept current by the deltas that woke us.
     const held = maintainedView(table, { ...opts, order }, lazy(table));
@@ -1886,9 +2246,9 @@ export function createStore(base = "", cfg = {}, {
       const release = lease(held);
       try {
         if (!held.complete()) {
-          const shown = standIn(key, table, order, opts) ?? await oneTrip(key, table, order, opts, [held]);
+          const shown = standIn(key, table, order, opts);
           if (shown !== undefined) return shown;
-          await settled(held);
+          await settled(held, signal);
         }
         return recall(key, table, opts, held.view.toArray);
       } finally {
@@ -1896,7 +2256,7 @@ export function createStore(base = "", cfg = {}, {
       }
     }
     if (routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) === "server") {
-      return readServer(table, order, opts);
+      return readServer(table, order, opts, signal);
     }
     const preds = queryPredicates(table, opts.filter);
     const embeds = preds !== null ? parseSelect(opts.select) : null;
@@ -1910,13 +2270,13 @@ export function createStore(base = "", cfg = {}, {
         const demands = snapshotDemands(table, opts);
         for (const entry of demands) releases.push(lease(entry));
         if (demands.some(entry => !entry.complete())) {
-          const shown = standIn(key, table, order, opts) ?? await oneTrip(key, table, order, opts, demands);
+          const shown = standIn(key, table, order, opts);
           if (shown !== undefined) return shown;
         }
-        await Promise.all([
+        await withSignal(Promise.all([
           ...snapshotTables(table, opts).filter(t => !lazy(t)).map(t => wholeCollection(t, `a read of ${table}`)),
-          ...demands.map(entry => settled(entry)),
-        ]);
+          ...demands.map(entry => settled(entry, signal)),
+        ]), signal);
         return recall(key, table, opts, localRows(table, order, opts, c, preds, embeds));
       } finally {
         for (const release of releases) release();
@@ -1924,15 +2284,18 @@ export function createStore(base = "", cfg = {}, {
     }
     // Server-computed read: fts, embed-path filter, or untranslatable
     // select/filter.
-    return readServer(table, order, opts);
+    return readServer(table, order, opts, signal);
   }
 
   // A read evaluated over the collection as it stands.
   function localRows(table, order, opts, c, preds, embeds) {
+    return seeing(() => localRowsSeen(table, order, opts, c, preds, embeds));
+  }
+  function localRowsSeen(table, order, opts, c, preds, embeds) {
     const all = c.toArray;
     // The snapshot is a fresh array, so it is sorted in place, and copied
     // only where a predicate, a cap or an embed makes a different one.
-    const rows = access[table] === undefined && preds.length === 0
+    const rows = judged[table] === undefined && preds.length === 0
       ? all
       : all.filter((r) => visible(table, r) && preds.every((p) => p(r)));
     if (order) rows.sort(compareBy(order, orderOf(table)));
@@ -1978,7 +2341,11 @@ export function createStore(base = "", cfg = {}, {
   // its own writes included before the server has accepted them; undefined
   // where only a trip could answer it.
   function answer(table, order, opts = {}) {
+    if (cfg.flags && table === "flags") {
+      return flagRows(opts);
+    }
     order ??= opts.order;
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) return projectNow(table, []);
     if (owner(table, order, opts) !== "tab") return undefined;
     const rows = fromTab(table, order, opts);
     return rows === undefined ? undefined : projectNow(table, rows);
@@ -1988,6 +2355,7 @@ export function createStore(base = "", cfg = {}, {
   // read only from the server, nor a read the server computes (a text search,
   // a join the tab cannot make).
   function answers(table, opts = {}) {
+    if (cfg.flags && table === "flags") return true;
     if (requestOnly(table) || client.collections[table] === undefined) return false;
     if (routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) === "server") return false;
     const preds = queryPredicates(table, opts.filter);
@@ -1999,12 +2367,11 @@ export function createStore(base = "", cfg = {}, {
   // table being prepared. Zero says no such sync or preparation is in
   // progress, not that every table answers. A collection no read has opened
   // has not begun, so it is not counted; a lazy table's views are its reads'.
-  // A table a grant reaches is a union of shapes, ready with its base, so a
-  // grant's shape still loading is asked of the union's sources. A failed
+  // A failed
   // preparation is not in progress, and the table does not answer either
   // until its next use prepares it again. A table posed into (pose, the
   // fixture seam) is marked ready, so it is not counted whether or not its
-  // snapshot, or a grant's, arrived: zero after a pose does not say the tab
+  // snapshot arrived: zero after a pose does not say the tab
   // holds the server's rows. A provisional session's collections are marked
   // ready empty by mecha's client, so they count as local from the start.
   function syncing() {
@@ -2012,8 +2379,7 @@ export function createStore(base = "", cfg = {}, {
     for (const t of tables) {
       if (lazy(t) || requestOnly(t) || posed.has(t)) continue;
       const c = client.collections[t];
-      const shapes = [c, ...(c?.utils?.sources?.() ?? [])];
-      if (shapes.some((s) => s?.status === "loading") || (preparedAt.has(t) && !prepared.has(t))) n++;
+      if (c?.status === "loading" || (preparedAt.has(t) && !prepared.has(t))) n++;
     }
     return n;
   }
@@ -2072,6 +2438,11 @@ export function createStore(base = "", cfg = {}, {
     for (const wake of queued) wake();
     return queued.length;
   }
+  /** Subscription wakes posted and not yet run: a write has landed and a
+   * reader it moves has not been told. */
+  function wakes() {
+    return notifications.size;
+  }
 
   /**
    * One wake per burst, carrying what the burst named.
@@ -2087,7 +2458,6 @@ export function createStore(base = "", cfg = {}, {
    * re-hydrating nested regions nothing will ever stop.
    */
   function coalesce(fn, holding = () => false) {
-    let scheduled = false;
     let stopped = false;
     let batch = [];
     let unattributed = false;
@@ -2095,7 +2465,6 @@ export function createStore(base = "", cfg = {}, {
     const wake = () => {
       cancel?.();
       notifications.delete(wake);
-      scheduled = false;
       if (stopped || (batch.length === 0 && !unattributed)) return;
       if (holding()) return;
       const changes = unattributed ? undefined : batch;
@@ -2104,8 +2473,7 @@ export function createStore(base = "", cfg = {}, {
       fn(changes);
     };
     const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
+      if (stopped || notifications.has(wake)) return;
       notifications.add(wake);
       cancel = enqueue(wake);
     };
@@ -2134,7 +2502,6 @@ export function createStore(base = "", cfg = {}, {
         unattributed = false;
         cancel?.();
         notifications.delete(wake);
-        scheduled = false;
       },
       stop: () => {
         stopped = true;
@@ -2145,8 +2512,44 @@ export function createStore(base = "", cfg = {}, {
   }
 
   function subscribe(table, fn, opts = {}) {
+    if (cfg.flags && (table === "flags" || opts.reads?.includes("flags"))) {
+      const wake = () => fn();
+      const stops = [];
+      const reads = (opts.reads ?? []).filter(t => t !== "flags");
+      if (table === "flags") {
+        for (const dependency of new Set(reads)) stops.push(subscribe(dependency, wake));
+      } else {
+        stops.push(subscribe(table, fn, { ...opts, reads }));
+      }
+      if (liveFlags) {
+        flagListeners.add(wake);
+        stops.push(subscribe("pronto_client_flags", wake));
+      }
+      return () => { flagListeners.delete(wake); for (const stop of stops) stop(); };
+    }
+    if (deferPrivateReads() && needsSessionForRead(table, opts)) {
+      if (!ensureWriteSession) return () => {};
+      let stopped = false;
+      let stop = () => {};
+      const waiter = () => {
+        if (stopped || !token()) return;
+        stop = subscribe(table, fn, opts);
+        fn();
+      };
+      visitorWaiters.add(waiter);
+      return () => {
+        stopped = true;
+        visitorWaiters.delete(waiter);
+        stop();
+      };
+    }
     const readDeps = [...new Set(opts.reads ?? [])].filter((t) => t !== table);
     const syncedReadDeps = readDeps.filter((t) => !requestOnly(t));
+    // Local controls can change a query address, not the server's answer at
+    // that address. Embedded and declared remote dependencies still invalidate.
+    const remoteInputs = [table, ...embedDeps(opts.select, table, cfg.schema), ...readDeps, ...foldSourceOf(table)]
+      .some(t => local[t] === undefined);
+    const invalidate = () => { if (remoteInputs) clearRemoteServed(); };
     if (requestOnly(table)) {
       // A completed local command requests a fresh read. It does not open a
       // remote subscription or react to another session's writes.
@@ -2174,9 +2577,26 @@ export function createStore(base = "", cfg = {}, {
         stop();
       };
     };
+    const deferPrivateDep = (t, start, onReady) => {
+      if (!deferPrivateReads() || subjectlessReadable(t)) return afterSession(start);
+      if (!ensureWriteSession) return () => {};
+      let stopped = false;
+      let stop = () => {};
+      const waiter = () => {
+        if (stopped || !token()) return;
+        stop = start();
+        onReady?.();
+      };
+      visitorWaiters.add(waiter);
+      return () => {
+        stopped = true;
+        visitorWaiters.delete(waiter);
+        stop();
+      };
+    };
     const watchDep = (t, onWake) =>
       local[t] === undefined
-        ? afterSession(() => watch(client.collections[t], onWake))
+        ? deferPrivateDep(t, () => watch(client.collections[t], onWake), onWake)
         : watch(client.collections[t], onWake);
     if (pendingSession && !token()) {
       const others = [
@@ -2193,7 +2613,7 @@ export function createStore(base = "", cfg = {}, {
     // from a predicate over one table's raw change set. Nothing else needs
     // watching: a row leaving the filter, a row entering it, and a row moving
     // in the order all arrive here and nowhere else.
-    const view = maintainedView(table, opts, true)?.acquire() ?? null;
+    const view = maintainedView(table, opts, true);
     const demands = view === null ? snapshotDemands(table, opts) : [];
     const releaseDemands = demands.map(lease);
     // While the view loads a subset — its own rows, or the lazy side of a join
@@ -2201,23 +2621,26 @@ export function createStore(base = "", cfg = {}, {
     // embedded row has not arrived binds the embed blank. Its wakes wait for
     // the load to end, and go out together then.
     const loading = view === null ? demands : [view];
-    const wakes = coalesce(fn, () => loading.some(entry => entry.view.isLoadingSubset));
+    const wakes = coalesce(fn, () => loading.some(entry => !entry.complete()));
     const loaded = () => (stoodIn.has(recallKey(table, opts.order, opts)) ? wakes.widened() : wakes.released());
-    const unloads = demands.map(entry => entry.attach(v => v.on("loadingSubset:change", event => {
-      if (!event.isLoadingSubset) loaded();
-    })));
+    const unloads = demands.map(entry => {
+      entry.waiters.add(loaded);
+      const off = entry.view.on("loadingSubset:change", event => {
+        if (!event.isLoadingSubset) loaded();
+      });
+      return () => { off(); entry.waiters.delete(loaded); };
+    });
     if (view !== null) {
       // Through watch, for the same reason a raw collection is: a region
       // joining a view another already holds subscribes after the view has
       // its rows, and would otherwise never hear one of them go.
-      // The view a rebuild replaces is the one listened to from then on.
       const url = `${crud(table)}?${search(opts.order, opts)}`;
       let initialSubset = true;
       const settleServed = (v) => {
         if (!initialSubset) return false;
         initialSubset = false;
         const held = answered.get(memoKey(url));
-        if (held?.served) {
+        if (held?.servedAt) {
           dropHeldServed(url);
           const rows = v.toArray;
           recall(recallKey(table, opts.order, opts), table, opts, rows);
@@ -2225,42 +2648,47 @@ export function createStore(base = "", cfg = {}, {
             wakes.discard();
             return true;
           }
-          clearRemoteServed();
+          invalidate();
           return false;
         }
         return false;
       };
-      const stop = view.attach((v) => {
-        const unwatch = watch(v, (changes) => {
-          if (Array.isArray(changes)) wakes.named(changes);
-          else wakes.widened();
-          if (!v.isLoadingSubset) {
-            if (!settleServed(v)) clearRemoteServed();
-          }
-        });
-        const unload = v.on("loadingSubset:change", (event) => {
-          if (event.isLoadingSubset) return;
-          if (settleServed(v)) return;
-          loaded();
-        });
-        if (!v.isLoadingSubset && view.complete()) {
-          const hadServed = Boolean(answered.get(memoKey(url))?.served);
-          if (!settleServed(v) && hadServed) {
-            wakes.widened();
-          }
-        }
-        return () => {
-          unwatch();
-          unload();
-        };
+      const v = view.view;
+      let changedDuringReload = false;
+      const unwatch = watch(v, (changes) => {
+        if (Array.isArray(changes)) wakes.named(changes);
+        else wakes.widened();
+        if (view.complete()) {
+          if (!settleServed(v)) invalidate();
+        } else if (view.reloading) changedDuringReload = true;
       });
+      const settledView = () => {
+        if (!view.complete()) return;
+        const unchangedServed = settleServed(v);
+        if (changedDuringReload && !unchangedServed) invalidate();
+        changedDuringReload = false;
+        if (!unchangedServed) loaded();
+      };
+      const unload = v.on("loadingSubset:change", settledView);
+      view.waiters.add(settledView);
+      if (!v.isLoadingSubset && view.complete()) {
+        const hadServed = Boolean(answered.get(memoKey(url))?.servedAt);
+        if (!settleServed(v) && hadServed) {
+          wakes.widened();
+        }
+      }
+      const stop = () => {
+        unwatch();
+        unload();
+        view.waiters.delete(settledView);
+      };
       // The engine maintains the view over the sink alone; the projection is
       // applied after it, so the source's changes have to arrive separately.
       const sourceTables = [...new Set([...foldSourceOf(table), ...syncedReadDeps])];
       const sourceStops = sourceTables
         .filter((t) => client.collections[t] !== undefined)
         .map((t) => watchDep(t, () => {
-          clearRemoteServed();
+          invalidate();
           wakes.widened();
         }));
       const settle = (keys) => {
@@ -2277,7 +2705,6 @@ export function createStore(base = "", cfg = {}, {
         for (const s of sourceStops) s();
         settleListeners.get(table).delete(settle);
         for (const t of readDeps) settleListeners.get(t)?.delete(wakes.widened);
-        view.release();
       };
     }
     const others = new Set([
@@ -2303,13 +2730,16 @@ export function createStore(base = "", cfg = {}, {
       const own = (changes) => {
         if (touches(preds, changes)) wakes.widened();
       };
-      let uncaught = deps.filter((t) => local[t] === undefined).length;
+      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || subjectlessReadable(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
-      const moved = (wake) => (changes) => (clearRemoteServed(), wake(changes));
+      const moved = (wake) => (changes) => (invalidate(), wake(changes));
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
         if (local[t] !== undefined) return watch(client.collections[t], moved(wake));
+        if (deferPrivateReads() && !subjectlessReadable(t)) {
+          return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake)(changes)));
+        }
         let caughtUp = false;
         return afterSession(() => client.subscribeInvalidation(t, (changes) => {
           if (!caughtUp && changes === undefined) {
@@ -2347,12 +2777,12 @@ export function createStore(base = "", cfg = {}, {
     const url = `${crud(table)}?${search(opts.order, opts)}`;
     const wakeMatching = (changes) => {
       if (!touches(preds, changes)) return;
-      clearRemoteServed();
+      invalidate();
       if (attributable && Array.isArray(changes)) wakes.named(changes);
       else wakes.widened();
     };
     const wakeAll = () => {
-      clearRemoteServed();
+      invalidate();
       wakes.widened();
     };
     const settle = (keys) => {
@@ -2502,7 +2932,7 @@ export function createStore(base = "", cfg = {}, {
     const edgeIndex = new Map();
     for (const [i, row] of rows.entries()) {
       const have = byKey.get(String(row[key]));
-      if (have === undefined) await validate(table, "insert", blank(table, behaved(table, inserted(row, i))), undefined, edgeIndex);
+      if (have === undefined) await validate(table, "insert", blank(table, subjected(table, behaved(table, inserted(row, i)))), undefined, edgeIndex);
       else await validate(table, "update", behaved(table, row, have), have, edgeIndex);
     }
     // Judging awaits, so the collection may have moved under the snapshot the
@@ -2513,7 +2943,7 @@ export function createStore(base = "", cfg = {}, {
     const standing = [];
     for (const [i, row] of rows.entries()) {
       const have = now.get(String(row[key]));
-      if (have === undefined) fresh.push(blank(table, behaved(table, inserted(row, i))));
+      if (have === undefined) fresh.push(blank(table, subjected(table, behaved(table, inserted(row, i)))));
       else standing.push({ key: have[key], changes: behaved(table, row, have) });
     }
     // Standing rows change before fresh ones arrive, so a batch that demotes one
@@ -2538,10 +2968,12 @@ export function createStore(base = "", cfg = {}, {
     if (rows.length === 0) return;
     await ensurePrepared(table);
     const key = keyOf(table);
-    const filled = rows.map((r) => blank(table, behaved(table, r)));
+    const as = userId();
+    const judged = rows.map((r) => blank(table, subjected(table, behaved(table, r))));
     const edgeIndex = new Map();
-    for (const row of filled) await validate(table, "insert", row, undefined, edgeIndex);
-    if (requestOnly(table)) return serverCommand(table, "POST", filled);
+    for (const row of judged) await validate(table, "insert", row, undefined, edgeIndex);
+    if (requestOnly(table)) return serverCommand(table, "POST", judged);
+    const filled = restated(table, judged, as);
     await settle(
       onSettled(client.insert(table, filled), table, filled.map((r) => String(r[key]))),
       ACCEPT_MS,
@@ -2552,8 +2984,8 @@ export function createStore(base = "", cfg = {}, {
   // A write by key names its row, and a table read lazily holds only the
   // rows some view loaded; the key a form or an effect carries need not be one
   // of them. Each row the collection lacks is loaded as a view of its key, held
-  // until the write has gone out. A row that does not exist stays missing, and
-  // the write is the collection's own refusal of it.
+  // until the write has gone out. A row that does not exist stays missing;
+  // the operation decides whether absence is a refusal.
   async function holding(table, keys, write, retain = false) {
     if (!lazy(table)) {
       const collection = client.collections[table];
@@ -2574,16 +3006,19 @@ export function createStore(base = "", cfg = {}, {
       for (const k of new Set(keys.filter((k) => retain || !collection.has(k)))) {
         const entry = maintainedView(table, { filter: `${keyOf(table)}=eq.${k}` }, true);
         if (entry === null) throw new ProgramError(`${table} reads lazily, and a view of one row of it by ${keyOf(table)} is not one the engine maintains`);
-        held.push(entry.acquire());
+        held.push({ entry, release: lease(entry) });
       }
-      await Promise.all(held.map(settled));
+      await Promise.all(held.map(({ entry }) => settled(entry)));
       return await write();
     } finally {
-      for (const entry of held) entry.release();
+      for (const { release } of held) release();
     }
   }
 
   async function conditionalPatch(table, edit) {
+    // Sent as a command whatever the table's durability: no outbox holds it
+    // for a session to come.
+    if (!token() && ensureWriteSession) await requireWriteSession();
     const key = keyOf(table);
     const filter = `${key}=eq.${encodeURIComponent(edit.key)}`;
     const write = async () => {
@@ -2698,15 +3133,15 @@ export function createStore(base = "", cfg = {}, {
     const wanted = keys.map((c) => at(values, c));
     if (requestOnly(table)) {
       const filter = keys.map((col, i) => values[col] === null ? `${col}=is.null` : `${col}=eq.${encodeURIComponent(wanted[i])}`).join("&");
-      const rows = await readServer(table, null, { filter });
+      const rows = await readServer(table, null, { filter, confirmed: true });
       if (rows.length > 1) throw new ProgramError(`upsert ${table}: its natural key identifies ${rows.length} rows`);
       if (rows.length === 1) return patch(table, [{ key: rows[0][keyOf(table)], changes: values }], onRefused);
       return add(table, [{ [keyOf(table)]: crypto.randomUUID(), ...values }], onRefused);
     }
     const collection = await mutationCollection(table, "an upsert by natural key");
-    const existing = collection.toArray.find(
+    const existing = seeing(() => collection.toArray.find(
       (r) => visible(table, r) && keys.every((c, i) => at(r, c) === wanted[i]),
-    );
+    ));
     if (existing === undefined) {
       // The key the row is found by next: the one the form gave it, else
       // minted here, since nothing else will supply it.
@@ -2717,7 +3152,7 @@ export function createStore(base = "", cfg = {}, {
     return patch(table, [{ key: existing[keyOf(table)], changes: values }], onRefused);
   }
 
-  async function drop(table, keys, onRefused) {
+  async function drop(table, keys, onRefused, { reconcile = false } = {}) {
     if (keys.length === 0) return;
     await ensurePrepared(table);
     const edgeIndex = new Map();
@@ -2731,12 +3166,17 @@ export function createStore(base = "", cfg = {}, {
       }
       return;
     }
-    await holding(table, keys, () =>
-      settle(
-        onSettled(client.remove(table, keys), table, keys.map((k) => String(k))),
+    await holding(table, keys, () => {
+      // Reducers assert absence; another conclusion can retract the row while
+      // preparation awaits. Direct deletes still require every named row.
+      const present = reconcile ? [...new Set(keys)].filter((key) => client.collections[table].has(key)) : keys;
+      if (present.length === 0) return;
+      return settle(
+        onSettled(client.remove(table, present), table, present.map((k) => String(k))),
         ACCEPT_MS,
         onRefused,
-      ));
+      );
+    });
   }
 
   // Filter-scoped bulk delete (SPEC #Form.filter): resolve the matching keys,
@@ -2768,7 +3208,7 @@ export function createStore(base = "", cfg = {}, {
     // path that works until it doesn't.
     if (preds === null) throw new Error(`delete filter is not translatable: ${filter}`);
     const collection = await mutationCollection(table, "a delete by filter");
-    const rows = collection.toArray.filter((r) => visible(table, r) && preds.every((f) => f(r)));
+    const rows = seeing(() => collection.toArray.filter((r) => visible(table, r) && preds.every((f) => f(r))));
     // Re-check presence at the moment of the delete: resolution and mutation
     // are separated by an await, and a concurrent settle can retire a row in
     // between.
@@ -2824,6 +3264,7 @@ export function createStore(base = "", cfg = {}, {
 
   async function upload(key, file) {
     if (pendingSession && !token()) await pendingSession();
+    else if (ensureWriteSession && !token()) await requireWriteSession();
     if (!token()) throw new Error("an upload requires an authenticated session");
     await request(`${base}/blob-claim/${encodeURIComponent(key)}`, { method: "POST", body: "{}" });
     return request(`${base}/blobs/mecha-objects/${encodeURIComponent(key)}`, { method: "PUT", body: file });
@@ -2838,7 +3279,7 @@ export function createStore(base = "", cfg = {}, {
     }
     const existingRows = [];
     const seenKeys = new Set();
-    const pushRows = (rows) => {
+    const pushRows = (rows) => seeing(() => {
       if (!Array.isArray(rows)) return;
       for (const r of rows) {
         if (!r || typeof r !== "object" || !visible(table, r)) continue;
@@ -2847,7 +3288,7 @@ export function createStore(base = "", cfg = {}, {
         if (k !== undefined) seenKeys.add(k);
         existingRows.push(r);
       }
-    };
+    });
     if (posed.has(table)) pushRows([...posed.get(table).values()]);
     if (posedServerBase.has(table)) pushRows([...posedServerBase.get(table).values()]);
     if (collection) pushRows(collection.toArray ?? []);
@@ -2914,16 +3355,19 @@ export function createStore(base = "", cfg = {}, {
         : targetKey;
       const opType = state.syncedData.has(actualKey) ? "update" : "insert";
       const rowWithKey = { ...nextRow, [key]: actualKey };
+      const applied = Promise.withResolvers();
       state.pendingSyncedTransactions.push({
         committed: true,
-        immediate: true,
+        applicationStarted: false,
         layoutChanged: false,
+        applied,
         operations: [{ type: opType, key: actualKey, value: rowWithKey }],
-        deletedKeys: new Set(),
         rowMetadataWrites: new Map(),
+        explicitRowMetadataWrites: new Map(),
         collectionMetadataWrites: new Map(),
       });
       state.commitPendingTransactions();
+      await applied.promise;
       if (collection._lifecycle?.status === "loading") {
         collection._lifecycle.markReady();
       }
@@ -2933,18 +3377,24 @@ export function createStore(base = "", cfg = {}, {
     flushNotifications();
   }
 
-  const writing = (fn) => (table, ...rest) => {
+  const writing = (fn) => async (table, ...rest) => {
+    if (cfg.flags && ["flags", "pronto_client_flags"].includes(table)) throw new ProgramError(`${table} is read-only`);
     if (local[table] === undefined) {
       clearAllServed();
+      // A server table's command has no outbox to wait in.
+      if (!token() && ensureWriteSession) await (requestOnly(table) ? requireWriteSession() : requireWriteSubject());
       cfg.onRemoteWrite?.(table);
     }
-    return fn(table, ...rest);
+    return await fn(table, ...rest);
   };
   return {
+    flagSnapshot,
+    waitForFlags,
     query,
     answer,
     answers,
     syncing,
+    wakes,
     orderOf,
     seedReads,
     readAhead,
@@ -2957,11 +3407,23 @@ export function createStore(base = "", cfg = {}, {
     upsertBy: writing(upsertBy),
     pose,
     subscribe,
-    upload: (...args) => (clearAllServed(), cfg.onRemoteWrite?.(), upload(...args)),
+    upload: async (...args) => {
+      clearAllServed();
+      if (!token() && ensureWriteSession) await requireWriteSession();
+      cfg.onRemoteWrite?.();
+      return await upload(...args);
+    },
     seal,
     // A host-DOM hatch's authorized call, past the collections: it makes the
     // guest's session as every other write does.
-    http,
+    http: async (url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method !== "GET" && method !== "HEAD" && !token() && ensureWriteSession) {
+        await requireWriteSession();
+      }
+      return await request(url, init);
+    },
+    sessionAvailable: notifySessionAvailable,
     adoptProvisionalSubject: (fromSubject, toSubject) => client.adoptProvisionalSubject(fromSubject, toSubject),
     async wipeAccountData(deletedSubject) {
       clearAllServed();
@@ -2998,20 +3460,23 @@ export function createStore(base = "", cfg = {}, {
     tabSnapshot,
     restoreTabs,
     async close() {
+      flagsClosed.abort();
+      if (flagSubscription) stopper(flagSubscription)();
+      if (liveFlags) {
+        globalThis.removeEventListener?.("offline", disconnected);
+        flags?.close();
+      }
+      clearAllServed();
+      adoption = null;
       unwatchControl();
       activeSeed = null;
       notifyAllSeedWaiters();
       await client.ready;
-      for (const entry of views.values()) {
-        while (entry.refs > 0) entry.release();
-      }
-      for (const entry of mutatilazys.values()) {
-        while (entry.refs > 0) entry.release();
-      }
+      await Promise.all([...views.values()].map(entry => entry.dispose()));
+      mutatilazys.clear();
       client.dispose?.();
       await Promise.all(Object.values(client.collections).map(c => c.cleanup()));
-      for (const abort of reloading) abort();
-      reloading.clear();
+      transport.close();
       await new Promise((r) => setTimeout(r, 0));
     },
   };

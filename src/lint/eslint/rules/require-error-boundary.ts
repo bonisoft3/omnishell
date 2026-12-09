@@ -6,7 +6,7 @@ const ROUTE_PATTERNS = ["**/routes/**", "**/app/**/page.*"]
 export const requireErrorBoundary: Rule.RuleModule = {
   meta: { type: "problem", docs: { description: "Require ErrorBoundary in route files" } },
   create(context) {
-    const filename = context.filename ?? context.getFilename()
+    const filename = context.filename
     if (!matchesFilePattern(filename, ROUTE_PATTERNS)) return {}
     let hasErrorBoundary = false
     return {

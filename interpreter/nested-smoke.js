@@ -3,7 +3,7 @@ import { batched } from "./batched-store.js";
 // rows — the article shape. Every other smoke's regions are flat, and the
 // batteries fill parametrized routes with slugs matching nothing, so a
 // template that only breaks under a stamped row is invisible to both.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const SCREEN_HTML = `<section class="screen" data-screen="piece">
   <div class="pieces" data-live="article">
@@ -193,7 +193,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document } = parseHTML("<!doctype html><html><head></head><body><div id=shell></div></body></html>");
     globalThis.document = document;
     const html = `<section class="screen" data-screen="piece">

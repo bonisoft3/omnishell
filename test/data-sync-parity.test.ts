@@ -20,7 +20,7 @@ type Store = {
   add(table: string, rows: Row[]): Promise<void>
   write(table: string, edits: { key: string; row: Row; absent?: Row }[]): Promise<void>
   patch(table: string, edits: { key: string; changes: Row }[]): Promise<void>
-  drop(table: string, keys: string[]): Promise<void>
+  drop(table: string, keys: string[], onRefused?: (error: unknown) => void, options?: { reconcile?: boolean }): Promise<void>
   dropWhere(table: string, filter: string): Promise<void>
   upsertBy(table: string, values: Row): Promise<void>
 }
@@ -204,6 +204,26 @@ for (const table of declared) {
   } })
 }
 
+Deno.test({ name: "reducer retractions reconcile absence while direct deletes still refuse it", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const shipped = createStore("", { carriers: FIXTURE_CARRIERS, local: { note: "tab" } })
+  const fake = fakeDataSync({ note: [] })
+  try {
+    for (const store of [shipped, fake]) {
+      await store.add("note", [{ id: "a" }, { id: "b" }])
+      await expect(Promise.resolve().then(() => store.drop("note", ["a", "missing"]))).rejects.toThrow()
+      expect((await store.query("note", "id.asc", {})).map((row: Row) => row.id)).toEqual(["a", "b"])
+      await Promise.all([
+        store.drop("note", ["a", "a", "missing"], undefined, { reconcile: true }),
+        store.drop("note", ["a", "b"], undefined, { reconcile: true }),
+      ])
+      expect(await store.query("note", null, {})).toEqual([])
+      await expect(Promise.resolve().then(() => store.drop("note", ["a"]))).rejects.toThrow()
+      await store.drop("note", ["a"], undefined, { reconcile: true })
+      await expect(Promise.resolve().then(() => store.drop("note", [undefined as unknown as string], undefined, { reconcile: true }))).rejects.toThrow(/undefined/)
+    }
+  } finally { await shipped.close() }
+} })
+
 // A region torn down was still woken by a write it had subscribed to before.
 Deno.test({ name: "parity: a subscription stopped before its wake hears nothing", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   const heard = async (store: Store) => {
@@ -219,3 +239,90 @@ Deno.test({ name: "parity: a subscription stopped before its wake hears nothing"
   const fake = fakeDataSync({ [NOTE.name]: [] }) as unknown as Store
   expect(await heard(fake)).toBe(await heard(shipped))
 } })
+
+for (const filter of [undefined, "n=gt.0&limit=1"]) {
+  Deno.test({ name: `subscription contract: ${filter ?? "whole collection"}`, sanitizeOps: false, sanitizeResources: false, fn: async () => {
+    const local = { note: "tab", source: "tab", unrelated: "tab" };
+    const schema = Object.fromEntries(Object.keys(local).map(table => [table, { fields: [{ name: "id", type: "string", pk: true }, { name: "n", type: "int" }] }]));
+    const shipped = createStore("", { carriers: FIXTURE_CARRIERS, local, schema });
+    const fake = fakeDataSync({ note: [], source: [], unrelated: [] }, { schema });
+    const observations = [];
+    try {
+      for (const store of [shipped, fake]) {
+        await store.add("note", [{ id: "a", n: 1 }, { id: "b", n: 0 }]);
+        await store.add("source", [{ id: "a", n: 1 }, { id: "foreign", n: 1 }]);
+        const opts = { ...(filter ? { filter } : {}), reads: ["source", "source"], order: "id.asc" };
+        await store.query("note", "id.asc", opts);
+        const wakes: unknown[] = [];
+        const stop = store.subscribe("note", changes => wakes.push(changes), opts);
+        try {
+          await quiet();
+          wakes.length = 0;
+          // A foreign key must invalidate the whole result, even when it
+          // happens to have the same spelling as a key of the rendered table.
+          for (const key of ["foreign", "a"]) {
+            await store.patch("source", [{ key, changes: { n: 2 } }]);
+            await quiet();
+            expect(wakes).toEqual([undefined]);
+            wakes.length = 0;
+          }
+          await store.patch("note", [{ key: "a", changes: { n: 0 } }, { key: "b", changes: { n: 2 } }]);
+          await quiet();
+          expect(wakes.length > 0).toBe(true);
+          expect((await store.query("note", "id.asc", opts)).map((row: Row) => row.id)).toEqual(filter ? ["b"] : ["a", "b"]);
+          wakes.length = 0;
+          await store.patch("note", [{ key: "b", changes: { n: 3 } }]);
+          await store.patch("source", [{ key: "foreign", changes: { n: 3 } }]);
+          await quiet();
+          expect(wakes).toEqual([undefined]);
+          const rows = await store.query("note", "id.asc", opts);
+          expect(rows.map((row: Row) => row.id)).toEqual(filter ? ["b"] : ["a", "b"]);
+          observations.push(rows.map(({ id, n }: Row) => ({ id, n })));
+          wakes.length = 0;
+          await store.add("unrelated", [{ id: "a", n: 9 }]);
+          await quiet();
+          expect(wakes).toEqual([]);
+          await store.patch("source", [{ key: "a", changes: { n: 4 } }]);
+          stop();
+          await quiet();
+          expect(wakes).toEqual([]);
+          const next: unknown[] = [];
+          const stopNext = store.subscribe("note", changes => next.push(changes), opts);
+          try {
+            await store.query("note", "id.asc", opts);
+            await quiet();
+            next.length = 0;
+            await store.patch("source", [{ key: "a", changes: { n: 5 } }]);
+            await quiet();
+            expect(next).toEqual([undefined]);
+            expect(wakes).toEqual([]);
+          } finally { stopNext(); }
+        } finally { stop(); }
+      }
+      expect(observations[1]).toEqual(observations[0]);
+    } finally { await shipped.close(); }
+  } });
+}
+
+Deno.test({ name: "subscription contract: disposal during delivery suppresses an already pending peer", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const shipped = createStore("", { carriers: FIXTURE_CARRIERS, local: { note: "tab", source: "tab" } });
+  const fake = fakeDataSync({ note: [], source: [] });
+  try {
+    for (const store of [shipped, fake]) {
+      await store.add("source", [{ id: "foreign", n: 1 }]);
+      await store.query("note", null, {});
+      let armed = false, firstCalls = 0, calls = 0, stopSecond = () => {};
+      const stopFirst = store.subscribe("note", () => { if (armed) { firstCalls++; stopSecond(); } }, { reads: ["source"] });
+      stopSecond = store.subscribe("note", () => { calls++; }, { reads: ["source"] });
+      try {
+        await quiet();
+        calls = 0;
+        armed = true;
+        await store.patch("source", [{ key: "foreign", changes: { n: 2 } }]);
+        await quiet();
+        expect(firstCalls).toBe(1);
+        expect(calls).toBe(0);
+      } finally { stopFirst(); stopSecond(); }
+    }
+  } finally { await shipped.close(); }
+} });

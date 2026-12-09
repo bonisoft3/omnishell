@@ -86,4 +86,33 @@ describe("reader-day projection and bounded display order", () => {
     await expect(mount("UTC", project, "id.sideways")).rejects.toThrow(/invalid data-display-order/)
     await expect(mount("UTC", project, undefined, [{ ...rows()[0], kickoff: "broken" }])).rejects.toThrow(/invalid date/)
   })
+  it("mounts date-medium and refines bare language format without altering catalogue lookup", async () => {
+    const run = async (preferredLocales?: string[]) => {
+      const m = await mountScreen({
+        route: { screen: "deck", files: { html: "deck.html", css: "deck.css", handlers: [] } },
+        files: {
+          "deck.html": '<section data-screen="deck"><h1 data-text="{msg.heading}"></h1><ul data-live="deck"><template data-item><li><span class="medium" data-text="{created_at}" data-text-format="date-medium"></span><span class="numeric" data-text="{created_at}" data-text-format="date"></span></li></template></ul></section>',
+          "deck.css": "",
+        },
+        tables: { deck: [{ id: "1", created_at: "2026-10-01T12:00:00Z" }] },
+        i18n: { default: "en", locales: { en: { path: "en" } } },
+        messages: { en: { heading: "Library" } },
+        locale: "en",
+        seed: 1,
+        timeZone: "UTC",
+        preferredLocales,
+      })
+      await m.settle()
+      const out = {
+        heading: m.all("h1")[0].textContent,
+        medium: m.all(".medium")[0].textContent,
+        numeric: m.all(".numeric")[0].textContent,
+      }
+      await m.stop()
+      return out
+    }
+    expect(await run(["en-GB"])).toEqual({ heading: "Library", medium: "1 Oct 2026", numeric: "01/10/2026" })
+    expect(await run(["en-US"])).toEqual({ heading: "Library", medium: "Oct 1, 2026", numeric: "10/01/2026" })
+    expect(await run(undefined)).toEqual({ heading: "Library", medium: "Oct 1, 2026", numeric: "10/01/2026" })
+  })
 })

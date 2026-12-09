@@ -222,7 +222,7 @@ class SnapcardsNativeHostTest {
 
                 const stale = await caches.open('workbox-old');
                 await stale.put('$origin/stale', new Response('old'));
-                const entries = await caches.open('pronto-entries-v1');
+                const entries = await caches.open('pronto-entries-v2');
                 await entries.put('$origin/', new Response('<head><meta name="pronto-kept"></head><body>v1</body>'));
 
                 handlers.activate({ waitUntil: p => bg.push(p) });
@@ -712,5 +712,14 @@ class SnapcardsNativeHostTest {
         assertEquals("[]", storageBridge.sqlQuery("SELECT * FROM mecha_outbox;", null))
         assertEquals("[]", storageBridge.sqlQuery("SELECT * FROM mecha_shape_row WHERE subject = 'user_del_android';", null))
         assertTrue(storageBridge.sqlQuery("SELECT * FROM mecha_shape_row WHERE subject = '';", null).contains("d1"))
+    }
+
+    @Test
+    fun `setActionCallback dispatches pronto actions once`() {
+        val host = OmnishellDivKitHost()
+        val dispatched = mutableListOf<String>()
+        host.setActionCallback { uri -> dispatched.add(uri) }
+        host.dispatchActionUri("pronto://action?target=toggle-bookmark")
+        assertEquals(listOf("pronto://action?target=toggle-bookmark"), dispatched)
     }
 }

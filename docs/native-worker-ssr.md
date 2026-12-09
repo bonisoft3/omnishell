@@ -3,7 +3,7 @@
 The Cloudflare release builder accepts `--ssr-origin <https-origin>`. Rendering
 runs inside the existing Mecha/PGlite `Cluster` object in the entry Worker.
 See [[../../pronto/docs/release-targets#cloudflare]] for the build and publish
-contract. The container server remains described in [[terminal]].
+contract. The container renderer has a separate [[renderer-lifecycle]] contract.
 
 The object opens a public, read-only repeatable-read transaction and passes a
 local reader to the renderer. All reads obey PostgreSQL RLS without minting a

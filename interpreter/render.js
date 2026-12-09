@@ -128,7 +128,7 @@ function checkAttr(tag, name, svg) {
 // this is the backstop for one that does not, and it is set where a real
 // document never reaches it.
 const MAX_DEPTH = 256;
-let gradientSerial = 0;
+const gradientSerials = new WeakMap();
 
 function followSvgTooltips(svg) {
   if (typeof svg.querySelectorAll !== "function") return;
@@ -162,7 +162,7 @@ function followSvgTooltips(svg) {
   }
 }
 
-function toNode(node, depth = 0, inSvg = false, gradients = null) {
+function toNode(document, node, depth = 0, inSvg = false, gradients = null) {
   if (typeof node === "string") return document.createTextNode(node);
   if (node === null || typeof node !== "object" || typeof node.tag !== "string") {
     throw new Error(`renderer produced ${JSON.stringify(node)}, not a string or {tag}`);
@@ -203,7 +203,9 @@ function toNode(node, depth = 0, inSvg = false, gradients = null) {
       const id = String(value);
       if (gradients.ids.has(id)) throw new Error(`renderer repeats gradient ${id}`);
       let scoped;
-      do { scoped = `pronto-gradient-${++gradientSerial}`; } while (document.getElementById(scoped));
+      let serial = gradientSerials.get(document) ?? 0;
+      do { scoped = `pronto-gradient-${++serial}`; } while (document.getElementById(scoped));
+      gradientSerials.set(document, serial);
       gradients.ids.set(id, scoped);
       el.setAttribute(name, scoped);
       continue;
@@ -226,11 +228,10 @@ function toNode(node, depth = 0, inSvg = false, gradients = null) {
   // on the element, not the description: any path that puts a target on the
   // DOM is a path this has to see, whatever shape the description had.
   if (tag === "a" && el.hasAttribute("target")) el.setAttribute("rel", "noopener noreferrer");
-  for (const child of children) el.append(toNode(child, depth + 1, svg, gradients));
+  for (const child of children) el.append(toNode(document, child, depth + 1, svg, gradients));
   // Repeated chart instances share a document, so authored fragment IDs cannot
   // reach another instance's paint server.
   if (tag === "svg") {
-    followSvgTooltips(el);
     for (const { el: ref, id } of gradients.refs) {
       const scoped = gradients.ids.get(id);
       if (!scoped) throw new Error(`renderer references undeclared gradient ${id}`);
@@ -248,6 +249,8 @@ function toNode(node, depth = 0, inSvg = false, gradients = null) {
  * unrelated column moved — losing the reader's text selection every time.
  * Comparing descriptions, not DOM, is what makes re-rendering free and makes
  * idempotence structural rather than something each renderer has to earn.
+ * First adoption compares sanitized nodes with the served DOM, retaining an
+ * identical tree before a description has been recorded on the target.
  *
  * Replacing wholesale is deliberate, not a gap: a body either does not change
  * or changes entirely, and a tree differ was measured and declined. Three
@@ -261,19 +264,28 @@ export function buildNodes(nodes, target) {
   if (!Array.isArray(nodes)) throw new Error(`renderer must return an array of nodes, got ${typeof nodes}`);
   const description = JSON.stringify(nodes);
   if (target._prontoRendered === description) return;
+  const text = target.firstChild;
+  if (nodes.length === 1 && typeof nodes[0] === "string" &&
+      text?.nodeType === 3 && text.nextSibling === null && text.data === nodes[0]) {
+    target._prontoRendered = description;
+    return;
+  }
   // Not `nodes.map(toNode)`: map passes the index as the second argument, so
   // every top-level block would start at its own ordinal depth and a long flat
   // article would be refused for its length.
-  const built = nodes.map((node) => toNode(node, 0));
-  target.replaceChildren(...built);
+  const built = nodes.map((node) => toNode(target.ownerDocument, node, 0));
+  const adopts = target._prontoRendered === undefined && built.length === target.childNodes.length &&
+    built.every((node, index) => node.isEqualNode(target.childNodes[index]));
+  if (!adopts) target.replaceChildren(...built);
+  for (const svg of target.querySelectorAll("svg")) followSvgTooltips(svg);
   target._prontoRendered = description;
 }
 
 /**
  * Runs a renderer over a source value and builds the result into target.
  *
- * The whole pipeline's input is the source, so that is what is compared here:
- * an unchanged value costs one string comparison, where comparing the built
+ * The renderer identity and source are compared before evaluation: an
+ * unchanged value costs one string comparison, where comparing the built
  * description still had to parse and serialise first — 0.18 ms per re-bind on
  * a 60-section article, spent on every refresh of every region holding one.
  * buildNodes keeps its own comparison, which catches the other case: two
@@ -282,8 +294,48 @@ export function buildNodes(nodes, target) {
  * The source is recorded only after a successful build, so a renderer that
  * threw is retried next time rather than remembered as done.
  */
-export function renderInto(render, source, target) {
-  if (target._prontoSource === source) return;
-  buildNodes(render(source), target);
+export function renderInto(render, source, target, pass) {
+  if (target._prontoRenderer === render && target._prontoSource === source) return;
+  let inputs = pass?.get(render);
+  if (pass && !inputs) pass.set(render, inputs = new Map());
+  const nodes = inputs?.has(source) ? inputs.get(source) : render(source);
+  buildNodes(nodes, target);
+  inputs?.set(source, nodes);
+  target._prontoRenderer = render;
   target._prontoSource = source;
+}
+
+const nextTurn = () => new Promise(resolve => {
+  if (typeof MessageChannel === "function") {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      channel.port2.close();
+      resolve();
+    };
+    channel.port2.postMessage(undefined);
+  } else {
+    setTimeout(resolve, 0);
+  }
+});
+
+/** Share the browser's task boundary across a screen's concurrent regions.
+ * Callers retain ownership checks after a pause; this schedules no render. */
+export function renderBudget(now = () => performance.now(), yieldTask = () =>
+  globalThis.scheduler?.yield ? globalThis.scheduler.yield() : nextTurn()) {
+  let deadline = now() + 4;
+  let pending;
+  const budget = () => {
+    if (pending) return pending;
+    if (now() < deadline) return undefined;
+    pending = yieldTask().then(() => {
+      deadline = now() + 4;
+      pending = undefined;
+    });
+    return pending;
+  };
+  budget.reset = () => {
+    if (!pending) deadline = now() + 4;
+  };
+  return budget;
 }

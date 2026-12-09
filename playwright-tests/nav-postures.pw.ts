@@ -16,6 +16,7 @@ import { checkThemeStability } from "../src/lint/playwright/checks/theme-stabili
 import { checkAlignmentDrift } from "../src/lint/playwright/checks/alignment-drift.ts"
 import { checkGridBaseline } from "../src/lint/playwright/checks/grid-baseline.ts"
 import { checkWhiteSpace } from "../src/lint/playwright/checks/whitespace-balance.ts"
+import { checkEmptyStrip } from "../src/lint/playwright/checks/empty-strip.ts"
 import { checkContrast } from "../src/lint/playwright/checks/contrast.ts"
 
 type Posture = "topbar" | "tabbar" | "sidebar" | "dock"
@@ -45,6 +46,7 @@ async function runAppVisualBattery(page: Parameters<Parameters<typeof withPage>[
     checkAlignmentDrift(b),
     checkGridBaseline(b),
     checkWhiteSpace(b),
+    checkEmptyStrip(b),
   ])
   const bugs = batches.flat()
   bugs.push(...(await checkContrast(b)))
@@ -61,7 +63,7 @@ function designCssFor(nav: Posture, inverted = false): string {
 const CFG = {
   app: "daily-five",
   brand: { label: "The Daily Five" },
-  auth: { required: false, providers: [] },
+  auth: { required: false, service: "/auth", providers: [] },
   routes: [
     { path: "/", screen: "play", nav: { label: "Play", icon: "grid-3x3" }, files: {} },
     { path: "/stats", screen: "stats", nav: { label: "Ledger", icon: "chart-bar" }, files: {} },
@@ -318,7 +320,7 @@ describe("shell.nav postures visual lint", () => {
                 })
                 .map((el) => el.className.split(" ")[0])
             )
-            expect(seen).toEqual(["shell-person", "shell-signin-panel", "shell-rename", "shell-signout", "shell-delete"])
+            expect(seen).toEqual(["shell-person", "shell-signin-panel", "shell-rename", "shell-account-security", "shell-signout"])
           },
           { viewport },
         ))

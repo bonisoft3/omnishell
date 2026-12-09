@@ -5,6 +5,9 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { filesMoved } from "../interpreter/release-plan.js";
 import type { StorageBridgeLike } from "./auth-bridge.ts";
 
+export const ENTRY_CACHE = "pronto-entries-v2";
+export const ADDRESSED_CACHE = "pronto-addressed-v1";
+
 export interface SwrMatchOptions {
   ignoreSearch?: boolean;
 }
@@ -310,7 +313,7 @@ export async function seedBundledRelease(
   },
 ): Promise<void> {
   const cleanOrigin = origin.replace(/\/+$/, "");
-  const entryCache = await caches.open("pronto-entries-v1");
+  const entryCache = await caches.open(ENTRY_CACHE);
   const stampedHtml = stampProntoKeptHtml(bundle.entryHtml);
   const paths = bundle.entryPaths && bundle.entryPaths.length > 0 ? bundle.entryPaths : ["/"];
   for (const p of paths) {
@@ -325,7 +328,7 @@ export async function seedBundledRelease(
     );
   }
 
-  const addressedCache = await caches.open("pronto-addressed-v1");
+  const addressedCache = await caches.open(ADDRESSED_CACHE);
   for (const [assetPath, asset] of Object.entries(bundle.addressedAssets)) {
     const normalizedPath = assetPath.startsWith("/") ? assetPath : `/${assetPath}`;
     await addressedCache.put(

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const transition = (name, persisted = false) => {
   const event = new Event(name);
@@ -8,7 +8,7 @@ const transition = (name, persisted = false) => {
 };
 
 async function fixture(run, nested = false, host = false) {
-  await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+  await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
   const { interpretScreen } = await import("./screen.js");
   const { document } = parseHTML("<html><head></head><body><main id='mount'></main></body></html>");
   const previous = { document: globalThis.document, fetch: globalThis.fetch, error: console.error };

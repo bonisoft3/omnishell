@@ -1,4 +1,5 @@
 plugins {
+    id("com.android.library") apply false
     kotlin("jvm") version "2.3.21"
     kotlin("plugin.serialization") version "2.3.21"
 }

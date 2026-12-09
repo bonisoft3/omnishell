@@ -61,7 +61,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", config("shell/validations/own-article.js"));
@@ -90,7 +90,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({ storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
       const store = createStore("", owned("shell/validations/own-article.js"));
@@ -124,7 +124,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const src = "http://localhost/app/shell/validations/own-article.js";
     const fetched = [];
     globalThis.fetch = (url) => {
@@ -161,7 +161,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const src = "http://localhost/app/shell/validations/own-article.js";
     let online = true;
     const fetched = [];
@@ -191,7 +191,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", config("shell/validations/own-article.js"));
@@ -220,7 +220,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", { ...config("shell/validations/own-article.js"), optional: { article: [{ name: "title", type: "string" }] } });
@@ -254,7 +254,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", { ...config("shell/validations/own-article.js"), optional: { article: [{ name: "title", type: "string" }] } });
@@ -283,7 +283,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", config("shell/validations/own-article.js"));
@@ -302,7 +302,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const src = "http://localhost/app/shell/validations/own-article.js";
     let attempts = 0;
     globalThis.fetch = (url) => {
@@ -338,7 +338,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", config("shell/validations/own-article.js"));
@@ -373,7 +373,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/own-article.js": OWN_ARTICLE });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", keyed("shell/validations/own-article.js"));
@@ -406,7 +406,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     serve({ "shell/validations/unanswered.js": UNANSWERED });
     await withBrowser({}, async (createStore) => {
       const store = createStore("", config("shell/validations/unanswered.js"));

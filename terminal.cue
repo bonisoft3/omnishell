@@ -1,6 +1,6 @@
 // The virtual terminal, published as CUE: omnishell's unconfigured shell for
 // one app — the entry page and the static-file wiring the cluster's proxy
-// serves, against default entrypoints (shell/shell.yaml, the interpreter at
+// serves, against default entrypoints (.pronto/shell/, the interpreter at
 // /omnishell/interpreter/). Configure or override by unification; pin or fork
 // this package to version the terminal independently of the app.
 @extern(embed)
@@ -68,24 +68,53 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 	// it: the door answers the entry's own address with a redirect, so it is
 	// the one file not read through it.
 	entry:   {source: "shell/index.html", target: "/render/entry.html"}
-	port:    8090
-	cache:   "deno cache --frozen --config plugins/omnishell/server/deno.json plugins/omnishell/server/render.ts"
-	command: ["deno", "run", "--frozen", "--cached-only", "--config", "plugins/omnishell/server/deno.json", "--allow-net", "--allow-env", "--allow-read=/render", "plugins/omnishell/server/render.ts"]
-	health:  "http://127.0.0.1:8090/health"
+	port:      8090
+	cache:     "deno cache --frozen --config plugins/omnishell/server/deno.json plugins/omnishell/server/parallel.ts"
+	serveArgs: "serve --parallel --port=\"${PORT:-8090}\" --host=0.0.0.0 --frozen --cached-only --config plugins/omnishell/server/deno.json --allow-net --allow-env --allow-read=/render plugins/omnishell/server/parallel.ts"
+	command:   ["sh", "-c", "exec deno \(serveArgs)"]
+	health:    "http://127.0.0.1:8090/health"
 }
 
-// The stage that writes a door's served tree as a release
-// (server/release-addresses.ts): omnishell's tree sits at `home`, every
-// static at its URL's path under `tree`; addressing rewrites `tree` in place
-// and writes the inline scripts its documents run to `scripts`, which the
-// door's policy names.
+// The raster terminal (server/raster.ts): one seat's projection drawn in
+// Chromium as a frame — an image, its text and the controls drawn on it.
+#Raster: {
+	playwright: "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579"
+	deno:       #Render.image
+	home:       #Render.home
+	workdir:    "/raster"
+	port:       8091
+	cache:      "deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts"
+	command:    ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-all", "server/raster.ts"]
+	health:     "http://127.0.0.1:8091/health"
+}
+
+// A consumer copies the unbound tree before preparing its target's release.
 #Address: {
 	image:   #Render.image
 	home:    "/omnishell"
 	tree:    "/served"
 	scripts: "/served.scripts"
-	cache:   "deno cache --frozen --config \(home)/server/deno.json \(home)/server/address.ts"
-	run:     "deno run --frozen --cached-only --config \(home)/server/deno.json --allow-read=\(tree) --allow-write=\(tree),\(scripts) \(home)/server/address.ts \(tree) \(scripts)"
+	request: "/prepare-request.json"
+	result:  "/prepare-result.json"
+	cache:   "deno cache --frozen --lock \(home)/server/deno.lock --config \(home)/server/deno.json \(home)/server/prepare.ts"
+	run:     "deno run --frozen --cached-only --lock \(home)/server/deno.lock --config \(home)/server/deno.json --allow-read --allow-write=\(tree),\(scripts),\(result) \(home)/server/prepare.ts --request \(request) --result \(result)"
+}
+
+#PreparationRequest: {
+	version: 1
+	operation: "check" | "finalize"
+	tree: string
+	scripts?: string
+	previous?: string
+	binding: {
+		htmlSuffix?: "" | ".txt"
+		iceServers?: [...{
+			urls: string | [string, ...string]
+			username?: string
+			credential?: string
+		}]
+		frames?: [...string]
+	}
 }
 
 // cluster.#Static-shaped, not imported: terminal.cue and cluster.cue each
@@ -147,7 +176,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		}
 		auth: {
 			modes:     ["passkey", "guest"]
-			providers: ["google", "apple"]
+			providers: ["google", "apple", "bluesky", "email"]
 			identity:  "generated"
 			chrome:    "<name · handle> · sign out; self.route and self.name are the app's"
 		}
@@ -161,7 +190,8 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		"text-formats": [string]~(Name,_): {renders: string, note: string}
 		"text-formats": plain:             {renders: "the column's text, placeholders interpolated", note: "the default when data-text-format is absent"}
 		"text-formats": datetime:          {renders: "the moment in the reader's own language and clock (\"Aug 2, 09:00\" to an American, \"2 de ago., 09:00\" to a Brazilian)", note: "raw ISO / postgres timestamptz never reaches a reader; the zone is the reader's, except in the storybook, which pins UTC for the checks and for prerendered documents"}
-		"text-formats": date:              {renders: "numeric year, two-digit month and day in the reader's language and timezone", note: "date-only YYYY-MM-DD is a civil date and never shifts; missing values are blank"}
+		"text-formats": date:              {renders: "numeric year, two-digit month and day in the reader's language and timezone", note: "date-only YYYY-MM-DD is a civil date and never shifts; missing values are blank; bare language tags refine their region from navigator.languages on browser hydration"}
+		"text-formats": "date-medium":     {renders: "abbreviated month, numeric day and year in the reader's language and timezone (\"Oct 1, 2026\" in en-US, \"1 Oct 2026\" in en-GB, \"1 de out. de 2026\" in pt-BR)", note: "date-only YYYY-MM-DD is a civil date and never shifts; missing values are blank; bare language tags refine their region from navigator.languages on browser hydration"}
 		"text-formats": time:              {renders: "HH:mm in the reader's language and timezone", note: "h23 renders midnight as 00:00; missing values are blank"}
 		"text-formats": number:            {renders: "the number in the reader's own digits and grouping (\"1.234,5\" to a Brazilian)", note: "the column's ASCII spelling is nobody's"}
 
@@ -328,17 +358,21 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// (pronto/emit.cue-owned, not declared here). Their CONTENT comes from
 		// assets below; see _shellHtmlAsset. design.css isn't listed here —
 		// it's #App's own generated file, nothing omnishell-specific about it.
-		entry: #Path
-		entry: *#Render.entry.source | string
-		css:   #Path
-		css:   *"shell/shell.css" | string
-		boot:  #Path
-		boot:  *"shell/boot.js" | string
-		sw:    #Path
-		sw:    *"offline-first-sw.js" | string
+		entry:        #Path
+		entry:        *#Render.entry.source | string
+		css:          #Path
+		css:          *"shell/shell.css" | string
+		boot:         #Path
+		boot:         *"shell/boot.js" | string
+		splash?:      {html: string, css: string}
+		_splash:      [if splash != _|_ {"<div id=\"pronto-splash\" role=\"status\">\(splash.html)</div>"}, ""][0]
+		_splashStyle: [if splash != _|_ {"<link rel=\"stylesheet\" href=\"./splash.css\">"}, ""][0]
+
+		sw: #Path
+		sw: *"offline-first-sw.js" | string
 
 		assets: {
-			html: strings.Replace(strings.Replace(
+			html: strings.Replace(strings.Replace(strings.Replace(strings.Replace(
 				strings.Replace(
 					strings.Replace(
 						strings.Replace(_shellHtmlAsset, "{description}", T.description, 1),
@@ -347,10 +381,10 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 					"{direction}", T.direction, 1,
 				),
 				"{modulepreload}", _preloadHtml, 1,
-			), "{sharedstyles}", _sharedStyles, 1)
+			), "{sharedstyles}", _sharedStyles, 1), "{splashstyle}", T.surface._splashStyle, 1), "{splash}", T.surface._splash, 1)
 			css:  _shellCssAsset
 			boot: *_bootJsAsset | string
-			sw:   _swJsAsset
+			sw:   *_swJsAsset | string
 		}
 
 		interpreterRoot: #Path
@@ -440,7 +474,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// it, so deferring it moves a first paint later by its whole chain.
 		// What stays off loads only on a path a first paint does not take:
 		// storybook.js under ?storybook, ses when a handler first runs,
-		// js-yaml for a shell.yaml config, morphlex when a template changes
+		// js-yaml for legacy YAML shell configs, morphlex when a template changes
 		// under a mounted screen, kinetic, prng and game-inputs for a kinetic
 		// child and its mount, its sound seat, the rollback session, its channel and GGRS for
 		// a duel, and the
@@ -450,6 +484,9 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			"deferred-boot.js":              true
 			"storybook.js":                  true
 			"vendor/ses.umd.min.js":         true
+			"vendor/flagd.js": true
+			"vendor/openfeature.js": true
+			"feature-flags.js": true
 			"vendor/js-yaml.js":             true
 			"vendor/morphlex.js":            true
 			"kinetic.js":                    true
@@ -469,11 +506,11 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 
 		modules: [...#Path]
 		modules: [
-			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "fragment.js", "data-sync.js", "validate.js", "render.js",
-			"release-plan.js", "early-gestures.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "markup.js", "script-url.js", "deferred-boot.js",
+			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "time.js", "fragment.js", "data-sync.js", "feature-flags.js", "abort.js", "validate.js", "render.js",
+			"release-plan.js", "read-contract.js", "early-gestures.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js", "revalidation.js",
 			"host-dom.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
 			"storybook.js", "jessie.js", "statechart.js", "kinetic.js", "kinetic-milestones.js", "kinetic-session.js", "kinetic-sound.js", "kinetic-mount.js", "rtc-channel.js", "prng.js",
-			"vendor/mecha-client.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",
+			"vendor/mecha-client.js", "vendor/flagd.js", "vendor/openfeature.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",
 			"vendor/messages.js", "vendor/game-inputs.js", "vendor/ggrs/ggrs_wasm.js", "vendor/ggrs/ggrs_wasm_bg.wasm",
 		]
 
@@ -529,6 +566,14 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// catalogs by URL rather than embedding them into screen markup.
 		messages: [...#Path]
 		messages: *[] | [...#Path]
+
+		// Split shell config fragments emitted by pronto under `.pronto/shell/`.
+		shellSchemaTables: [...string]
+		shellSchemaTables: *[] | [...string]
+		shellRouteScreens: [...string]
+		shellRouteScreens: *[] | [...string]
+		shellSeedTables:   [...string]
+		shellSeedTables:   *[] | [...string]
 
 		// The addresses answered with a document rendered before any request
 		// (render-documents.ts), each at documents<address>/index.html in the
@@ -608,13 +653,24 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 				// `just generate` from the program, and a design token or a seed
 				// row that does not reach the running container is a hot reload
 				// that works for some edits and not others.
-				{file: T.surface.entry, target: "/srv/\(T.surface.entry)", watch: true},
-				{file: T.surface.css, target: "/srv/\(T.surface.css)", watch: true},
-				{file: T.surface.boot, target: "/srv/\(T.surface.boot)", watch: true},
-				{file: T.surface.sw, target: "/srv/\(T.surface.sw)", watch: true},
-				{file: "shell/shell.yaml", target: "/srv/shell/shell.yaml", watch: true},
-				{file: "shell/shell.json", target: "/srv/shell/shell.json", watch: true},
-				{file: "shell/design.css", target: "/srv/shell/design.css", watch: true},
+				{file: T.surface.entry, target: "/srv/\(T.surface.entry)", watch: true}
+				{file: T.surface.css, target: "/srv/\(T.surface.css)", watch: true}
+				if T.surface.splash != _|_ {
+					{file: "shell/splash.css", target: "/srv/shell/splash.css", watch: true}
+				}
+				{file: T.surface.boot, target: "/srv/\(T.surface.boot)", watch: true}
+				{file: T.surface.sw, target: "/srv/\(T.surface.sw)", watch: true}
+				{file: ".pronto/shell/index.json", target: "/srv/.pronto/shell/index.json", watch: true}
+				for t in T.surface.shellSchemaTables {
+					{file: ".pronto/shell/schema/\(t).json", target: "/srv/.pronto/shell/schema/\(t).json", watch: true}
+				}
+				for s in T.surface.shellRouteScreens {
+					{file: ".pronto/shell/routes/\(s).json", target: "/srv/.pronto/shell/routes/\(s).json", watch: true}
+				}
+				for t in T.surface.shellSeedTables {
+					{file: ".pronto/shell/seed/\(t).jsonl", target: "/srv/shell/seed/\(t).jsonl", watch: true}
+				}
+				{file: "shell/design.css", target: "/srv/shell/design.css", watch: true}
 			],
 			[for s in T.surface.screens for kind in ["html", "css"] {
 				file:   s[kind]
@@ -663,7 +719,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 				watch:  true
 			}],
 			[for a in T.surface.documents {
-				file:   "documents\(strings.TrimSuffix(a, "/"))/index.html"
+				file:   ".pronto/documents\(strings.TrimSuffix(a, "/"))/index.html"
 				target: "/srv\(strings.TrimSuffix(a, "/"))/index.html"
 				watch:  true
 			}],

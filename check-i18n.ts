@@ -8,8 +8,7 @@
 //     ../../plugins/omnishell/check-i18n.ts <appDir>
 //   deno run check-i18n.ts --self-test
 //
-import { parseHTML } from "npm:linkedom@0.18.4";
-import { parse as parseYaml } from "jsr:@std/yaml@1.0.5";
+import { parseHTML } from "npm:linkedom@0.18.15";
 import { renderStorybook, stopStorybook } from "./interpreter/storybook.js";
 import { directionOf, PLACEHOLDER, PLACEHOLDERS, requiredParams } from "./interpreter/fragment.js";
 // The terminal's own copy table, so the keys required here are the keys the
@@ -17,6 +16,7 @@ import { directionOf, PLACEHOLDER, PLACEHOLDERS, requiredParams } from "./interp
 import { CHROME_KEYS, providerKey } from "./interpreter/chrome.js";
 import { controlProperties } from "./server/linkedom-controls.ts";
 import { type MessageNode, compileCatalog, parseMessage } from "./src/messages.ts";
+import { loadShell } from "./load-shell.ts";
 
 export type Finding = { severity: string; path: string; message: string };
 
@@ -70,13 +70,16 @@ type I18n = { default: string; locales: Record<string, { path: string }> };
 type ShellConfig = {
   cortex?: { actors?: Record<string, unknown> };
   app?: string;
+  nav?: string;
   brand?: { label: string; key?: string };
   i18n?: I18n;
   // The facts that decide which of the terminal's own chrome a reader reaches:
   // a required gate draws the login screen, either a gate or a table of the
   // app's own mints the session the strip names, declaring auth offers that
   // session the ways in, and each provider is one of them.
-  auth?: { required?: boolean; providers?: string[] };
+  auth?: { required?: boolean; providers?: string[]; recovery?: { delay?: string; codes?: boolean } };
+  // Consent in mode "bar" draws its bar (interpreter/consent.js).
+  consent?: { mode?: string };
   tables?: string[];
   routes?: Route[];
   units?: Record<string, unknown>;
@@ -104,19 +107,17 @@ const shapeOf = (pattern: string) => pattern.split("/").map((s) => (s.startsWith
 export async function checkApp(appDir: URL): Promise<{ findings: Finding[] }> {
   const findings: Finding[] = [];
 
-  let shellText: string;
+  let shell: ShellConfig;
   try {
-    shellText = await Deno.readTextFile(new URL("shell/shell.yaml", appDir));
+    shell = await loadShell(appDir, { inlineSeed: false }) as ShellConfig;
   } catch (err) {
     findings.push({
       severity: "error",
-      path: "shell/shell.yaml",
-      message: `cannot read shell/shell.yaml: ${(err as Error).message}`,
+      path: ".pronto/shell/index.json",
+      message: `cannot read shell config: ${(err as Error).message}`,
     });
     return { findings };
   }
-
-  const shell = parseYaml(shellText) as ShellConfig;
   const i18n = shell.i18n;
   // An app that declares no i18n block has one language and no URL table.
   if (i18n === undefined) return { findings };
@@ -124,7 +125,7 @@ export async function checkApp(appDir: URL): Promise<{ findings: Finding[] }> {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) {
     findings.push({
       severity: "error",
-      path: "shell/shell.yaml",
+      path: "shell/shell.json",
       message: `i18n.locales is a map of BCP 47 tag to {path}; ${JSON.stringify(declared)} is not one`,
     });
     return { findings };
@@ -203,7 +204,7 @@ export function checkLocalizedUrls(
   messages: Record<string, Catalog>,
 ): Finding[] {
   const findings: Finding[] = [];
-  const shellPath = "shell/shell.yaml";
+  const shellPath = "shell/shell.json";
   const report = (path: string, message: string) => findings.push({ severity: "error", path, message });
   const tags = Object.keys(i18n.locales);
 
@@ -489,7 +490,7 @@ export function checkChrome(
   messages: Record<string, Catalog>,
 ): Finding[] {
   const findings: Finding[] = [];
-  const shellPath = "shell/shell.yaml";
+  const shellPath = "shell/shell.json";
   const report = (path: string, message: string) => findings.push({ severity: "error", path, message });
   const tags = Object.keys(shell.i18n?.locales ?? {});
   if (tags.length === 0) return findings;
@@ -513,7 +514,9 @@ export function checkChrome(
   const session = gated || (shell.tables?.length ?? 0) > 0;
   const signin = session && shell.auth !== undefined;
   const providers = signin ? (shell.auth?.providers ?? []).map(providerKey) : [];
-  for (const key of [...(gated ? CHROME_KEYS.login : []), ...(session ? CHROME_KEYS.session : []), ...(signin ? CHROME_KEYS.signin : []), ...providers]) {
+  const consent = shell.consent?.mode === "bar" ? CHROME_KEYS.consent : [];
+  const recovery = signin && shell.auth?.recovery !== undefined ? CHROME_KEYS.recovery : [];
+  for (const key of [...(gated ? CHROME_KEYS.login : []), ...(session ? CHROME_KEYS.session : []), ...(signin ? CHROME_KEYS.signin : []), ...providers, ...consent, ...recovery]) {
     for (const tag of tags) {
       if (said(tag, key)) continue;
       report(`messages/${tag}.json`, `chrome key "${key}" is missing: the terminal speaks its own English here`);
@@ -526,7 +529,7 @@ export function checkChrome(
   // in, and no brand title, the terminal draws none at all.
   const strip = (shell.routes ?? []).filter((r) => requiredParams(r.path).length === 0 && r.nav?.strip !== false);
   const branded = typeof shell.brand?.label === "string" && shell.brand.label !== "";
-  if (strip.length <= 1 && !session && !branded) return findings;
+  if (shell.nav === "none" || (strip.length <= 1 && !session && !branded)) return findings;
   if (branded) {
     const key = shell.brand?.key;
     if (key === undefined) {
@@ -699,8 +702,6 @@ export async function checkMemoryApp(
             // carrying one renders only where the storybook holds it.
             routes: shell.routes,
             i18n: shell.i18n,
-            // A money binding resolves its currency and its scale off the bound
-            // column, so a screen carrying one renders only where the schema does.
             schema: shell.schema,
             cortex: shell.cortex,
             hostDom: shell.hostDom,
@@ -1419,6 +1420,14 @@ function chromeFailures(): string[] {
     chrome_signed_in_guest: "Entrou como visitante",
     chrome_delete_account: "Excluir conta",
     chrome_delete_confirm: "Excluir de vez",
+    chrome_ways: "Formas de entrar",
+    chrome_way_add: "Adicionar uma forma",
+    chrome_way_remove: "Remover",
+    chrome_way_taken: "Essa já entra em outra conta.",
+    chrome_ways_stale: "Entre de novo para alterá-las.",
+    chrome_recovery: "Configure a recuperação",
+    chrome_recovery_hint: "Adicione outra forma de entrar, para conseguir voltar se perder esta.",
+    chrome_later: "Agora não",
     chrome_create_passkey: "Criar chave de acesso",
     nav_table: "Mesa",
     nav_bar: "Bar",
@@ -1475,6 +1484,10 @@ function chromeFailures(): string[] {
   grades("a provider offered in no Spanish", `chrome key "chrome_signin_google" is missing`, {
     shell: { auth: { required: false, providers: ["google"] } },
   });
+  grades("a consent bar in no Spanish", `chrome key "chrome_consent_reject" is missing`, {
+    shell: { consent: { mode: "bar" } },
+  });
+  quiet("consent that asks nobody", { shell: { auth: undefined, consent: { mode: "none" } }, messages: guestsOnly });
 
   // The whole of the built-in copy's point: an app that shows neither surface
   // is asked for none of it.

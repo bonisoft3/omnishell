@@ -25,6 +25,20 @@ application code only declares screens and derives writes.
 > worked gallery for the presentation vocabulary; `apps/truco` is the reference
 > for the data plane.
 
+## Snapcards in action
+
+![The same decks stay in view when Snapcards switches from Gallery to Home. In the study desk, the controls switch to Chinese before the deck title and card labels.](assets/snapcards-navigation-translation.webp)
+
+- **Gallery to Home.** The URL changes while Omnishell updates the mounted
+  library's `shelf` parameter. The decks stay in view, and scrolling up reveals
+  Home's featured deck.
+- **English to Chinese.** Omnishell applies Snapcards' message catalogue to
+  the study desk controls. Snapcards translates the deck in the background,
+  and Omnishell's live bindings update the title and card labels as the
+  translations arrive.
+
+[Try it in Snapcards](https://snapcards.fun/).
+
 ## The runtime
 
 | Concern | Where |
@@ -33,7 +47,7 @@ application code only declares screens and derives writes.
 | Region grammar, bindings, forms, clicks | `interpreter/screen.js` (the comments are the spec) |
 | The reduce sandbox and its denylist | `plugins/pronto/jessie.ts` |
 | What may be declared: entities, screens, forms, seeds | `plugins/pronto/schema.cue` |
-| Emission — markup, `shell.yaml`, compose, docker | `plugins/pronto/write.ts` |
+| Emission — markup, `.pronto/shell/`, compose, docker | `plugins/pronto/write.ts` |
 | Design tokens and roles | `plugins/pronto/styles.ts`, `apps/shadcnui` |
 | Terminal doctrine, the event surface, the arguments | [`docs/`](docs/) |
 | Unbreakable machines, effect safety, and verification | [`docs/machines.md`](docs/machines.md) |
@@ -51,7 +65,7 @@ project's `.mise.toml` and `omnishell` is on PATH:
 
 ```toml
 [tools]
-"github:bonisoft3/omnishell" = "0.30.0"
+"github:bonisoft3/omnishell" = "0.52.0"
 ```
 
 ```

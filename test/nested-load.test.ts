@@ -2,7 +2,7 @@
 // had yet to bind went in as written: the browser fetched `{image_url}`, a 404
 // on the console, which failed an app's visual battery on every viewport.
 import { describe, expect, it } from "@test/harness"
-import { parseHTML } from "npm:linkedom@0.18.4"
+import { parseHTML } from "npm:linkedom@0.18.15"
 import { holdUnboundLoads } from "../interpreter/fragment.js"
 import { mountScreen } from "./screen-harness.ts"
 

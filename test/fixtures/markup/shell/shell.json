@@ -1,0 +1,254 @@
+{
+  "schema": {
+    "note": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "pk": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "enum": [
+            "note",
+            "link"
+          ]
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "type": "text"
+        },
+        {
+          "name": "mark",
+          "type": "text"
+        },
+        {
+          "name": "step",
+          "type": "int"
+        },
+        {
+          "name": "amount",
+          "type": "int"
+        }
+      ],
+      "uniques": [
+        {
+          "name": "one-pinned",
+          "cols": [
+            "title"
+          ],
+          "where": "title=fts.rain"
+        }
+      ]
+    },
+    "detail": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "pk": true
+        },
+        {
+          "name": "body",
+          "type": "text"
+        },
+        {
+          "name": "cents",
+          "type": "int"
+        }
+      ]
+    },
+    "post": {
+      "durability": "live",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "pk": true
+        },
+        {
+          "name": "cursor",
+          "type": "text"
+        }
+      ]
+    },
+    "ledger": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "pk": true
+        },
+        {
+          "name": "state",
+          "type": "text"
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "immutable": true
+        },
+        {
+          "name": "stamp",
+          "type": "text",
+          "outputOnly": true
+        }
+      ]
+    }
+  },
+  "routes": [
+    {
+      "path": "/",
+      "screen": "sound",
+      "files": {
+        "html": "shell/screens/sound.html"
+      }
+    },
+    {
+      "path": "/note/:id",
+      "screen": "detail",
+      "files": {
+        "html": "shell/screens/sound.html"
+      }
+    },
+    {
+      "path": "/arity",
+      "screen": "arity",
+      "files": {
+        "html": "shell/screens/arity.html"
+      }
+    },
+    {
+      "path": "/behavior",
+      "screen": "behavior",
+      "files": {
+        "html": "shell/screens/behavior.html"
+      }
+    },
+    {
+      "path": "/columns",
+      "screen": "columns",
+      "files": {
+        "html": "shell/screens/columns.html"
+      }
+    },
+    {
+      "path": "/control",
+      "screen": "control",
+      "files": {
+        "html": "shell/screens/control.html"
+      }
+    },
+    {
+      "path": "/format",
+      "screen": "format",
+      "files": {
+        "html": "shell/screens/format.html"
+      }
+    },
+    {
+      "path": "/hatch",
+      "screen": "hatch",
+      "files": {
+        "html": "shell/screens/hatch.html"
+      }
+    },
+    {
+      "path": "/kinds",
+      "screen": "kinds",
+      "files": {
+        "html": "shell/screens/kinds.html"
+      }
+    },
+    {
+      "path": "/link",
+      "screen": "link",
+      "files": {
+        "html": "shell/screens/link.html"
+      }
+    },
+    {
+      "path": "/machine",
+      "screen": "machine",
+      "files": {
+        "html": "shell/screens/machine.html"
+      }
+    },
+    {
+      "path": "/nested",
+      "screen": "nested",
+      "files": {
+        "html": "shell/screens/nested.html"
+      }
+    },
+    {
+      "path": "/parallel",
+      "screen": "parallel",
+      "files": {
+        "html": "shell/screens/parallel.html"
+      }
+    },
+    {
+      "path": "/refuses",
+      "screen": "refuses",
+      "files": {
+        "html": "shell/screens/refuses.html"
+      }
+    },
+    {
+      "path": "/slot",
+      "screen": "slot",
+      "files": {
+        "html": "shell/screens/slot.html"
+      }
+    },
+    {
+      "path": "/unknown",
+      "screen": "unknown",
+      "files": {
+        "html": "shell/screens/unknown.html"
+      }
+    },
+    {
+      "path": "/writes",
+      "screen": "writes",
+      "files": {
+        "html": "shell/screens/writes.html"
+      }
+    }
+  ],
+  "units": {
+    "oracle": {
+      "isolation": "agent",
+      "ports": {
+        "reads": [
+          "detail"
+        ],
+        "raises": {
+          "answer": {},
+          "verdict": {}
+        }
+      },
+      "memo": {
+        "table": "detail",
+        "key": [
+          "title",
+          "body"
+        ],
+        "columns": [
+          "title",
+          "body"
+        ]
+      },
+      "src": "shell/units/oracle.js"
+    }
+  }
+}

@@ -1,7 +1,8 @@
 {
   "imports": {
-    "playwright": "npm:playwright@1.61.1",
-    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@0.89.0"
+    "linkedom": "npm:linkedom@0.18.15",
+    "playwright": "npm:playwright@1.65.1",
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.14.0"
   },
   "unstable": ["sloppy-imports"]
 }

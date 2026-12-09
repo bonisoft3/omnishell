@@ -5,7 +5,7 @@ import { batched } from "./batched-store.js";
 // row closure, and refused as an ordinary machine event. The specimen is the
 // design session's Fibonacci autoplayer: three states, three one-line
 // modules, zero reducers.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 // The autoplayer. `beat` in the after key is a reference — a module returning
 // the milliseconds — so the delay position's both spellings are exercised.
@@ -206,7 +206,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const chart = { field: "phase", initial: "idle", states: { idle: { on: { click: "done" } }, done: {} } };
     const html = `<section class="screen" data-screen="defaults">
       <button id="defaults" data-live="defaults" data-filter="id=eq.the&amp;kind=eq.chosen"
@@ -247,7 +247,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, puts } = boot();
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -277,7 +277,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, rows, puts } = boot(SCREEN_HTML, [
       { id: "the", phase: "counting", current: 987, previous: 610 },
     ]);
@@ -304,7 +304,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, puts } = boot();
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -331,7 +331,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, puts } = boot();
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -360,7 +360,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, rows, knobs } = boot();
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -383,7 +383,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const machine = JSON.parse(JSON.stringify(MACHINE));
     machine.states.counting.on.tick[0].guard = "leaky";
     const html = SCREEN_HTML.replace(JSON.stringify(MACHINE), JSON.stringify(machine));
@@ -433,7 +433,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, rows } = boot(PARAMS_HTML);
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -513,7 +513,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, upserts } = boot(FAVORITE_HTML);
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
@@ -539,7 +539,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, knobs } = boot(FAVORITE_HTML);
     knobs.slowUpsertMs = 80; // Longer than after: 50ms
     const { interpretScreen } = await import("./screen.js");
@@ -576,7 +576,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, knobs } = boot(FAVORITE_HTML);
     knobs.refuseUpsert = true;
     const { interpretScreen } = await import("./screen.js");
@@ -599,7 +599,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const { document, Event, store, knobs, upserts } = boot(FAVORITE_HTML);
     knobs.failUpsert = true;
     const { interpretScreen } = await import("./screen.js");
@@ -640,7 +640,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const NORMALIZE_MACHINE = {
       field: "status",
       initial: "idle",
@@ -692,7 +692,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const ENTRY_EXIT_MACHINE = {
       field: "phase",
       initial: "a",
@@ -740,7 +740,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const ONDONE_MACHINE = {
       field: "phase",
       initial: "round",
@@ -789,7 +789,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const PARALLEL_MACHINE = {
       type: "parallel",
       states: {
@@ -845,7 +845,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const CHART = {
       field: "phase",
       initial: "idle",
@@ -879,7 +879,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const CHART = {
       field: "phase",
       initial: "idle",
@@ -911,7 +911,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
     const ALWAYS_MACHINE = {
       field: "phase",
       initial: "idle",

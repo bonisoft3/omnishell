@@ -1,5 +1,6 @@
-<!-- Where the fixture's modules are called from: six gestures bound to a
-     region, and one chart leaf handed the literals its reference states. -->
+<!-- Where the fixture's modules are called from: eight gestures bound to a
+     region, and one chart with a leaf handed the literals its reference
+     states and a guard reading the intent column a handler writes. -->
 <main data-live="note">
   <button data-on-click="sound">sound</button>
   <button data-on-input="mutating">mutating</button>
@@ -7,9 +8,11 @@
   <button data-on-keydown="spinning">spinning</button>
   <button data-on-submit="unshipped">unshipped</button>
   <button data-on-focusin="bounded">bounded</button>
+  <button data-on-dblclick="hidden-move">hidden-move</button>
+  <button data-on-focusout="implicit">implicit</button>
   <div
     data-live="note"
-    data-machine='{"field":"kind","initial":"note","states":{"note":{"on":{"click":{"target":"link","assign":{"code":{"type":"params-read","params":{"col":"code"}}}}}},"link":{}}}'
+    data-machine='{"field":"kind","initial":"note","states":{"note":{"always":[{"guard":{"type":"wanted","params":{"want":"yes"}},"target":"link"}],"on":{"click":{"target":"link","assign":{"code":{"type":"params-read","params":{"col":"code"}}}}}},"link":{}}}'
   >
   </div>
 </main>

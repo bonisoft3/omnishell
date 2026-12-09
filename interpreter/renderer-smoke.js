@@ -5,7 +5,7 @@ import { batched } from "./batched-store.js";
 // untouched while the description is unchanged. A renderer is a pure
 // (value) => nodes function, so everything a renderer could get wrong is
 // decided here and asserted here.
-import { parseHTML } from "npm:linkedom@0.18.4";
+import { parseHTML } from "npm:linkedom@0.18.15";
 
 const assert = (cond, msg) => {
   if (!cond) throw new Error(`smoke failed: ${msg}`);
@@ -339,7 +339,7 @@ Deno.test({
 
     // The real ses pin, pre-imported so the Compartment a renderer is
     // evaluated in is the same one production uses.
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const mount = document.getElementById("shell");
     await interpretScreen(mount, "https://app.example/", route, store, {});
@@ -376,13 +376,13 @@ Deno.test({
       String(url).endsWith(".html")
         ? Promise.resolve(new Response(SCREEN_HTML))
         : Promise.resolve(new Response(""));
-    await import("https://cdn.jsdelivr.net/npm/ses@1.15.0/dist/ses.umd.min.js");
+    await import("./vendor/ses.umd.min.js");
     const { interpretScreen } = await import("./screen.js");
     const store = { query: async () => [], subscribe: () => () => {} };
 
     // Silently losing to a built-in is the failure worth refusing: the screen
     // would keep rendering, just never with the module the app shipped.
-    for (const name of ["datetime", "date", "time", "plain"]) {
+    for (const name of ["datetime", "date", "date-medium", "time", "plain"]) {
       let threw = null;
       await interpretScreen(document.getElementById("shell"), "https://app.example/", {
         screen: "a",

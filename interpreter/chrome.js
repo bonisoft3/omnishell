@@ -25,7 +25,7 @@ const LOGIN = {
 // The nav's, drawn wherever a session exists — behind a gate, or as the guest
 // every app with a table of its own is handed.
 const SESSION = {
-  chrome_signout: "sign out",
+  chrome_signout: "Sign out",
 };
 
 // The ways in, drawn for anyone not signed in as a person wherever the app
@@ -36,7 +36,9 @@ const SESSION = {
 // one. A guest is "Guest" to itself, signed in on this device; its panel
 // keeps its work the same ways and ends in a quiet Sign out, which no sign-in
 // brings back; its sign-in into another account offers that account or the
-// guest. A person's chip opens onto their page, Rename and Sign out. Nobody
+// guest. A person's chip opens onto their page, Rename, their ways to sign
+// in — Remove beside each while another stays, Add a way below, Set up
+// recovery above when asked — and Sign out. Nobody
 // sees their own handle's suffix or a guest's generated name: those are for
 // others.
 const SIGNIN = {
@@ -66,6 +68,14 @@ const SIGNIN = {
   chrome_create_passkey: "Create a passkey",
   chrome_delete_account: "Delete account",
   chrome_delete_confirm: "Delete for good",
+  chrome_ways: "Ways to sign in",
+  chrome_way_add: "Add a way",
+  chrome_way_remove: "Remove",
+  chrome_way_taken: "That one already signs in to another account.",
+  chrome_ways_stale: "Sign in again to change these.",
+  chrome_recovery: "Set up recovery",
+  chrome_recovery_hint: "Add another way to sign in, so you can get back in if you lose this one.",
+  chrome_later: "Not now",
 };
 
 // A provider's way in, one sentence per provider the auth service knows
@@ -75,18 +85,79 @@ const SIGNIN = {
 const PROVIDERS = {
   chrome_signin_google: "Continue with Google",
   chrome_signin_apple: "Continue with Apple",
+  chrome_signin_bluesky: "Continue with Bluesky",
   chrome_signin_facebook: "Continue with Facebook",
+  chrome_signin_email: "More options",
 };
-const PROVIDER_NAMES = { google: "Google", apple: "Apple", facebook: "Facebook" };
+const PROVIDER_NAMES = { google: "Google", apple: "Apple", bluesky: "Bluesky", facebook: "Facebook", email: "Email" };
+/** A provider as the panel names it: its own name, which no language translates. */
+export const providerName = (provider) => PROVIDER_NAMES[provider] ?? provider;
 
 /** The key a provider's way in is spoken under. */
 export const providerKey = (provider) => `chrome_signin_${provider}`;
 
+// The consent bar's (consent.js), wherever the app asks for consent.
+const CONSENT = {
+  chrome_consent_title: "Advertising cookies",
+  chrome_consent_body: "May we and Google use cookies to measure our ads and show them to people who visited? The app works the same either way.",
+  chrome_consent_policy: "Privacy policy",
+  chrome_consent_reject: "Reject",
+  chrome_consent_accept: "Accept",
+  chrome_consent_close: "Close",
+  chrome_consent_choices: "Privacy choices",
+};
+
+const RECOVERY = {
+  chrome_recovery_codes: "Recovery codes",
+  chrome_recovery_codes_generate: "Create recovery codes",
+  chrome_recovery_codes_replace: "Replace codes",
+  chrome_recovery_codes_revoke: "Revoke codes",
+  chrome_recovery_codes_remaining: "Unused codes remaining",
+  chrome_recovery_codes_save_hint: "Save these one-time codes somewhere safe. They will not be shown again.",
+  chrome_recovery_codes_copy: "Copy",
+  chrome_recovery_codes_download: "Download .txt",
+  chrome_recovery_code_use: "Use a recovery code",
+  chrome_recovery_code_label: "Recovery code",
+  chrome_recovery_code_submit: "Continue with code",
+  chrome_recovery_code_invalid: "That recovery code is invalid or has already been used.",
+  chrome_recovery_pending: "Recovery waiting period active",
+  chrome_recovery_start: "Start delayed recovery",
+  chrome_recovery_cancel: "Cancel recovery",
+  chrome_recovery_ready: "Waiting period complete — add or remove a sign-in way now.",
+  chrome_recovery_failed: "Could not complete recovery",
+  chrome_recovery_needs_contact: "Add a second passkey or a contactable sign-in provider so a lost passkey can be replaced.",
+};
+
 /** Which copy a reader can reach, by the surface that shows it: an app is asked
  * for the group its own declaration puts on screen, never for the rest. */
-export const CHROME_KEYS = { login: Object.keys(LOGIN), session: Object.keys(SESSION), signin: Object.keys(SIGNIN), providers: Object.keys(PROVIDERS) };
+export const CHROME_KEYS = {
+  login: Object.keys(LOGIN),
+  session: Object.keys(SESSION),
+  signin: Object.keys(SIGNIN),
+  providers: Object.keys(PROVIDERS),
+  consent: Object.keys(CONSENT),
+  recovery: Object.keys(RECOVERY),
+};
 
-export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS };
+// Optional UI strings with built-in English fallbacks so existing app catalogues remain valid.
+const ACCOUNT_EXTRA = {
+  chrome_account_security: "Account & security",
+  chrome_account_security_menu: "Security",
+  chrome_danger_zone: "Danger zone",
+  chrome_way_manage: "Manage",
+  chrome_way_reauth: "Sign in again",
+  chrome_signed_in_as: "Signed in as",
+  chrome_passkey_hint: "Fingerprint, face or screen lock",
+  chrome_way_only: "Your only way in — can't be removed",
+  chrome_recovery_codes_hint: "Each one signs you in once if you lose your passkey.",
+  chrome_delete_hint: "Removes your account and everything in it.",
+  chrome_delete_start: "Delete…",
+  chrome_delete_title: "Delete your account?",
+  chrome_delete_body: "This removes your account and everything in it, and signs you out on every device. It can't be undone.",
+  chrome_delete_keep: "Keep my account",
+};
+
+export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ACCOUNT_EXTRA };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -161,7 +232,7 @@ export const CHROME_ICONS = {
   terminal: [["polyline", { points: "4 17 10 11 4 5" }], ["line", { x1: "12", x2: "20", y1: "19", y2: "19" }]],
 };
 
-function drawIcon(doc, name) {
+export function drawIcon(doc, name) {
   if (!name || !Object.hasOwn(CHROME_ICONS, name)) return null;
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "shell-nav-icon");
@@ -230,16 +301,38 @@ export function stripRoutes(cfg) {
  * is not one: there is nothing to gain, and signing out only mints another.
  * `session` is the restored one; `mintedGuest`, one minted on first write. */
 export function hasStrip(cfg, session, mintedGuest = false) {
+  // No strip but Privacy choices, where the app draws none and asks consent.
+  if (cfg.nav === "none") return asksConsent(cfg);
   const guest = session ? Boolean(session.user?.guest) : mintedGuest;
   const person = guest ? offersSignin(cfg) : Boolean(session);
-  return stripRoutes(cfg).length > 1 || person || Boolean(cfg.brand?.label);
+  return stripRoutes(cfg).length > 1 || person || Boolean(cfg.brand?.label) || asksConsent(cfg);
 }
+
+/** The strip's control that reopens the consent bar (consent.js). */
+export const PRIVACY_CHOICES = "body > nav > .shell-privacy";
+
+// The bar asks, so the reader can always take the answer back from the nav,
+// as easily as they gave it.
+const asksConsent = (cfg) => cfg.consent?.mode === "bar";
 
 /** The strip, before any locale is resolved. Its addresses change with the
  * one the reader is in, so it names routes, and localizeStrip writes the hrefs
  * on every navigation. */
 export function drawStrip(doc, cfg) {
   const nav = doc.createElement("nav");
+  if (cfg.nav !== "none") drawRoutes(doc, nav, cfg);
+  if (asksConsent(cfg)) {
+    const choices = doc.createElement("button");
+    choices.type = "button";
+    choices.className = "shell-privacy";
+    choices.setAttribute("data-display", "icon-only");
+    choices.append(drawIcon(doc, "shield"));
+    nav.append(choices);
+  }
+  return nav;
+}
+
+function drawRoutes(doc, nav, cfg) {
   if (cfg.brand?.label) {
     const brand = doc.createElement("span");
     brand.className = "shell-brand";
@@ -264,7 +357,6 @@ export function drawStrip(doc, cfg) {
       nav.append(link);
     }
   }
-  return nav;
 }
 
 export const supportsPasskeys = () =>
@@ -277,7 +369,7 @@ export const supportsPasskeys = () =>
  * others (`lemon-manatee-8048` is "lemon manatee"). */
 export const nameOf = (handle) => (handle ?? "").replace(/-[0-9a-f]{4}$/, "").replaceAll("-", " ");
 
-function stroke(doc, cls, shapes) {
+export function stroke(doc, cls, shapes) {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", cls);
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -295,7 +387,27 @@ function stroke(doc, cls, shapes) {
   return svg;
 }
 
-const worded = (doc, tag, cls, key) => {
+/** The account's marks: its menu entries' and its dialog's. */
+export const ACCOUNT_ICONS = {
+  page: [["circle", { cx: "12", cy: "8", r: "4" }], ["path", { d: "M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" }]],
+  rename: [["path", { d: "M4 20h4L19 9l-4-4L4 16v4z" }]],
+  shield: [["path", { d: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" }]],
+  shieldCheck: [["path", { d: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" }], ["path", { d: "M9 12l2 2 4-4" }]],
+  signout: [["path", { d: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" }]],
+  key: [["circle", { cx: "8", cy: "15", r: "4" }], ["path", { d: "M11 12l9-9M17 6l3 3M15 8l2 2" }]],
+  close: [["path", { d: "M6 6l12 12M18 6L6 18" }]],
+  plus: [["path", { d: "M12 5v14M5 12h14" }]],
+  back: [["path", { d: "M15 6l-6 6 6 6" }]],
+  alert: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "M12 8v5M12 16h.01" }]],
+};
+
+const moreIcon = (doc) => stroke(doc, "shell-more-icon", [
+  ["circle", { cx: "5", cy: "12", r: "1", fill: "currentColor" }],
+  ["circle", { cx: "12", cy: "12", r: "1", fill: "currentColor" }],
+  ["circle", { cx: "19", cy: "12", r: "1", fill: "currentColor" }],
+]);
+
+export const worded = (doc, tag, cls, key) => {
   const el = doc.createElement(tag);
   if (cls) el.className = cls;
   el.setAttribute("data-key", key);
@@ -349,11 +461,15 @@ export function signinBox(doc, cfg, guest = null) {
   head.append(title, close);
   const ways = doc.createElement("div");
   ways.className = "shell-signin-ways";
-  for (const provider of cfg.auth.providers ?? []) {
+  const providerLink = (provider) => {
     const a = doc.createElement("a");
     a.className = "shell-provider";
     a.setAttribute("data-provider", provider);
     a.setAttribute("data-label-key", providerKey(provider));
+    if (provider === "email") {
+      a.append(moreIcon(doc), worded(doc, "span", "", "chrome_signin_email"));
+      return a;
+    }
     const mark = doc.createElement("span");
     mark.className = "shell-provider-mark";
     mark.setAttribute("aria-hidden", "true");
@@ -361,8 +477,10 @@ export function signinBox(doc, cfg, guest = null) {
     const name = doc.createElement("span");
     name.textContent = PROVIDER_NAMES[provider] ?? provider;
     a.append(mark, name);
-    ways.append(a);
-  }
+    return a;
+  };
+  const providers = cfg.auth.providers ?? [];
+  for (const provider of providers) if (provider !== "email") ways.append(providerLink(provider));
   const device = doc.createElement("button");
   device.setAttribute("type", "button");
   device.className = "shell-passkey";
@@ -370,7 +488,14 @@ export function signinBox(doc, cfg, guest = null) {
   device.setAttribute("hidden", "");
   device.append(passkeyIcon(doc), worded(doc, "span", "", "chrome_device"));
   ways.append(device);
+  for (const provider of providers) if (provider === "email") ways.append(providerLink(provider));
   panel.append(head, worded(doc, "p", "shell-signin-with", guest === null ? "chrome_signin_with" : "chrome_keep"), ways);
+  if (cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false) {
+    const useCode = worded(doc, "button", "shell-recovery-code-toggle", "chrome_recovery_code_use");
+    useCode.setAttribute("type", "button");
+    useCode.setAttribute("data-auth-action", "recovery-code");
+    panel.append(useCode);
+  }
   if (guest !== null) {
     const out = worded(doc, "button", "shell-guest-signout", "chrome_signout");
     out.setAttribute("type", "button");
@@ -415,14 +540,14 @@ function renameItem(doc) {
   rename.setAttribute("type", "button");
   rename.className = "shell-rename";
   rename.setAttribute("data-auth-action", "rename");
-  rename.append(worded(doc, "span", "", "chrome_rename"));
+  rename.append(stroke(doc, "shell-menu-icon", ACCOUNT_ICONS.rename), worded(doc, "span", "", "chrome_rename"));
   return rename;
 }
 
-/** A person's end of the nav: their chip, opening the account's panel in
- * place — their page where the app has one, Rename, and Sign out, after which
- * the account is still among Passkey's. `label` is the word under the name:
- * the address a provider vouched for, or the copy key of how they signed in. */
+/** A person's end of the nav: their chip, opening the account's popover in
+ * place — their page where the app has one, Rename, Account & security (which
+ * opens a centered dialog for ways, recovery, and account deletion), and
+ * Sign out, after which the account is still among Passkey's. */
 export function accountBox(doc, cfg, user, label) {
   const box = doc.createElement("span");
   box.className = "shell-me";
@@ -451,24 +576,29 @@ export function accountBox(doc, cfg, user, label) {
     if (route === undefined) throw new Error(`auth.self names "${self.route}", which is no route of this app`);
     // The person is fixed for the session; only the locale of their address
     // moves, so the strip's own pass composes the href (localizeStrip).
-    const page = worded(doc, "a", "shell-account-page", "chrome_profile");
+    const page = doc.createElement("a");
+    page.className = "shell-account-page";
+    page.append(stroke(doc, "shell-menu-icon", ACCOUNT_ICONS.page), worded(doc, "span", "", "chrome_profile"));
     page.setAttribute("data-route", self.route);
     for (const [, name] of route.path.matchAll(/:(\w+)/g)) page.setAttribute(`data-param-${name}`, user[name]);
     panel.append(page);
   }
+  const security = doc.createElement("button");
+  security.setAttribute("type", "button");
+  security.className = "shell-account-security";
+  security.setAttribute("data-auth-action", "account-security");
+  const badge = doc.createElement("span");
+  badge.className = "shell-account-badge";
+  badge.setAttribute("hidden", "");
+  badge.setAttribute("aria-hidden", "true");
+  security.append(stroke(doc, "shell-menu-icon", ACCOUNT_ICONS.shield), worded(doc, "span", "shell-menu-label", "chrome_account_security_menu"), badge);
+  if (!cfg.auth?.service) security.setAttribute("hidden", "");
   const out = doc.createElement("button");
   out.setAttribute("type", "button");
   out.className = "shell-signout";
   out.setAttribute("data-auth-action", "signout");
-  out.append(worded(doc, "span", "", "chrome_signout"));
-  // Deleting is for good, so the first press only asks (data-confirm) and the
-  // panel closing takes the question back.
-  const drop = doc.createElement("button");
-  drop.setAttribute("type", "button");
-  drop.className = "shell-delete";
-  drop.setAttribute("data-auth-action", "delete-account");
-  drop.append(worded(doc, "span", "shell-delete-ask", "chrome_delete_account"), worded(doc, "span", "shell-delete-confirm", "chrome_delete_confirm"));
-  panel.append(renameItem(doc), out, drop);
+  out.append(stroke(doc, "shell-menu-icon", ACCOUNT_ICONS.signout), worded(doc, "span", "", "chrome_signout"));
+  panel.append(renameItem(doc), security, out);
   box.append(open, panel);
   return box;
 }
@@ -514,6 +644,12 @@ export function localizeStrip(nav, cfg, { locale, here, search = "", messages, e
       a.setAttribute("aria-label", word);
       a.setAttribute("title", word);
     }
+  }
+  const choices = nav.querySelector(":scope > .shell-privacy");
+  if (choices) {
+    const word = chromeText("chrome_consent_choices", { messages, locale });
+    choices.setAttribute("aria-label", word);
+    choices.setAttribute("title", word);
   }
   for (const el of nav.querySelectorAll(".shell-me [data-key]")) {
     el.textContent = chromeText(el.getAttribute("data-key"), { messages, locale });
@@ -561,7 +697,7 @@ export function describe(doc, cfg, { route, params, locale, written, el, origin 
     title = doc.createElement("title");
     doc.head.append(title);
   }
-  title.textContent = name ? `${name} — ${cfg.app}` : cfg.app;
+  title.textContent = name ? `${name} — ${cfg.title ?? cfg.app}` : (cfg.title ?? cfg.app);
 
   for (const old of doc.head.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]')) {
     old.remove();

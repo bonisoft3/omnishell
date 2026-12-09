@@ -30,9 +30,9 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any finding is reported.
 
-import { DOMParser } from "npm:linkedom@0.18.4";
+import { DOMParser } from "npm:linkedom@0.18.15";
+import { loadShell } from "./load-shell.ts";
 import { parseMarkup } from "./interpreter/markup.js";
-import { load as parseYaml } from "./interpreter/vendor/js-yaml.js";
 import {
   behaviorLint,
   type Entity,
@@ -43,12 +43,14 @@ import {
   hatchSites,
   kindedRegions,
   kindLint,
+  conversionLinkLint,
   linkLint,
   type LinkRoute,
   machineLint,
   machineRegions,
   resolveMachineMarkup,
   machineWrites,
+  comparisonBindings,
   parallelLint,
   scanScreen,
   slotRegions,
@@ -87,7 +89,6 @@ type SchemaField = {
   default?: string | number | boolean | null;
   defaulted?: boolean;
   enum?: string[];
-  money?: { currency: string; minorUnits: number };
   secret?: boolean;
   outputOnly?: boolean;
   immutable?: boolean;
@@ -97,7 +98,7 @@ type SchemaEntity = {
   fields: SchemaField[];
   uniques?: { name: string; cols: string[]; where?: string }[];
 };
-type Shell = { cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; files?: { html?: string } })[]; hostDom?: Record<string, unknown>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
+type Shell = { auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; files?: { html?: string } })[]; hostDom?: Record<string, unknown>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
 
 
 /** The schema entry as the rules take it: they are written against a whole
@@ -136,7 +137,7 @@ export function screenFindings(
   sites: HatchSite[] = [],
   selectedHostDom: Set<string> = new Set(),
   actors: NonNullable<Shell["actors"]> = {},
-
+  serverRoutes: ReadonlySet<string> = new Set(),
 ): Finding[] {
   const out: Finding[] = [];
   const report = (message: string) => out.push({ severity: "error", path, message });
@@ -235,8 +236,9 @@ export function screenFindings(
   for (const why of read(() => secretControls(html, schema)) ?? []) report(why);
   for (const why of read(() => behaviorControls(html, schema)) ?? []) report(why);
   for (const why of read(() => templateArity(html)) ?? []) report(why);
+  for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
   for (const why of read(() => unwitnessedControls(html, selectedHostDom)) ?? []) report(why);
-  for (const why of read(() => linkLint(html, routes)) ?? []) report(why);
+  for (const why of read(() => linkLint(html, routes, serverRoutes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];
   sites.push(...mounts);
   for (const why of hatchLint(mounts, units)) report(why);
@@ -301,7 +303,7 @@ export function schemaFindings(schema: Record<string, SchemaEntity>): Finding[] 
       if (u.where !== undefined && parseFilterSpec(u.where) === null) {
         out.push({
           severity: "error",
-          path: "shell/shell.yaml",
+          path: "shell/shell.json",
           message: `"${table}" uniques "${u.name}" where "${u.where}" is outside the translatable fragment subset`,
         });
       }
@@ -326,15 +328,31 @@ async function shippedModules(appDir: URL): Promise<Set<string>> {
 
 export type Checked = { findings: Finding[]; checked: number };
 
+async function serverHatchRoutes(appDir: URL): Promise<Set<string>> {
+  const file = new URL(".pronto/edge-hatches.json", appDir);
+  let manifest: string;
+  try {
+    manifest = await Deno.readTextFile(file);
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) return new Set();
+    throw error;
+  }
+  const entries = JSON.parse(manifest);
+  if (!Array.isArray(entries) || entries.some((hatch) => typeof hatch?.edge?.route !== "string")) {
+    throw new Error(`Invalid edge hatch manifest: ${file.pathname}`);
+  }
+  return new Set(entries.map((hatch) => hatch.edge.route));
+}
+
 export async function checkApp(appDir: URL): Promise<Checked> {
   let shell: Shell;
   try {
-    shell = parseYaml(await Deno.readTextFile(new URL("shell/shell.yaml", appDir))) as Shell;
+    shell = await loadShell(appDir, { inlineSeed: false }) as Shell;
   } catch (err) {
     // The one file this check cannot do without. Unreadable or malformed, it
     // is a finding in the format the verb reads rather than a stack trace: a
     // run that cannot read the schema has graded nothing.
-    return { findings: [{ severity: "error", path: "shell/shell.yaml", message: said(err) }], checked: 0 };
+    return { findings: [{ severity: "error", path: ".pronto/shell/index.json", message: said(err) }], checked: 0 };
   }
   const schema = shell.schema;
   const routes = shell.routes;
@@ -345,14 +363,15 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     return {
       findings: [{
         severity: "error",
-        path: "shell/shell.yaml",
-        message: `no ${schema === undefined ? "schema" : "routes"}: in shell.yaml; run plugins/pronto/write.ts`,
+        path: "shell/shell.json",
+        message: `no ${schema === undefined ? "schema" : "routes"}: in shell.json; run plugins/pronto/write.ts`,
       }],
       checked: 0,
     };
   }
 
-  const available = await shippedModules(appDir);
+  const [available, serverRoutes] = await Promise.all([shippedModules(appDir), serverHatchRoutes(appDir)]);
+  if (shell.auth?.entry?.redirect) serverRoutes.add(shell.auth.entry.redirect);
   const findings = schemaFindings(schema);
   const paths = new Map<string, string>();
   for (const route of routes) {
@@ -362,14 +381,20 @@ export async function checkApp(appDir: URL): Promise<Checked> {
 
   const units = shell.units ?? {};
   const sites: HatchSite[] = [];
+  const links = Object.keys(shell.conversions?.links ?? {});
+  const linked = new Set<string>();
   for (const [name, path] of [...paths].sort(([a], [b]) => a.localeCompare(b))) {
     const screenRoutes = routes.filter(route => route.screen === name);
     const selectedHostDom = new Set(Object.keys(shell.hostDom ?? {}).filter(hatch =>
       screenRoutes.length > 0 && screenRoutes.every(route => route.hatches?.includes(hatch))));
+    const html = await Deno.readTextFile(new URL(path, appDir));
+    const conversion = conversionLinkLint(html, links);
+    for (const why of conversion.findings) findings.push({ severity: "error", path, message: why });
+    for (const n of conversion.named) linked.add(n);
     findings.push(
       ...screenFindings(
         path,
-        resolveMachineMarkup(await Deno.readTextFile(new URL(path, appDir)), shell.cortex?.actors, name),
+        resolveMachineMarkup(html, shell.cortex?.actors, name),
         schema,
         available,
         routes,
@@ -377,10 +402,15 @@ export async function checkApp(appDir: URL): Promise<Checked> {
         sites,
         selectedHostDom,
         shell.actors,
+        serverRoutes,
       ),
     );
   }
-  for (const why of unhandledRaises(sites, units)) findings.push({ severity: "error", path: "shell/shell.yaml", message: why });
+  for (const why of unhandledRaises(sites, units)) findings.push({ severity: "error", path: "shell/shell.json", message: why });
+  // A declared conversion no link names is one Google expects and never hears.
+  for (const name of links.filter((n) => !linked.has(n))) {
+    findings.push({ severity: "error", path: "shell/shell.json", message: `link conversion "${name}" is declared, and no screen's <a data-conversion="${name}"> reports it` });
+  }
   return { findings, checked: paths.size };
 }
 
@@ -401,7 +431,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   const want = [
     // The schema's own, before any screen: the partial unique that witnesses
     // nothing because nothing can read its predicate.
-    'shell.yaml: "note" uniques "one-pinned" where "title=fts.rain" is outside the translatable fragment subset',
+    'shell.json: "note" uniques "one-pinned" where "title=fts.rain" is outside the translatable fragment subset',
     "arity.html: template[data-item] in [data-live=\"note\"] holds 2 elements",
     'behavior.html: data-machine: "ledger.stamp" is outputOnly, and an assign writes it',
     'behavior.html: data-machine: "ledger.code" is immutable, and an effect\'s update writes it',
@@ -409,12 +439,9 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'behavior.html: form "ledger": "code" is immutable, so no update form writes it',
     'columns.html: data-filter="colour=eq.blue" names colour — not fields of "note"',
     "control.html: <button class=\"act\"> is wired to nothing",
-    'format.html: data-text-format="money" reads {msg.total} outside every data-live region',
     'format.html: data-text-format="number" reads {title}, which is text on "note"',
-    'format.html: data-text-format="money" reads {step}, which declares no money: on "note"',
-    'format.html: data-text-format="money" reads {category.budget}, which is not a column of "note"',
-    'format.html: data-text-format="money" reads {amount}, which is not a column of "detail"',
-    'hatch.html: data-hatch="ghost" names no unit in shell.yaml',
+    'format.html: data-text-format="number" reads {body}, which is text on "detail"',
+    'hatch.html: data-hatch="ghost" names no unit in shell.json',
     'hatch.html: data-hatch="oracle" is fed the row of "note", which its ports do not read (reads: detail)',
     'hatch.html: data-hatch="oracle" handles "echo", which its ports do not raise (raises: answer, verdict)',
     'hatch.html: data-hatch="oracle" binds no data-prop-body, a key of its memo',
@@ -422,7 +449,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'kinds.html: region "note": data-when="kind=eq.quote": "quote" is not a declarable kind (note, link)',
     'link.html: <a href="/note/um"> writes an internal path by hand',
     'link.html: <a href="#/note/um"> writes an internal path by hand',
-    'link.html: data-route="ghost" names no route in shell.yaml',
+    'link.html: data-route="ghost" names no route in shell.json',
     'link.html: data-route="detail" fills no :id of "/note/:id"',
     'link.html: data-param-id on data-route="sound" names no :param of "/"',
     'machine.html: data-machine: "missing" name no module under shell/handlers/',
@@ -432,7 +459,7 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     'slot.html: slot region "note" (filter "kind=eq.note") may bind more than one row',
     'unknown.html: reads "ghost", which the emitted schema does not declare',
     'writes.html: region "note": "step" is written in 2 spellings',
-    'shell.yaml: unit "oracle" raises "verdict", which no data-hatch mount handles',
+    'shell.json: unit "oracle" raises "verdict", which no data-hatch mount handles',
   ];
   const orchestrated = got.length === want.length && want.every((w, i) => got[i].startsWith(w));
   if (!orchestrated) {

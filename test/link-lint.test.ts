@@ -82,7 +82,7 @@ describe("linkLint refuses a path written by hand", () => {
 describe("linkLint judges a data-route against the route table", () => {
   it("a screen no route declares", () => {
     expect(linkLint('<a data-route="fantasma">x</a>', ROUTES)).toEqual([
-      'data-route="fantasma" names no route in shell.yaml',
+      'data-route="fantasma" names no route in shell.json',
     ])
   })
 

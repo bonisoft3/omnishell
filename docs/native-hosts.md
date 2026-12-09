@@ -16,7 +16,7 @@ drive the native UI**:
 
 ## Deterministic projection from screen markup
 
-`omnishell project native <appDir>` ([`project-native.ts`](../project-native.ts)) parses an app's `shell/screens/*.{html,css}`, `shell/design.css`, and `shell/shell.yaml` once into a bound `NativeScreenIr` and lowers it deterministically to two native back-ends:
+`omnishell project native <appDir>` ([`project-native.ts`](../project-native.ts)) parses an app's `shell/screens/*.{html,css}`, `shell/design.css`, and `.pronto/shell/` once into a bound `NativeScreenIr` and lowers it deterministically to two native back-ends:
 
 1. **Phone (`projectScreenToDivKit`)**: emits a DivKit card JSON with `DivVariableController` variables for every input and `canvas[data-layer]` fast HUD slot, `div-custom` mounts for `data-kinetic="<actor>"` (`custom_type: "kinetic:<actor>"`) and `canvas[data-layer="<layer>"]` (`custom_type: "kinetic-layer:<layer>"`), and touch zone extensions (`data-touch-zone`, `data-touch-tap`), while omitting `.keys-only` nodes.
 2. **Desktop (`projectScreenToWinio` / `emitWinioRustSource`)**: emits a Rust `winio` Elm-like (`init` / `update` / `render`) widget specification (`Window`, `StackPanel`, `Label`, `Button`, `Edit`, `Slider`, `LiveRegion`, `KineticSurface`, `HudLayer`) and evaluates CSS `[data-phase="..."]` state rules while omitting `.touch-only` nodes.

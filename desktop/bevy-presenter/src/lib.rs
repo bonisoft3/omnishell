@@ -779,6 +779,120 @@ impl Default for PropAtlasBuilder {
     }
 }
 
+pub const PROP_ARRAY_TILE: usize = if cfg!(target_os = "ios") { 512 } else { 1024 };
+pub const PROP_ARRAY_MAX_LAYERS: usize = 160;
+
+/// Deduplicated 2D texture-array builder pairing prop RGBA albedo layers (preserving alpha for
+/// foliage cutout) with tangent-space normal layers (sampled or synthesized from Sobel luma).
+pub struct PropTextureArrayBuilder {
+    pub tile_dim: usize,
+    pub max_layers: usize,
+    pub albedo_layers: Vec<Vec<u8>>,
+    pub normal_layers: Vec<Vec<u8>>,
+    pub hash_to_layer: std::collections::HashMap<u64, usize>,
+}
+
+impl PropTextureArrayBuilder {
+    pub fn new(tile_dim: usize, max_layers: usize) -> Self {
+        Self {
+            tile_dim,
+            max_layers,
+            albedo_layers: Vec::new(),
+            normal_layers: Vec::new(),
+            hash_to_layer: std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn insert_pair(
+        &mut self,
+        raw_alb: &[u8],
+        alb: &DecodedImage,
+        raw_nrm: Option<&[u8]>,
+        nrm: Option<&DecodedImage>,
+    ) -> Option<usize> {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for &b in raw_alb {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x100000001b3);
+        if let Some(n_bytes) = raw_nrm {
+            for &b in n_bytes {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+        if let Some(&existing) = self.hash_to_layer.get(&h) {
+            return Some(existing);
+        }
+        if self.albedo_layers.len() >= self.max_layers
+            || self.tile_dim == 0
+            || alb.width == 0
+            || alb.height == 0
+        {
+            return None;
+        }
+        let dim = self.tile_dim;
+        let byte_len = dim * dim * 4;
+        let mut alb_out = vec![0u8; byte_len];
+        let mut nrm_out = vec![0u8; byte_len];
+        let has_nrm = nrm.is_some_and(|img| img.width > 0 && img.height > 0);
+        let step_uv = 1.0 / (dim as f32);
+        let luma_of = |c: [f32; 4]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+
+        for y in 0..dim {
+            let v = (y as f32 + 0.5) / (dim as f32);
+            let row = y * dim;
+            for x in 0..dim {
+                let u = (x as f32 + 0.5) / (dim as f32);
+                let c = alb.sample_srgb(u, v);
+                let idx = (row + x) * 4;
+                alb_out[idx] = (c[0] * 255.0).round().clamp(0.0, 255.0) as u8;
+                alb_out[idx + 1] = (c[1] * 255.0).round().clamp(0.0, 255.0) as u8;
+                alb_out[idx + 2] = (c[2] * 255.0).round().clamp(0.0, 255.0) as u8;
+                alb_out[idx + 3] = (c[3] * 255.0).round().clamp(0.0, 255.0) as u8;
+
+                if let Some(n_img) = nrm.filter(|_| has_nrm) {
+                    let nc = n_img.sample_srgb(u, v);
+                    nrm_out[idx] = (nc[0] * 255.0).round().clamp(0.0, 255.0) as u8;
+                    nrm_out[idx + 1] = (nc[1] * 255.0).round().clamp(0.0, 255.0) as u8;
+                    nrm_out[idx + 2] = (nc[2] * 255.0).round().clamp(0.0, 255.0) as u8;
+                    nrm_out[idx + 3] = 255;
+                } else {
+                    let u_l = (u - step_uv).max(0.0);
+                    let u_r = (u + step_uv).min(0.999);
+                    let v_u = (v - step_uv).max(0.0);
+                    let v_d = (v + step_uv).min(0.999);
+                    let dx = (luma_of(alb.sample_srgb(u_r, v)) - luma_of(alb.sample_srgb(u_l, v)))
+                        * 1.8;
+                    let dy = (luma_of(alb.sample_srgb(u, v_d)) - luma_of(alb.sample_srgb(u, v_u)))
+                        * 1.8;
+                    let len = (dx * dx + dy * dy + 1.0).sqrt();
+                    let nx = ((-dx / len) * 0.5 + 0.5).clamp(0.0, 1.0);
+                    let ny = ((-dy / len) * 0.5 + 0.5).clamp(0.0, 1.0);
+                    let nz = ((1.0 / len) * 0.5 + 0.5).clamp(0.0, 1.0);
+                    nrm_out[idx] = (nx * 255.0).round() as u8;
+                    nrm_out[idx + 1] = (ny * 255.0).round() as u8;
+                    nrm_out[idx + 2] = (nz * 255.0).round() as u8;
+                    nrm_out[idx + 3] = 255;
+                }
+            }
+        }
+        let layer_idx = self.albedo_layers.len();
+        self.albedo_layers.push(alb_out);
+        self.normal_layers.push(nrm_out);
+        self.hash_to_layer.insert(h, layer_idx);
+        Some(layer_idx)
+    }
+}
+
+impl Default for PropTextureArrayBuilder {
+    fn default() -> Self {
+        Self::new(PROP_ARRAY_TILE, PROP_ARRAY_MAX_LAYERS)
+    }
+}
+
 #[inline]
 pub fn linear_to_srgb(c: f32) -> f32 {
     c.clamp(0.0, 1.0).powf(1.0 / 2.2)
@@ -946,5 +1060,50 @@ pub fn decode_image_rgba8(bytes: &[u8]) -> Option<DecodedImage> {
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn decode_image_rgba8(_bytes: &[u8]) -> Option<DecodedImage> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prop_texture_array_preserves_alpha_dedups_and_synthesizes_normals() {
+        let mut builder = PropTextureArrayBuilder::new(8, 4);
+        let alb = DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: vec![
+                200, 100, 50, 255, // opaque
+                40, 200, 80, 90,   // partial alpha leaf cutout
+                255, 255, 255, 0,  // transparent
+                10, 20, 30, 180,
+            ],
+        };
+        let raw_alb = b"alb-a";
+        let l0 = builder
+            .insert_pair(raw_alb, &alb, None, None)
+            .expect("first layer");
+        assert_eq!(l0, 0);
+        // Same (alb, nrm=None) bytes deduplicate to layer 0
+        assert_eq!(builder.insert_pair(raw_alb, &alb, None, None), Some(0));
+        assert_eq!(builder.albedo_layers.len(), 1);
+        assert_eq!(builder.normal_layers.len(), 1);
+        // Corner near (u=0,v=1)/(u=1,v=0) preserves translucent/zero alpha rather than overwriting with 128 impasto
+        assert!(builder.albedo_layers[0].chunks_exact(4).any(|px| px[3] < 200));
+        // Synthesized normal map has neutral-or-biased tangent normal and alpha=255
+        assert!(builder.normal_layers[0].chunks_exact(4).all(|px| px[3] == 255 && px[2] >= 128));
+
+        // Providing an explicit normal map creates a distinct layer with sampled normals
+        let nrm = DecodedImage {
+            width: 1,
+            height: 1,
+            rgba: vec![120, 140, 250, 255],
+        };
+        let l1 = builder
+            .insert_pair(raw_alb, &alb, Some(b"nrm-a"), Some(&nrm))
+            .expect("second layer");
+        assert_eq!(l1, 1);
+        assert_eq!(&builder.normal_layers[1][0..4], &[120, 140, 250, 255]);
+    }
 }
 
