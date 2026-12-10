@@ -16,6 +16,7 @@ import { simple } from 'npm:acorn-walk@8.3.5'
 // @ts-types="npm:@types/css-tree@3.2.0"
 import * as cssTree from 'npm:css-tree@3.2.1'
 
+import { entryConfig } from '../interpreter/fragment.js'
 import { skeletonRoutes } from '../interpreter/preloads.js'
 import { hasStrip, stripRoutes } from '../interpreter/chrome.js'
 import { servesGuests } from '../interpreter/document.js'
@@ -210,7 +211,8 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     dependencies.set(name, deps)
   }
 
-  const cfg = JSON.parse(decoder.decode(files.get('/shell/shell.json')!)) as Release['cfg']
+  const entry = await Deno.readTextFile(path.join(out, 'shell/index.html'))
+  const cfg = entryConfig(JSON.parse(decoder.decode(files.get('/shell/shell.json')!)), parseHTML(entry).document) as Release['cfg']
   // The strip a reader may meet: the served page's, or a signed-in person's.
   const stripTargets = cfg.nav !== 'none' && (hasStrip(cfg, null, servesGuests(cfg)) || Boolean(cfg.auth?.required))
     ? stripRoutes(cfg).map((r: Release['cfg']['routes'][number]) => r.screen ?? path.posix.basename(String(r.files.html), '.html'))

@@ -333,10 +333,33 @@ async function start(opts) {
   forgetFiles(RELEASED);
   const app = boot(opts);
   const {createShell} = await import("./shell.js");
+  if (opts?.home) document.documentElement.setAttribute("data-home", opts.home);
   await createShell({config: "./shell/shell.yaml", mount: app.mount});
   await settle();
   return app;
 }
+
+Deno.test({
+  name: "an entry that names its home renders that screen at / and links it there",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // One config behind two entries: this one opens on `other`, not on the
+    // config's first route, and says so without a redirect.
+    const app = await start({home: "other"});
+    const first = shown(app).map((el) => el.dataset.screen);
+    assert(first.length === 1 && first[0] === "other", `/ shows ${first}`);
+    assert(app.at() === "/", `the address moved to ${app.at()}`);
+    assert(app.link("other").getAttribute("href") === "/", `the home links to ${app.link("other").getAttribute("href")}`);
+    // The route that held / is shadowed there, so the strip no longer offers it.
+    assert(app.link("home") === null, "the strip still links the screen the home displaced");
+    // The home's own address still arrives, and the rest of the table is as declared.
+    await app.goto("/other");
+    assert(shown(app).map((el) => el.dataset.screen).join() === "other", "/other no longer shows the home");
+    await app.goto("/regras");
+    assert(shown(app).map((el) => el.dataset.screen).join() === "regras", "/regras moved");
+  },
+});
 
 Deno.test({
   name: "the stack owns scroll, so navigation is intercepted with scroll: manual",

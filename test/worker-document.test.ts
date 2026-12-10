@@ -13,7 +13,7 @@ Deno.test('native SSR refuses matched SPA and private routes before reading or s
     { path: '/default/:id', screen: 'default' },
   ] }
   try {
-    const render = appRenderer({ '/shell/shell.json': JSON.stringify(cfg) }, 'https://app.example')
+    const render = appRenderer({ '/shell/index.html': '<html></html>', '/shell/shell.json': JSON.stringify(cfg) }, 'https://app.example')
     for (const path of ['/match/1/edit', '/match/1/score/edit', '/private/1', '/static/1', '/default/1']) {
       let streamed = false
       const result = await render(new Request(`https://app.example${path}`), {
@@ -21,6 +21,31 @@ Deno.test('native SSR refuses matched SPA and private routes before reading or s
       }, { onHead: () => { streamed = true }, onChunk: () => { streamed = true } })
       assert.equal(result.status, 404)
       assert.equal(streamed, false)
+    }
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})
+
+Deno.test('the entry home controls SSR eligibility at the root', async () => {
+  const keys = ['fetch', 'location', 'localStorage', 'CSS', 'requestAnimationFrame']
+  const saved = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  try {
+    const cfg = { routes: [
+      { path: '/', screen: 'public', ssr: 'ssr' },
+      { path: '/account', screen: 'account', ssr: 'spa', access: 'private' },
+    ] }
+    const render = appRenderer({
+      '/index.html': '<html></html>',
+      '/shell/index.html': '<html data-home="account"></html>',
+      '/shell/shell.json': JSON.stringify(cfg),
+    }, 'https://app.example')
+    for (const address of ['/', '/account']) {
+      const result = await render(address, { read() { throw new Error('private screen attempted a read') } })
+      assert.equal(result.status, 404)
     }
   } finally {
     for (const [key, descriptor] of saved) {
@@ -40,7 +65,7 @@ Deno.test('native SSR renders an app without locale configuration and preserves 
   try {
     const render = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/home.html': '<section class="screen" data-screen="home"><h1>Welcome</h1></section>',
       '/home.css': 'h1 { color: black }',
     }, 'https://app.example')
@@ -71,7 +96,7 @@ Deno.test('native SSR reads client flag defaults from its public snapshot', asyn
   try {
     const render = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/home.html': '<section class="screen" data-screen="home"><div data-live="flags"><h1 data-text="{title}"></h1></div></section>',
       '/home.css': 'h1 { color: black }',
     }, 'https://app.example')
@@ -113,7 +138,7 @@ Deno.test('native SSR embeds snapshot /crud reads in #pronto-reads and omits the
   try {
     const render = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/team.html': '<section class="screen" data-screen="team"><div data-live="team" data-filter="id=eq.{param.id}" data-empty="Not found"><h1 data-text="{name}"></h1></div></section>',
       '/team.css': 'h1 { color: black }',
     }, 'https://app.example')
@@ -158,7 +183,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
   try {
     const render = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': '<html lang="en"><head><style>div > h1 { color: black }</style></head><body><main id="app"></main><script>window.__ok = 1 < 2 && true</script><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head><style>div > h1 { color: black }</style></head><body><main id="app"></main><script>window.__ok = 1 < 2 && true</script><script type="module" src="./boot.js"></script></body></html>',
       '/team.html': '<section class="screen" data-screen="team"><div data-live="team" data-filter="id=eq.{param.id}" data-empty="Not found"><h1 data-text="{name}"></h1><ul data-live="match" data-filter="team_id=eq.{id}" data-empty="No matches"><template data-item><li class="match-row" data-text="{score}"></li></template></ul></div></section>',
       '/team.css': 'h1 { color: black }',
     }, 'https://app.example')
@@ -214,7 +239,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
     // A nested h1[data-live] inside a parent data-live region must not deadlock headFlushed.
     const nestedH1Render = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/team.html': '<section class="screen" data-screen="team"><div data-live="team" data-filter="id=eq.{param.id}" data-empty="Not found"><h1 data-live="match" data-filter="team_id=eq.{id}"><template data-item><span data-text="{score}"></span></template></h1></div></section>',
       '/team.css': 'h1 { color: black }',
     }, 'https://app.example')
@@ -314,7 +339,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
     }
     const foldAssets = {
       '/shell/shell.json': JSON.stringify(foldCfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/fold.html': '<section class="screen" data-screen="fold"><ul data-live="match"><template data-item><li data-text="{score}"></li></template></ul><div data-live="team" data-on-mutation="copy-fold" data-reads="team,match"><template data-item><span data-text="{name}"></span></template></div></section>',
       '/team.css': 'h1 { color: black }',
       '/copy-fold.js': 'const reduce = ({ context }) => context.rows.match.some((r) => r.id === "m-fla") ? { updates: [] } : { updates: context.rows.team.map((r) => ({ op: "put", entity: "match", id: "m-" + r.id, row: { team_id: r.id, score: "folded-" + r.name } })) }; reduce;',
@@ -368,7 +393,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
       const prefixChunks: string[] = []
       const prefixRender = appRenderer({
         '/shell/shell.json': JSON.stringify(prefixCfg),
-        '/index.html': foldAssets['/index.html'], '/team.css': foldAssets['/team.css'],
+        '/shell/index.html': foldAssets['/shell/index.html'], '/team.css': foldAssets['/team.css'],
         '/prefix.html': known ? prefixMarkup : prefixMarkup.replace(' data-mutation-writes="summary"', ''),
         '/summary.js': '({context}) => context.rows.summary.length ? {updates: []} : {updates: context.items.map(row => ({op: "put", entity: "summary", id: row.id, row: {score: "folded-" + row.score}}))}',
       }, 'https://app.example')
@@ -405,7 +430,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
     // Role source strings evaluated without pre-compiled factories must not leak module-level `let` state across renders.
     const statefulFoldRender = appRenderer({
       '/shell/shell.json': JSON.stringify(foldCfg),
-      '/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+      '/shell/index.html': '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
       '/fold.html': '<section class="screen" data-screen="fold"><ul data-live="match"><template data-item><li data-text="{score}"></li></template></ul><div data-live="team" data-on-mutation="copy-fold" data-reads="team,match"><template data-item><span data-text="{name}"></span></template></div></section>',
       '/team.css': 'h1 { color: black }',
       '/copy-fold.js': 'let seen = false; const reduce = ({ context }) => { if (seen || context.rows.match.some((r) => r.id === "m-fla")) return { updates: [] }; seen = true; return { updates: context.rows.team.map((r) => ({ op: "put", entity: "match", id: "m-" + r.id, row: { team_id: r.id, score: "once-" + r.name } })) }; }; reduce;',
@@ -422,7 +447,7 @@ Deno.test('native SSR streams top-down chunks and progressive prefetch reads bef
     // Content-addressed #pronto-assets paths resolve against canonical asset keys without duplicating _immutable-* entries in assets.json.
     const immutableRender = appRenderer({
       '/shell/shell.json': JSON.stringify(cfg),
-      '/index.html': `<html lang="en"><head></head><body><main id="app"></main><script id="pronto-assets" type="application/json">${JSON.stringify({ imports: { '/team.html': '/_immutable-1234abcd-team.html.txt', '/team.css': '/_immutable-5678ef01-team.css' } })}</script><script type="module" src="./boot.js"></script></body></html>`,
+      '/shell/index.html': `<html lang="en"><head></head><body><main id="app"></main><script id="pronto-assets" type="application/json">${JSON.stringify({ imports: { '/team.html': '/_immutable-1234abcd-team.html.txt', '/team.css': '/_immutable-5678ef01-team.css' } })}</script><script type="module" src="./boot.js"></script></body></html>`,
       '/team.html': '<section class="screen" data-screen="team"><div data-live="team" data-filter="id=eq.{param.id}" data-empty="Not found"><h1 data-text="{name}"></h1></div></section>',
       '/team.css': 'h1 { color: black }',
     }, 'https://app.example')

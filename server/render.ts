@@ -590,7 +590,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const { ensureSes } = await import("../interpreter/jessie.js");
   await ensureSes();
   const { renderDocument } = await import("../interpreter/document.js");
-  const { routeAt } = await import("../interpreter/shell.js");
+  const { entryConfig, routeAt } = await import("../interpreter/fragment.js");
   const { carryReads, createStore, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
 
@@ -603,7 +603,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const entryPath = env("ENTRY");
   if (entryPath === undefined) throw new Error("ENTRY names no entry page to render documents from");
   const livePresentation = !!env("PRONTO_PRESENTATION_WATCH");
-  const entry = await Deno.readTextFile(entryPath);
+  let entry = await Deno.readTextFile(entryPath);
   const messages: Record<string, unknown> = {};
   for (const tag of Object.keys(cfg.i18n?.locales ?? {})) {
     messages[tag] = compileCatalog(JSON.parse(await (await read(`/messages/${tag}.json`)).text()));
@@ -617,43 +617,47 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
 
   const worker = crypto.randomUUID();
-  const renderer = createRenderer({
-    store,
-    origin,
-    capacity,
-    queue,
-    concurrency,
-    deadlineMs,
-    trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
-    cacheableRead,
-    retain: !livePresentation,
-    authRequired: cfg.auth?.required,
-    // The door has already chosen the language: an unprefixed address reaching
-    // here is the default's, so no preference is consulted.
-    route: (pathname, search) => routeAt(cfg, pathname, search, []) as Found | null,
-    async render(found, watched, base, stream, signal) {
-      const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
-      const scoped = scopeStoreReads(watched, reads.capture);
-      return await renderWithReads(reads, stream, async (callbacks) => await renderDocument({
-        entry: livePresentation ? await Deno.readTextFile(entryPath) : entry,
-        parse,
-        cfg,
-        appBase,
-        preloadBase: new URL("/", origin),
-        route: found.route,
-        params: found.params,
-        locale: found.locale,
-        written: found.written,
-        store: scoped,
-        messages,
-        rows: true,
-        origin: base.origin,
-        here: base.pathname,
-        ...callbacks,
-        signal,
-      }), carryReads, servedReadsScript, signal);
-    },
-  });
+  const forEntry = (entry: string) => {
+    const routed = entryConfig(cfg, parseHTML(entry).document);
+    return createRenderer({
+      store,
+      origin,
+      capacity,
+      queue,
+      concurrency,
+      deadlineMs,
+      trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
+      cacheableRead,
+      retain: !livePresentation,
+      authRequired: cfg.auth?.required,
+      // The door has already chosen the language: an unprefixed address reaching
+      // here is the default's, so no preference is consulted.
+      route: (pathname, search) => routeAt(routed, pathname, search, []) as Found | null,
+      async render(found, watched, base, stream, signal) {
+        const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
+        const scoped = scopeStoreReads(watched, reads.capture);
+        return await renderWithReads(reads, stream, async (callbacks) => await renderDocument({
+          entry,
+          parse,
+          cfg: routed,
+          appBase,
+          preloadBase: new URL("/", origin),
+          route: found.route,
+          params: found.params,
+          locale: found.locale,
+          written: found.written,
+          store: scoped,
+          messages,
+          rows: true,
+          origin: base.origin,
+          here: base.pathname,
+          ...callbacks,
+          signal,
+        }), carryReads, servedReadsScript, signal);
+      },
+    });
+  };
+  let renderer = forEntry(entry);
 
   // Each retained document's subscriptions hold its lazy views.
   await warmEagerTables(store, cfg);
@@ -661,7 +665,15 @@ export async function createRenderServer(env: (name: string) => string | undefin
   for (const t of cfg.tables.filter((t: string) => cfg.schema?.[t]?.durability !== "server" && cfg.read?.[t] !== "lazy")) {
     cols?.[t]?.subscribeChanges?.(() => {});
   }
-  return (req: Request) => new URL(req.url).pathname === "/health"
-    ? new Response("ok\n")
-    : renderer.handle(req);
+  return async (req: Request) => {
+    if (new URL(req.url).pathname === "/health") return new Response("ok\n");
+    if (livePresentation) {
+      const current = await Deno.readTextFile(entryPath);
+      if (current !== entry) {
+        renderer = forEntry(current);
+        entry = current;
+      }
+    }
+    return renderer.handle(req);
+  };
 }

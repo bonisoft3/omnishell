@@ -764,9 +764,23 @@ export function restatedHref(canonical, search, hash = "") {
   return `${target.pathname}${target.search}${hash}`;
 }
 
-export function routeHref(cfg, screen, params, locale, { explicitLocale = false, fragment = "" } = {}) {
+const homeSource = Symbol("homeSource");
+
+export function routeHref(cfg, screen, params, locale, options = {}) {
   const route = cfg.routes?.find((r) => r.screen === screen);
   if (route === undefined) throw new ProgramError(`data-route names "${screen}", which is no route of this app`);
+  const source = route[homeSource];
+  if (source) {
+    const name = optionalParam(source, locale);
+    if (name && params?.[name] !== undefined && params[name] !== "") {
+      return routeAddress(cfg, source, params, locale, options);
+    }
+  }
+  return routeAddress(cfg, route, params, locale, options);
+}
+
+export function routeAddress(cfg, route, params, locale, { explicitLocale = false, fragment = "" } = {}) {
+  const { screen } = route;
   const pattern = routePattern(route, locale);
   if (pattern === undefined) throw new ProgramError(`route "${screen}" has no pattern in ${locale}`);
   // The two ways a param can have no value are not the same thing. No
@@ -968,6 +982,10 @@ export function routeAt(cfg, pathname, search, preferred) {
   for (const r of cfg.routes) {
     const params = matchRoute(routePattern(r, written), rel + search, entryValues(r));
     if (params === null) continue;
+    if (r[homeSource]) {
+      const name = optionalParam(r[homeSource], written);
+      if (name) params[name] = "";
+    }
     // `lang` is the wire's name for a locale and dies at this boundary;
     // `locale` is the model's. It is set only where the ADDRESS decided — a
     // prefix, or a ?lang= naming a locale the app declares — which is what
@@ -978,6 +996,48 @@ export function routeAt(cfg, pathname, search, preferred) {
     return { route: r, params, locale, written };
   }
   return null;
+}
+
+function optionalParam(route, locale) {
+  const last = routePattern(route, locale)?.split("/").at(-1);
+  return last && optionalSegment(last) ? last.slice(1, -1) : undefined;
+}
+
+/** The route table as one entry serves it, where that entry names its own home
+ * screen: one config can back several entries (a host each, say), and each
+ * entry's `/` is its own. The home screen gains a route at `/` ahead of every
+ * other, so `/` renders it and a link to it is `/`; its own route stays, so an
+ * address already handed out still arrives. A route whose pattern was `/` is
+ * shadowed there, so it leaves the strip rather than link to the home. Done to
+ * the table once, at load, so the router, the links, the strip and the preloads
+ * read one answer. No home leaves the table as it is. */
+export function withHome(cfg, home) {
+  if (home === undefined || home === null || home === "") return cfg;
+  const route = cfg.routes?.find((r) => r.screen === home);
+  if (route === undefined) throw new ProgramError(`home names "${home}", which is no route of this app`);
+  if (requiredParams(route.path).length > 0) {
+    throw new ProgramError(`home names "${home}", whose route takes params and so has no address of its own`);
+  }
+  const root = { ...route, path: "/", [homeSource]: route };
+  if (route.paths !== undefined) root.paths = Object.fromEntries(Object.keys(route.paths).map((locale) => [locale, "/"]));
+  const atRoot = (r) => (r.paths ? Object.values(r.paths) : [r.path]).every(pattern => pattern === "/");
+  const offStrip = (r) => ({ ...r, nav: { ...r.nav, strip: false } });
+  return {
+    ...cfg,
+    routes: [root, ...cfg.routes.map((r) => (r === route || atRoot(r) ? offStrip(r) : r))],
+  };
+}
+
+export function entryHome(cfg) {
+  return cfg.routes?.[0]?.[homeSource]?.screen;
+}
+
+export function entryConfig(cfg, document, home) {
+  const declared = document.documentElement.getAttribute("data-home");
+  if (declared !== null && home != null && declared !== home) {
+    throw new ProgramError(`entry declares home "${declared}", but boot requested "${home}"`);
+  }
+  return withHome(cfg, declared ?? home);
 }
 
 export const COALESCE_CONTROLS = new Set(["select", "order", "limit", "offset"]);

@@ -13,7 +13,7 @@
 // makes a missing one an error. The strings below are what the terminal says
 // standalone, and what every app declaring no catalogue at all shows.
 
-import { directionOf, localeTable, requiredParams, routeHref, routeParams } from "./fragment.js";
+import { directionOf, entryHome, localeTable, requiredParams, routeHref, routeParams } from "./fragment.js";
 
 // The gate's copy, reachable only where the app requires a sign-in.
 const LOGIN = {
@@ -612,8 +612,19 @@ export function accountBox(doc, cfg, user, label) {
  * @param {{ locale?: string, here?: string, search?: string, messages?: Record<string, Record<string, string>>, explicitLocale?: boolean }} [options] */
 export function localizeStrip(nav, cfg, { locale, here, search = "", messages, explicitLocale = false } = {}) {
   if (!nav) return;
+  const home = entryHome(cfg);
+  const root = home === undefined ? undefined : routeHref(cfg, home, {}, locale, { explicitLocale });
   for (const a of nav.querySelectorAll("a[data-route]")) {
-    const href = routeHref(cfg, a.getAttribute("data-route"), routeParams(a), locale, { explicitLocale, fragment: a.dataset.routeFragment });
+    const screen = a.getAttribute("data-route");
+    const href = routeHref(cfg, screen, routeParams(a), locale, { explicitLocale, fragment: a.dataset.routeFragment });
+    if (home !== undefined) {
+      a.hidden = screen !== home && href === root;
+      if (a.hidden) {
+        a.removeAttribute("href");
+        a.removeAttribute("aria-current");
+        continue;
+      }
+    }
     if (href === undefined) a.removeAttribute("href");
     else a.setAttribute("href", href);
     if (href !== undefined && (a.getAttribute("href") === here || new URL(href, "https://shell.local").pathname === here)) a.setAttribute("aria-current", "page");
