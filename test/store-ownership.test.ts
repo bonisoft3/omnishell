@@ -539,6 +539,84 @@ test("public subscribe defers private reads deps until sessionAvailable()", asyn
 	});
 });
 
+test("an eager public sibling cannot publish while the screen's lazy subset is in flight", async () => {
+	const subset = Promise.withResolvers<void>();
+	const requested = Promise.withResolvers<void>();
+	const shape = {
+		schema: { board: { id: { type: "text" } }, note: { id: { type: "text" } } },
+		rows: { board: [{ id: "b" }], note: [{ id: "n" }] },
+	};
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), at);
+			if (url.searchParams.has("subset__where")) {
+				requested.resolve();
+				await subset.promise;
+			}
+			return await mockElectricShape(input, init, shape);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		const fields = [{ name: "id", type: "string", pk: true }];
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS, tables: ["board", "note"], read: { note: "lazy" },
+			schema: { board: { durability: "live", fields }, note: { durability: "live", fields } },
+			access: { board: { scope: "public" }, note: { scope: "public" } },
+			onPublicChange() {},
+		});
+		const board = store.subscribe("board", () => {});
+		const note = store.subscribe("note", () => {}, { filter: "id=eq.n" });
+		try {
+			await requested.promise;
+			await store.query("board", null, { current: true });
+			assert.equal(store.publicCheckpoint(), undefined);
+			subset.resolve();
+			const checkpoint = () => store.publicCheckpoint() as Record<string, { rows: { id: string }[]; receipts: unknown[] }> | undefined;
+			await until(() => !!checkpoint()?.note?.receipts.length, "public query coverage committed");
+			assert.equal(checkpoint()?.board.rows[0].id, "b");
+		} finally {
+			subset.resolve();
+			note();
+			board();
+			await store.close();
+		}
+	});
+});
+
+test("a restored public view with a saved guest token defers private ownership reads", async () => {
+	const requests: string[] = [];
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL) => {
+			requests.push(new URL(String(input), at).pathname);
+			throw new TypeError("offline");
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		const store = createScopedStore("", {
+			carriers: FIXTURE_CARRIERS,
+			tables: ["board", "me"],
+			access: { board: { scope: "public" }, me: { scope: "private", owner: "id" } },
+			read: { me: "lazy" },
+			schema: {
+				board: { durability: "live", fields: [{ name: "id", type: "string", pk: true }] },
+				me: { durability: "live", fields: [{ name: "id", type: "string", pk: true }] },
+			},
+			publicCheckpoint: { board: { rows: [{ id: "b" }], receipts: [], generation: 0 } },
+			ensureWriteSession: async () => {},
+		});
+		try {
+			const stop = store.subscribe("board", () => {}, { reads: ["me"] });
+			const stopOwner = store.subscribe("me", () => {}, { filter: "id=eq.g" });
+			store.sessionAvailable();
+			assert.deepEqual(await store.query("me", null, { filter: "id=eq.g" }), []);
+			assert.deepEqual((await store.query("board")).map((row: { id: string }) => row.id), ["b"]);
+			stopOwner();
+			stop();
+			assert.deepEqual(requests, []);
+		} finally {
+			await store.close();
+		}
+	});
+});
+
 test("concurrent remote writes in visitor mode invoke ensureWriteSession once", async () => {
 	localStorage.removeItem("pronto-token");
 	let mintCalls = 0;

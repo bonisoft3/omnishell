@@ -655,7 +655,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
-  const deferPrivateReads = () => subjectlessVisitor && !pendingSession && !token();
+  // A saved session token cannot acquire private rows from a public checkpoint.
+  // Reconnecting mounts a new live store with that session.
+  const publicRestore = cfg.publicCheckpoint != null;
+  const deferPrivateReads = () => publicRestore || (subjectlessVisitor && !pendingSession && !token());
   const flagListeners = new Set();
   const visitorWaiters = new Set();
   const notifySessionAvailable = () => {
@@ -758,6 +761,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // listed apart from the tables the terminal subscribes.
   const local = cfg.local ?? {};
   const liveFlags = !!cfg.flags?.length && !cfg.staticFlags;
+  const checkpointTable = t => (liveFlags && t === "pronto_client_flags") || ["offline", "live"].includes(cfg.schema?.[t]?.durability);
   const tables = [...(cfg.tables ?? []).filter(t => !cfg.flags || t !== "pronto_client_flags" || liveFlags), ...Object.keys(local)];
   // The carrier table the shell was served with (shell.yaml `carriers`); it
   // decides what canonical is, and the client converts into it. Bound on the
@@ -793,6 +797,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
   const client = createClient({
     ...(liveFlags && { onShapeConnection(table, state) { if (table === "pronto_client_flags") connected(state); } }),
+    publicCheckpoint: cfg.publicCheckpoint,
+    onPublicChange: cfg.onPublicChange,
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
     // sinks like note_progress key on their subject). Without it the synced
@@ -812,6 +818,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
         : cfg.schema?.[t]?.fields,
       durability: local[t],
+      checkpoint: checkpointTable(t),
       // An account-gated public declaration can have additional database
       // policies. Mint its shape token and keep its cache per account.
       access: cfg.auth?.guests === false && cfg.access?.[t]?.scope === "public" ? undefined : cfg.access?.[t],
@@ -2528,7 +2535,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       return () => { flagListeners.delete(wake); for (const stop of stops) stop(); };
     }
     if (deferPrivateReads() && needsSessionForRead(table, opts)) {
-      if (!ensureWriteSession) return () => {};
+      if (publicRestore || !ensureWriteSession) return () => {};
       let stopped = false;
       let stop = () => {};
       const waiter = () => {
@@ -2579,7 +2586,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     };
     const deferPrivateDep = (t, start, onReady) => {
       if (!deferPrivateReads() || subjectlessReadable(t)) return afterSession(start);
-      if (!ensureWriteSession) return () => {};
+      if (publicRestore || !ensureWriteSession) return () => {};
       let stopped = false;
       let stop = () => {};
       const waiter = () => {
@@ -2622,7 +2629,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // the load to end, and go out together then.
     const loading = view === null ? demands : [view];
     const wakes = coalesce(fn, () => loading.some(entry => !entry.complete()));
-    const loaded = () => (stoodIn.has(recallKey(table, opts.order, opts)) ? wakes.widened() : wakes.released());
+    const loaded = () => {
+      cfg.onPublicChange?.();
+      if (stoodIn.has(recallKey(table, opts.order, opts))) wakes.widened();
+      else wakes.released();
+    };
     const unloads = demands.map(entry => {
       entry.waiters.add(loaded);
       const off = entry.view.on("loadingSubset:change", event => {
@@ -3390,6 +3401,19 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   return {
     flagSnapshot,
     waitForFlags,
+    publicCheckpoint() {
+      const snapshot = client.publicCheckpoint();
+      for (const t of tables) {
+        if (!checkpointTable(t) || cfg.access?.[t]?.scope !== "public") continue;
+        const collection = client.collections[t];
+        if (collection.subscriberCount && (!snapshot[t] || collection.isLoadingSubset)) return;
+      }
+      for (const entry of views.values()) {
+        if (entry.view.subscriberCount && !entry.complete()) return;
+      }
+      if (liveFlags && !flagSnapshot()) return;
+      return snapshot;
+    },
     query,
     answer,
     answers,

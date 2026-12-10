@@ -507,7 +507,7 @@ export function hasOnMutation(root) {
   return false;
 }
 
-async function loadRole(screen, appBase, route, attr, role, listed = "handlers", endowmentsMap = {}) {
+async function loadRole(screen, appBase, route, attr, role, listed = "handlers", endowmentsMap, document) {
   const entries = [];
   const seen = new Set();
   for (const el of screen.querySelectorAll(`[${attr}]`)) {
@@ -516,7 +516,7 @@ async function loadRole(screen, appBase, route, attr, role, listed = "handlers",
     seen.add(name);
     const path = (route.files[listed] ?? []).find((p) => p.split("/").pop() === `${name}.js`);
     if (!path) throw new Error(`no Jessie module for ${attr}="${name}"`);
-    entries.push(loadModule(appBase, path, role, endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
+    entries.push(loadModule(appBase, path, role, endowmentsMap, document).then((m) => [name, m]));
   }
   return new Map(await Promise.all(entries));
 }
@@ -550,8 +550,8 @@ function adapterOf(el, ctx) {
   return adapter;
 }
 
-async function loadAdapters(screen, appBase, route, endowmentsMap = {}) {
-  const loaded = await loadRole(screen, appBase, route, "data-value-adapter", "adapter", "adapters", endowmentsMap);
+async function loadAdapters(screen, appBase, route, endowmentsMap, document) {
+  const loaded = await loadRole(screen, appBase, route, "data-value-adapter", "adapter", "adapters", endowmentsMap, document);
   // A control in an item template is bound per row, and its markup is not in
   // the screen's own tree — the same reason loadHandlers and loadRenderers
   // walk withTemplates.
@@ -564,20 +564,20 @@ async function loadAdapters(screen, appBase, route, endowmentsMap = {}) {
       seen.add(name);
       const path = (route.files.adapters ?? []).find((p) => p.split("/").pop() === `${name}.js`);
       if (!path) throw new Error(`no Jessie module for data-value-adapter="${name}"`);
-      entries.push(loadModule(appBase, path, "adapter", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
+      entries.push(loadModule(appBase, path, "adapter", endowmentsMap, document).then((m) => [name, m]));
     }
   }
   for (const [name, m] of await Promise.all(entries)) loaded.set(name, m);
   return loaded;
 }
 
-async function loadHandlers(screen, appBase, route, endowmentsMap = {}) {
-  const loaded = await loadRole(screen, appBase, route, "data-handler", "handler", "handlers", endowmentsMap);
+async function loadHandlers(screen, appBase, route, endowmentsMap, document) {
+  const loaded = await loadRole(screen, appBase, route, "data-handler", "handler", "handlers", endowmentsMap, document);
   const entries = [];
   const seen = new Set(loaded.keys());
   const add = (name, path) => {
     seen.add(name);
-    entries.push(loadModule(appBase, path, "handler", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
+    entries.push(loadModule(appBase, path, "handler", endowmentsMap, document).then((m) => [name, m]));
   };
   // The same modules, reached by the other spelling. An item's handler lives in
   // a template, whose markup is never in the screen's own tree.
@@ -641,7 +641,7 @@ const TEXT_FORMATS = new Set(["plain", "datetime", "date", "date-medium", "time"
 // sentence around it. plain is not one: it is the default spelled out.
 const VALUE_FORMATS = new Set(["datetime", "date", "date-medium", "time", "number", "language"]);
 
-async function loadRenderers(screen, appBase, route, endowmentsMap = {}) {
+async function loadRenderers(screen, appBase, route, endowmentsMap, document) {
   const declared = route.files.renderers ?? [];
   for (const path of declared) {
     const name = path.split("/").pop().replace(/\.js$/, "");
@@ -660,7 +660,7 @@ async function loadRenderers(screen, appBase, route, endowmentsMap = {}) {
       seen.add(name);
       const path = declared.find((p) => p.split("/").pop() === `${name}.js`);
       if (!path) throw new Error(`no renderer module for data-text-format="${name}"`);
-      entries.push(loadModule(appBase, path, "renderer", endowmentsMap, screen.ownerDocument).then((m) => [name, m]));
+      entries.push(loadModule(appBase, path, "renderer", endowmentsMap, document).then((m) => [name, m]));
     }
   }
   return Object.fromEntries(await Promise.all(entries));
@@ -2388,9 +2388,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const [handlers, loadedAdapters, renderers] = opts.handlers === false
     ? [new Map(), null, {}]
     : await withSignal(Promise.all([
-      loadHandlers(markup, appBase, route, endowmentsMap),
-      loadAdapters(markup, appBase, route, endowmentsMap),
-      loadRenderers(markup, appBase, route, endowmentsMap),
+      loadHandlers(markup, appBase, route, endowmentsMap, document),
+      loadAdapters(markup, appBase, route, endowmentsMap, document),
+      loadRenderers(markup, appBase, route, endowmentsMap, document),
       ...(store.waitSeed ? [] : [opts.seeded]),
     ]), opts.signal);
   opts.signal?.throwIfAborted();
@@ -5528,9 +5528,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     }
     const named = templatesOf(next);
     const modules = opts.handlers === false ? null : {
-      handlers: await loadHandlers(next, appBase, route, endowmentsMap),
-      adapters: await loadAdapters(next, appBase, route, endowmentsMap),
-      renderers: await loadRenderers(next, appBase, route, endowmentsMap),
+      handlers: await loadHandlers(next, appBase, route, endowmentsMap, document),
+      adapters: await loadAdapters(next, appBase, route, endowmentsMap, document),
+      renderers: await loadRenderers(next, appBase, route, endowmentsMap, document),
     };
     namedTemplates = named;
     links = skeletonRoutes(newHtml);

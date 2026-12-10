@@ -118,7 +118,7 @@ function worker(initial: string | null, cacheControl = "public, no-cache", respo
 }
 
 describe("the offline service worker", () => {
-  const address = "/shell/screens/_immutable-" + "a".repeat(64) + "-jogo.html"
+  const address = "/shell/screens/_immutable-" + "b5bb199504b6fb67bd15d727a11ab6f2c776a284aa8a05d92d1bd4c717eb065d" + "-jogo.html"
   it("acknowledges purge only after the entry cache is deleted", async () => {
     const sw = worker("old")
     await sw.get("/", "navigate")

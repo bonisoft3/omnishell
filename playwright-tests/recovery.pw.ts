@@ -1,4 +1,5 @@
 import { fakeElectric } from "../../../libraries/mecha/packages/client/src/fake-electric.ts"
+import { expect as browserExpect } from "npm:@playwright/test@1.65.1"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { describe, expect, it, type Page, withPage } from "./harness.ts"
 import { addressRelease } from "../server/release-addresses.ts"
@@ -311,6 +312,30 @@ async function refresh(page: Page) {
 async function ready(page: Page, version: string, timeout = 30_000) {
   await page.waitForFunction(version => (window as any).appReady && (window as any).runtimeRelease === version, version, { timeout })
 }
+
+it("reopens a route visited through the shell after the origin goes offline", async () => {
+  const server = await serve()
+  try {
+    await withPage(async page => {
+      await page.goto(server.base)
+      await ready(page, "A")
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+      const stored = (path: string) => page.evaluate(async path => !!await (await caches.open("pronto-entries-v2")).match(path), path)
+      await browserExpect.poll(() => stored("/")).toBe(true)
+      await page.evaluate(() => (window as any).navigate("/other?from=home"))
+      await page.waitForURL("**/other?from=home")
+      await page.waitForSelector('.screen[data-screen="other"]:visible')
+      await browserExpect.poll(() => stored("/other?from=home")).toBe(true)
+      const context = page.context()
+      await page.close()
+      await server.close()
+      const reopened = await context.newPage()
+      await reopened.goto(server.base + "/other?from=home")
+      await ready(reopened, "A", 5000)
+      await reopened.waitForSelector('.screen[data-screen="other"]:visible')
+    })
+  } finally { await server.close() }
+})
 
 describe("release draft recovery", () => {
   it("retargets an opted-in card route in place through history", async () => {

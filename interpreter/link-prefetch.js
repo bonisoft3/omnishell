@@ -20,7 +20,7 @@ export function startLinkPrefetch({ addresses, appBase, storeOf }) {
 
   const saving = () => {
     const c = globalThis.navigator?.connection;
-    return c?.saveData === true || /(^|-)2g$/.test(c?.effectiveType ?? "");
+    return globalThis.navigator?.onLine === false || c?.saveData === true || /(^|-)2g$/.test(c?.effectiveType ?? "");
   };
 
   async function prefetch(url) {

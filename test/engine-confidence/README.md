@@ -183,3 +183,35 @@ responses and non-abort fetch failures; it cannot certify future background work
 The first sample includes a screenshot; failures retain diagnostics and fail the
 command. Compare stable content and semantic assertions, not guest IDs or seed
 dates. Favor repeated paired samples over percentages from one run.
+
+## Snapcards offline restart
+
+Build and serve a local Snapcards release with the matching Pronto and
+Omnishell checkout, then run:
+
+```sh
+deno run -A plugins/omnishell/test/engine-confidence/offline-snapcards.ts "$SNAPCARDS_URL"
+```
+
+The probe owns a temporary Chromium profile. It requires interactive device
+state on both sides of a browser restart and reports which illustrations
+loaded. See [[../../docs/screen-updates#Snapcards as a testbed]].
+
+The study restart probe exercises three illustrated cards from an English
+deck online. It then closes Chromium and independently reopens the deck entry
+and the first card offline in the same profile. Each reopen must adopt the
+screen, decode each picture, flip the card and visit the same words in order.
+The card probe then restores networking, waits for the shell to reopen the
+last card and uses Previous to check that live study has resumed.
+Truco's rules variant switches to the Argentino panel after adoption.
+
+```sh
+deno run -A --config plugins/omnishell/test/deno.json plugins/omnishell/test/engine-confidence/offline-study.ts card "$SNAPCARDS_URL" "$DECK_ID"
+deno run -A --config plugins/omnishell/test/deno.json plugins/omnishell/test/engine-confidence/offline-study.ts regras "$TRUCO_URL"
+deno run -A --config plugins/omnishell/test/deno.json plugins/omnishell/test/engine-confidence/offline-study.ts arena "$TRUCO_URL"
+deno run -A --config plugins/omnishell/test/deno.json plugins/omnishell/test/engine-confidence/offline-study.ts estadio "$GOLABERTO_URL" "$STADIUM_SLUG"
+```
+
+Arena compares the hand and round IDs across restart. Estadio requires an
+adopted venue with the same title. The probe exits unsuccessfully when an
+online control or any requested offline interaction fails.

@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { expect as browserExpect } from "npm:@playwright/test@1.65.1"
 import { describe, expect, it, withPage } from "./harness.ts"
 import { createRenderer } from "../server/render.ts"
@@ -6,6 +7,7 @@ describe("streamed navigation with buffered SWR", () => {
   it("seeds an uncontrolled visit, revalidates warm entries and keeps them when the origin is unavailable", async () => {
     const worker = await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))
     const bootstrap = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
+    const preloads = await Deno.readTextFile(new URL("../interpreter/preloads.js", import.meta.url))
     let stopped = false
     let revision = 1
     let renders = 0
@@ -17,6 +19,7 @@ describe("streamed navigation with buffered SWR", () => {
       const path = new URL(req.url).pathname
       if (path === "/offline-first-sw.js") return new Response(worker, { headers: { "Content-Type": "text/javascript" } })
       if (path === "/revalidation.js") return new Response(bootstrap, { headers: { "Content-Type": "text/javascript" } })
+      if (path === "/preloads.js") return new Response(preloads, { headers: { "Content-Type": "text/javascript" } })
       if (path !== "/" && path !== "/cold") return new Response("missing", { status: 404 })
       requests.push(req.headers.get("Pronto-Render") ?? "foreground")
       return renderer.handle(req).then((response) => { statuses.push(response.status); return response })
@@ -32,8 +35,8 @@ describe("streamed navigation with buffered SWR", () => {
         renders++
         const stop = store.subscribe("scores", () => {})
         const prefix = `<!doctype html><html><head><title>SWR</title></head><body><h1>Score ${revision}</h1>`
-        const tail = `<script type="module">import { revalidateFirstNavigation } from '/revalidation.js';
-          revalidateFirstNavigation(); navigator.serviceWorker.register('/offline-first-sw.js');</script></body></html>`
+        const tail = `<script type="module">import { firstNavigationHandoff } from '/revalidation.js';
+          firstNavigationHandoff()?.(); navigator.serviceWorker.register('/offline-first-sw.js');</script></body></html>`
         stream.onHead({ status: 200, gone: false })
         stream.onChunk(prefix)
         await new Promise((resolve) => setTimeout(resolve, 30))
@@ -90,4 +93,157 @@ describe("streamed navigation with buffered SWR", () => {
       if (!stopped) await server.shutdown()
     }
   })
+})
+
+Deno.test("public checkpoints share redirect updates, isolate releases and keep unvisited paths unknown", async () => {
+  const source = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
+  const preloads = await Deno.readTextFile(new URL("../interpreter/preloads.js", import.meta.url))
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, req => {
+    const path = new URL(req.url).pathname
+    if (path === "/") return new Response("<title>Checkpoint</title>", { headers: { "Content-Type": "text/html" } })
+    return new Response(path === "/revalidation.js" ? source : preloads, { headers: { "Content-Type": "text/javascript" } })
+  })
+  try {
+    await withPage(async page => {
+      await page.goto(`http://127.0.0.1:${server.addr.port}`)
+      const snapshots = await page.evaluate(async () => {
+        const path = "/revalidation.js"
+        const { openRouteCheckpoints } = await import(path)
+        const active = await openRouteCheckpoints({ shell: "release-a" })
+        await active.write("first", ["/deck", "/deck/card"], { rows: [], deck: ["shared"] })
+        await active.write("first", [], { rows: [1] })
+        const next = await openRouteCheckpoints({ shell: "release-b" })
+        const otherRelease = await next.read("/deck")
+        await next.write("second", ["/deck/card"], { rows: [2] })
+        await active.write("first", [], { rows: [3] })
+        const fromA = await active.read("/deck")
+        const fromB = await next.read("/deck/card")
+        const sameVisit = await active.read("/deck/card", { pointerOnly: true })
+        await next.write("second", [], {})
+        const empty = await next.read("/deck/card")
+        const third = await openRouteCheckpoints({ shell: "release-c" })
+        await third.write("third", ["/new"], { rows: [] })
+        return [fromA, fromB, otherRelease, sameVisit, empty, await active.read("/deck"), await third.read("/other")]
+      })
+      expect(snapshots).toEqual([{ visit: "first", collections: { rows: [3], deck: ["shared"] } },
+        { visit: "second", collections: { rows: [2] } }, undefined, "first", undefined, undefined, undefined])
+    })
+  } finally {
+    await server.shutdown()
+  }
+})
+
+Deno.test("a missing preload leaves the first visit usable and immutable bytes can be repaired at the origin", async () => {
+  const worker = await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))
+  const handoff = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
+  const body = "export default true"
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body))),
+    byte => byte.toString(16).padStart(2, "0")).join("")
+  const asset = "/_immutable-" + hash + "-ok.js"
+  const optional = "/_immutable-" + "0".repeat(64) + "-optional.js"
+  const repair = "/_immutable-" + hash + "-repair.js"
+  let repaired = false
+  const js = { "Content-Type": "text/javascript" }
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, req => {
+    const path = new URL(req.url).pathname
+    if (path === "/sw.js") return new Response(worker, { headers: js })
+    if (path === "/handoff.js") return new Response(handoff, { headers: js })
+    if (path === optional) return new Response(null, { status: 404 })
+    if (path === repair || path === asset) return new Response(path === repair && !repaired ? "wrong" : body, { headers: js })
+    return new Response(`<html><head><link rel="modulepreload" href="${asset}"><link rel="modulepreload" href="${optional}"></head>
+      <body><script type="module">import {firstNavigationHandoff} from "/handoff.js";
+      firstNavigationHandoff()?.();navigator.serviceWorker.register("/sw.js");</script></body></html>`, { headers: { "Content-Type": "text/html" } })
+  })
+  try {
+    await withPage(async page => {
+      await page.goto(`http://127.0.0.1:${server.addr.port}`)
+      await browserExpect.poll(() => page.evaluate(async path => !!navigator.serviceWorker.controller &&
+        !!await (await caches.open("pronto-entries-v2")).match(location.href) &&
+        !!await (await caches.open("pronto-addressed-v1")).match(path), asset)).toBe(true)
+      const read = () => page.evaluate(async path => (await fetch(path)).text(), repair)
+      expect(await page.evaluate(async path => {
+        try { await fetch(path); return "resolved" } catch (error) { return (error as Error).name }
+      }, repair)).toBe("TypeError")
+      repaired = true
+      // Include a copy left by a worker from before digest verification.
+      await page.evaluate(async path => (await caches.open("pronto-addressed-v1")).put(path, new Response("wrong")), repair)
+      expect(await read()).toBe(body)
+    })
+  } finally { await server.shutdown() }
+})
+
+Deno.test("a release can boot online while its preceding offline entry stays paired with committed data", async () => {
+  const worker = await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))
+  const checkpoints = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
+  const retired = "/_immutable-" + "0".repeat(64) + "-boot.js"
+  let release = "A"
+  const listen = (port: number) => Deno.serve({ port, hostname: "127.0.0.1", onListen() {} }, req => {
+    const path = new URL(req.url).pathname
+    if (path === "/sw.js" || path === "/checkpoints.js") return new Response(path === "/sw.js" ? worker : checkpoints,
+      { headers: { "Content-Type": "text/javascript" } })
+    if (path === retired) return new Response(null, { status: 410 })
+    const map = JSON.stringify({ imports: { "/shell/shell.json": "/shell-" + release + ".json", "/boot.js": release === "B" ? retired : "/boot-" + release + ".js" } })
+    return new Response(`<html><head><script type="importmap" id="pronto-assets">${map}</script></head><body>${release}</body></html>`,
+      { headers: { "Content-Type": "text/html" } })
+  })
+  let server = listen(0)
+  const port = server.addr.port
+  try {
+    await withPage(async page => {
+      const url = `http://127.0.0.1:${server.addr.port}/deck`
+      const publish = () => page.evaluate(async () => {
+        const module = "/checkpoints.js"
+        const { openRouteCheckpoints, revalidateNavigation } = await import(module)
+        const db = await openRouteCheckpoints(JSON.parse(document.querySelector("#pronto-assets")!.textContent!).imports)
+        const release = await db.write("visit", [location.pathname], { cards: { rows: [document.body.textContent] } })
+        db.close()
+        await revalidateNavigation(location.href, { checkpoint: release })
+      })
+      const restart = () => page.evaluate(async () => { const module = "/checkpoints.js"; await (await import(module)).purgeEntries(true) })
+      const kept = () => page.evaluate(async () =>
+        (await (await (await caches.open("pronto-entries-v2")).match(location.href))?.text())?.match(/<body>(.*?)<\/body>/)?.[1])
+      await page.goto(url)
+      await page.evaluate(async () => { await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready })
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+      await publish()
+      await browserExpect.poll(kept).toBe("A")
+      const card = url + "/card"
+      await page.goto(card)
+      await publish()
+      await browserExpect.poll(kept).toBe("A")
+      release = "B"
+      await restart()
+      await page.goto(url)
+      expect(await page.locator("body").textContent()).toBe("B")
+      expect(await kept()).toBe("A")
+      await page.goto(card)
+      expect(await page.locator("body").textContent()).toBe("B")
+      expect(await kept()).toBe("A")
+      await server.shutdown()
+      await page.context().setOffline(true)
+      await page.goto(card)
+      expect(await page.locator("body").textContent()).toBe("A")
+      server = listen(port)
+      await page.context().setOffline(false)
+      await restart()
+      await page.reload()
+      await publish()
+      await browserExpect.poll(kept).toBe("B")
+      await page.goto(url)
+      expect(await page.locator("body").textContent()).toBe("B")
+      await page.evaluate(async () => {
+        const module = "/checkpoints.js"
+        const { checkpointRelease, revalidateNavigation } = await import(module)
+        const imports = JSON.parse(document.querySelector("#pronto-assets")!.textContent!).imports
+        await revalidateNavigation(location.href, { presentedRelease: await checkpointRelease(imports) })
+      })
+      await browserExpect.poll(kept).toBe("B")
+      await page.goto(card)
+      release = "C"
+      expect(await page.evaluate(async path => (await fetch(path)).status, retired)).toBe(410)
+      await browserExpect.poll(kept).toBeUndefined()
+      await page.reload()
+      expect(await page.locator("body").textContent()).toBe("C")
+    })
+  } finally { await server.shutdown() }
 })
