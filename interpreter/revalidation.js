@@ -155,3 +155,97 @@ export async function openRouteCheckpoints(imports) {
     },
   };
 }
+
+// The Mecha eager-shape snapshot contract. A shorter key marks a complete
+// shape, so an acquired empty table survives a restart too.
+export function browserShapeSnapshots(cfg, app, release) {
+  if (typeof indexedDB === "undefined" || cfg.sql || globalThis.__omnishellSql || globalThis.__omnishellStorage?.sql) return;
+  const offline = new Set(Object.keys(cfg.schema ?? {}).filter(t => cfg.schema[t].durability === "offline"));
+  if (!offline.size) return;
+  release ??= JSON.stringify([cfg.schema, cfg.access, cfg.auth?.guests]);
+  const database = "pronto-offline-shapes:" + app;
+  let opening;
+  function open() {
+    return opening ??= new Promise((resolve, reject) => {
+      const req = indexedDB.open(database, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("shapes");
+      req.onerror = () => { opening = undefined; reject(req.error); };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = db.onversionchange = () => { db.close(); opening = undefined; };
+        resolve(db);
+      };
+    });
+  }
+  async function transact(mode, run) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("shapes", mode);
+      tx.onabort = () => reject(tx.error);
+      try {
+        const result = run(tx.objectStore("shapes"));
+        tx.oncomplete = () => resolve(result?.());
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  }
+  const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []]);
+  const eligible = (table, subject) => offline.has(table) && (subject || (cfg.access?.[table]?.scope === "public" && cfg.auth?.guests !== false));
+  const acquiring = new Map();
+  const acquisition = (table, subject) => JSON.stringify([table, subject]);
+  let wiped = false;
+  const empty = () => ({ ready: false, rows: [] });
+  return {
+    async load(table, subject) {
+      if (wiped || !eligible(table, subject)) return empty();
+      // A new eager subscription starts at the beginning of its shape.
+      // Replace the previous acquisition only once the new one is complete.
+      acquiring.set(acquisition(table, subject), new Map());
+      if (navigator.onLine) return empty();
+      const key = [subject, release, table];
+      return transact("readonly", store => {
+        const ready = store.get(key);
+        const rows = store.getAll(IDBKeyRange.bound(key, [...key, []], true));
+        return () => ({ ready: ready.result === true, rows: ready.result ? rows.result : [] });
+      });
+    },
+    async applyBatch(table, subject, ops, ready) {
+      if (wiped || !eligible(table, subject)) return;
+      const key = [subject, release, table];
+      const initial = acquiring.get(acquisition(table, subject));
+      if (initial) {
+        for (const op of ops) {
+          if (op.type === "delete") initial.delete(op.key);
+          else initial.set(op.key, op);
+        }
+        if (!ready) return;
+        ops = initial.values();
+      }
+      await transact("readwrite", store => {
+        if (initial) store.delete(range(key));
+        for (const op of ops) {
+          const row = [...key, op.key];
+          if (op.type === "delete") store.delete(row);
+          else store.put(op.value, row);
+        }
+        if (ready) store.put(true, key);
+      });
+      if (initial && acquiring.get(acquisition(table, subject)) === initial) acquiring.delete(acquisition(table, subject));
+    },
+    async truncate(table, subject) {
+      if (!wiped && eligible(table, subject)) acquiring.set(acquisition(table, subject), new Map());
+    },
+    async close() {
+      (await opening)?.close();
+      opening = undefined;
+      acquiring.clear();
+    },
+    async wipe(subject) {
+      wiped = true;
+      acquiring.clear();
+      await transact("readwrite", store => { if (subject) store.delete(range([subject])); else store.clear(); });
+    },
+  };
+}

@@ -47,11 +47,16 @@ const engineName = Deno.env.get("PW_BROWSER") ?? "chromium"
 const engine = engines[engineName as keyof typeof engines]
 if (engine === undefined) throw new Error(`PW_BROWSER=${engineName}: not one of ${Object.keys(engines).join(", ")}`)
 export const browserName = engineName
+const headless = Deno.env.get("PW_HEADED") !== "1" && !(engineName === "firefox" && Deno.build.os === "linux")
+
+export function openProfile(profile: string, offline = false) {
+  return engine.launchPersistentContext(profile, { headless, offline })
+}
 
 /** Launched on the first page that wants one, so a block that opens none pays
  * nothing. */
 async function browser(): Promise<Browser> {
-  if (shared === null) shared = await engine.launch({ headless: Deno.env.get("PW_HEADED") !== "1" && !(engineName === "firefox" && Deno.build.os === "linux") })
+  if (shared === null) shared = await engine.launch({ headless })
   return shared
 }
 

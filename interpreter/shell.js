@@ -1,4 +1,4 @@
-import { checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
+import { browserShapeSnapshots, checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
 import { parseMarkup } from "./markup.js";
 import { renderBudget } from "./render.js";
 // createShell: the omnishell entry for pronto-emitted apps. Reads the file
@@ -844,8 +844,12 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
     if (checkpoints && !restored) addEventListener("online", publicRowsChanged);
     let redirectedFrom;
+    const snapshots = browserShapeSnapshots(cfg, appBase.href, running?.["/shell/shell.json"]);
+    let resumeOnSync;
     const makeStore = () => createStore("", {
       ...cfg,
+      snapshots,
+      onReconnect: navigator.onLine === false ? () => resumeOnSync?.() : undefined,
       publicCheckpoint: restored?.collections,
       onPublicChange: checkpoints && !restored ? publicRowsChanged : undefined,
       identity,
@@ -1645,12 +1649,19 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
     };
-    if (restored) {
+    if (restored || (snapshots && navigator.onLine === false)) {
       const resumeLive = async () => {
+        if (!resumeOnSync) return;
+        resumeOnSync = undefined;
         try { await saveForReload(); } finally { location.reload(); }
       };
-      if (navigator.onLine) { await resumeLive(); return; }
-      addEventListener("online", resumeLive, { once: true });
+      resumeOnSync = resumeLive;
+      // A public visit checkpoint has no live subscription to wake it.
+      // Eager shapes keep retrying and confirm reachability through onReconnect.
+      if (restored) {
+        if (navigator.onLine) { await resumeLive(); return; }
+        addEventListener("online", resumeLive, { once: true });
+      }
     }
     heal = async () => {
       if (!canHeal()) return false;
@@ -1820,9 +1831,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         adopting.remove();
         adopting = null;
       }
-      // A local screen can adopt device rows immediately. Older configs and
-      // remote reads keep their served rows until the network can answer.
-      if (adopting !== null && route.offlineReads !== "local" && !(route.offlineReads === "replicated" && restored) && globalThis.navigator?.onLine === false) {
+      // A retained entry can hand its bindings back to a local collection
+      // or a replicated store that can hydrate them offline.
+      if (adopting !== null && route.offlineReads !== "local" && !(route.offlineReads === "replicated" && (restored || snapshots)) && globalThis.navigator?.onLine === false) {
         await new Promise((resolve) => addEventListener("online", resolve, { once: true }));
         if (turn !== showing) return;
       }

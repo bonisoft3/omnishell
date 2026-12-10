@@ -655,8 +655,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
-  // A saved session token cannot acquire private rows from a public checkpoint.
-  // Reconnecting mounts a new live store with that session.
+  // A public visit carries public rows only. Private offline rows are opened
+  // separately under the current subject.
   const publicRestore = cfg.publicCheckpoint != null;
   const deferPrivateReads = () => publicRestore || (subjectlessVisitor && !pendingSession && !token());
   const flagListeners = new Set();
@@ -779,6 +779,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const lazy = (table) => cfg.read?.[table] === "lazy";
   const hostStorage = globalThis.__omnishellStorage;
   const sql = cfg.sql ?? globalThis.__omnishellSql ?? hostStorage?.sql;
+  const snapshots = sql ? undefined : cfg.snapshots;
   const deviceStorage = cfg.deviceStorage ?? globalThis.__omnishellDeviceStorage ?? (
     hostStorage?.kv ? { getItem: (k) => hostStorage.kv.get(k), setItem: (k, v) => hostStorage.kv.set(k, v) } : undefined
   );
@@ -796,7 +797,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   });
   if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
   const client = createClient({
-    ...(liveFlags && { onShapeConnection(table, state) { if (table === "pronto_client_flags") connected(state); } }),
+    ...((liveFlags || cfg.onReconnect) && { onShapeConnection(table, state) {
+      if (table === "pronto_client_flags") connected(state);
+      if (state && globalThis.navigator?.onLine) cfg.onReconnect?.();
+    } }),
+    snapshots,
     publicCheckpoint: cfg.publicCheckpoint,
     onPublicChange: cfg.onPublicChange,
     carriers: cfg.carriers,
@@ -864,11 +869,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // that decides it changes (accessDeps below).
   const access = cfg.access ?? {};
   const judged = Object.fromEntries(Object.entries(access).filter(([t]) => local[t] !== undefined));
-  const subjectlessReadable = (t) =>
-    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public"));
+  const canReadWithoutSessionRequest = (t) =>
+    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public")) ||
+    (!!snapshots && !!userId() && cfg.schema?.[t]?.durability === "offline");
   const needsSessionForRead = (table, opts = {}) =>
     [table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)]
-      .some((t) => !subjectlessReadable(t));
+      .some((t) => !canReadWithoutSessionRequest(t));
   const keyOf = (t) => cfg.keys?.[t] ?? "id";
   const requestOnly = (table) => cfg.schema?.[table]?.durability === "server";
 
@@ -1879,7 +1885,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   function projectNow(table, rows) {
     const p = foldSinks.get(table);
     if (p === undefined || rows.length === 0 || p.pair === undefined) return rows;
-    if (deferPrivateReads() && (!subjectlessReadable(p.from) || !subjectlessReadable(p.pair.table))) return rows;
+    if (deferPrivateReads() && (!canReadWithoutSessionRequest(p.from) || !canReadWithoutSessionRequest(p.pair.table))) return rows;
     const source = client.collections[p.from];
     if (source === undefined) return rows;
     whole(p.from, `the fold projection of ${table}`);
@@ -2585,7 +2591,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       };
     };
     const deferPrivateDep = (t, start, onReady) => {
-      if (!deferPrivateReads() || subjectlessReadable(t)) return afterSession(start);
+      if (!deferPrivateReads() || canReadWithoutSessionRequest(t)) return afterSession(start);
       if (publicRestore || !ensureWriteSession) return () => {};
       let stopped = false;
       let stop = () => {};
@@ -2741,14 +2747,14 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const own = (changes) => {
         if (touches(preds, changes)) wakes.widened();
       };
-      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || subjectlessReadable(t))).length;
+      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || canReadWithoutSessionRequest(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
       const moved = (wake) => (changes) => (invalidate(), wake(changes));
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
         if (local[t] !== undefined) return watch(client.collections[t], moved(wake));
-        if (deferPrivateReads() && !subjectlessReadable(t)) {
+        if (deferPrivateReads() && !canReadWithoutSessionRequest(t)) {
           return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake)(changes)));
         }
         let caughtUp = false;
@@ -3451,6 +3457,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     adoptProvisionalSubject: (fromSubject, toSubject) => client.adoptProvisionalSubject(fromSubject, toSubject),
     async wipeAccountData(deletedSubject) {
       clearAllServed();
+      await snapshots?.wipe(deletedSubject);
       if (sql) {
         const existing = new Set(
           (await Promise.resolve(sql.query("SELECT name FROM sqlite_master WHERE type = 'table'")))
@@ -3500,6 +3507,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       mutatilazys.clear();
       client.dispose?.();
       await Promise.all(Object.values(client.collections).map(c => c.cleanup()));
+      await snapshots?.close();
       transport.close();
       await new Promise((r) => setTimeout(r, 0));
     },

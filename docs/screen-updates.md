@@ -216,7 +216,7 @@ same-page, same-data guarantee today. Three different things can survive a visit
 
 | What survives | Current browser behavior |
 | --- | --- |
-| Route and shell | A cacheable entry and locally available dependencies can boot the visited path and query. The [[../playwright-tests/recovery.pw.ts|offline route regression]] closes the tab, stops the origin and opens a fresh tab in the same browser context. It checks the screen and runtime release. A browser-process restart and the contents of a replicated list are outside that test. |
+| Route and shell | A cacheable entry and locally available dependencies can boot the visited path and query. The [[../playwright-tests/recovery.pw.ts|offline route regression]] closes the tab, stops the origin and opens a fresh tab in the same browser context. It checks the screen and runtime release. The offline expense regression below also closes and relaunches the browser with the same profile. |
 | Data shown | A kept M-SSR document can paint its last buffered rows. The worker strips request-only reads. Adoption queries the store again. `device` rows persist locally; `tab` state normally ends with the tab. Server reads require connectivity. Cached HTML can therefore show a value that the reopened interactive query cannot reconstruct. |
 | Edits | The browser's IndexedDB outbox retains queued replicated mutations for replay. A queued edit records an intent; reconstructing a list also requires its base rows, membership and ordering. Text typed into an ordinary form has no general close-and-reopen persistence contract. |
 
@@ -225,7 +225,13 @@ An `offline` entity gets eager acquisition. On a replicated route,
 collections for the installed release, including the subsets acquired from a
 lazy `live` collection. The [[../../../libraries/mecha/packages/client/src/mecha-client.ts|Mecha client]]
 also supports eager, subject-scoped shape snapshots through a SQLite bridge
-or an explicit snapshot store. The outbox persists pending mutations separately.
+or an explicit snapshot store. The browser host supplies an IndexedDB snapshot store for eager `offline` tables.
+Each complete acquisition replaces the stored base for that app, shell configuration,
+table and subject. A browser reporting offline can reopen a retained entry, query
+those rows, and overlay pending edits from the existing outbox. A reconnect resumes
+live acquisition and replays the edits. The [[../playwright-tests/recovery.pw.ts|offline expense regression]]
+reloads a private list with a pending insert, relaunches the same profile offline, and checks replay and account isolation after reconnect.
+The entry still has to be cacheable. Account-private HTTP responses stay out of the worker cache.
 See [[data#A region's rows]] and [[data#Stored rows and a newer program]].
 
 ### Which routes can work offline
@@ -341,7 +347,7 @@ the acquired deck list also answers a lookup before the new tab has selected
 a card. The browser HTTP cache supplies the pictures. Reconnecting reopens
 the current address against live sync. This covers acquired English study;
 requesting a missing translation or making a server-backed edit still needs
-connectivity. Private shapes have no browser checkpoint in this implementation.
+connectivity. The Deck visit checkpoint contains public rows. Eager private offline tables use the account-scoped store described above.
 
 ### Proposed offline contract
 
@@ -401,7 +407,7 @@ as a complete empty result.
   acquisition and persisted, including a successfully acquired empty
   collection. A fresh tab must recover the optimistic edit exactly once.
   The [[../../../libraries/mecha/packages/client/test/persistence.test.ts|SQLite reopen tests]]
-  exercise the Node adapter; the browser contract needs its own offline run.
+  exercise the Node adapter. The browser reload regression covers the eager shape snapshot contract.
 * **Update the running page.** Serve the installed entry immediately while
   revalidating. After a committed installation the worker wakes the page;
   a resumed tab reads the installed generation even if it missed that wake.
