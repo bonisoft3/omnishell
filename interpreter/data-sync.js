@@ -39,11 +39,12 @@ const HEADERS = { "Content-Type": "application/json" };
 // A secret field's value (pronto's #Field.secret) sealed to the airlock's public
 // key, so only ciphertext leaves the page: the seal mecha's
 // services/airlock/seal.ts opens, its constants restated here for the page
-// and held to that module by pronto's secret-seal.test.ts. RSA-OAEP with
-// SHA-256 over a 3072-bit key, one block of at most 318 bytes, labelled with
-// the table, field and row it was typed for, so it opens for no other.
+// and held to that module by pronto's secret-seal.test.ts. A fresh
+// AES-256-GCM key encrypts the value and RSA-OAEP with SHA-256 over a
+// 3072-bit key wraps that key, both labelled with the table, field and row it
+// was typed for, so it opens for no other.
 const SEAL_ALGORITHM = { name: "RSA-OAEP", hash: "SHA-256" };
-const SEAL_MAX_BYTES = 318;
+const SEAL_MAX_BYTES = 16 * 1024;
 const sealBase64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
 /** A public key's id: the first 96 bits of its SPKI digest. */
@@ -53,7 +54,7 @@ export async function sealKid(jwk) {
   return sealBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", spki))).slice(0, 16);
 }
 
-/** `seal1.<kid>.<ciphertext>`: what the cluster's stash admits. */
+/** `seal2.<kid>.<wrapped key>.<iv>.<ciphertext>`: what the cluster's stash admits. */
 export async function sealValue(jwk, kid, table, field, pk, value) {
   return await sealWith(await sealEncryptKey(jwk), kid, table, field, pk, value);
 }
@@ -65,8 +66,14 @@ function sealEncryptKey(jwk) {
 async function sealWith(key, kid, table, field, pk, value) {
   const bytes = new TextEncoder().encode(value);
   if (bytes.length > SEAL_MAX_BYTES) throw new RangeError(`${table}.${field} holds at most ${SEAL_MAX_BYTES} bytes`);
-  const label = new TextEncoder().encode(`pronto-secret\n${table}\n${field}\n${pk}`);
-  return `seal1.${kid}.${sealBase64url(new Uint8Array(await crypto.subtle.encrypt({ ...SEAL_ALGORITHM, label }, key, bytes)))}`;
+  // seal1 sealed the value itself under the label without its first line.
+  const label = new TextEncoder().encode(`seal2\npronto-secret\n${table}\n${field}\n${pk}`);
+  const content = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aes = await crypto.subtle.importKey("raw", content, "AES-GCM", false, ["encrypt"]);
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: label }, aes, bytes));
+  const wrapped = new Uint8Array(await crypto.subtle.encrypt({ ...SEAL_ALGORITHM, label }, key, content));
+  return `seal2.${kid}.${sealBase64url(wrapped)}.${sealBase64url(iv)}.${sealBase64url(ciphertext)}`;
 }
 
 
@@ -3261,8 +3268,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   // A secret field's value (pronto's #Field.secret) sealed to the airlock's
   // public key, which the cluster publishes in airlock_seal, so only
-  // ciphertext leaves the page: RSA-OAEP with SHA-256, labelled with the row
-  // it was typed for, as mecha's services/airlock/seal.ts opens it.
+  // ciphertext leaves the page, labelled with the row it was typed for, as
+  // mecha's services/airlock/seal.ts opens it.
   // The key is read at each write, never kept past it: a rotation keeps the
   // replaced key five minutes, and a page open longer seals to the new one.
   async function publishedSealKey() {

@@ -68,6 +68,22 @@ Deno.test({ name: "a form's password control is emptied once its submit settles"
   } finally { app.stop() }
 } })
 
+const SEAL2 = /^seal2\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{512}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/
+const unb64url = (text: string) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0))
+
+/** A sealed value's kid and what it holds, opened as mecha's airlock opens
+ * it (services/airlock/seal.ts). */
+async function openSealed(privateKey: CryptoKey, sealed: string, row: string) {
+  const [version, kid, wrapped, iv, ciphertext] = sealed.split(".")
+  expect(version).toBe("seal2")
+  const label = new TextEncoder().encode(`seal2\npronto-secret\npayment\npin\n${row}`)
+  const content = await crypto.subtle.decrypt({ name: "RSA-OAEP", label }, privateKey, unb64url(wrapped))
+  expect(content.byteLength).toBe(32)
+  const aes = await crypto.subtle.importKey("raw", content, "AES-GCM", false, ["decrypt"])
+  const value = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64url(iv), additionalData: label }, aes, unb64url(ciphertext)))
+  return { kid, value }
+}
+
 /** A store over a server table holding a secret field, its requests answered
  * here: the seal key at airlock_seal, and every write recorded. */
 async function sealingStore() {
@@ -91,11 +107,9 @@ async function sealingStore() {
   }
   const store = createStore("https://pay.test", { carriers: FIXTURE_CARRIERS, schema, tables: [] }, { request })
   const open = async (sealed: string, pk: string) => {
-    const [, sealedKid, body] = sealed.split(".")
-    expect(sealedKid).toBe(kid)
-    const bytes = Uint8Array.from(atob(body.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0))
-    const label = new TextEncoder().encode(`pronto-secret\npayment\npin\n${pk}`)
-    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "RSA-OAEP", label }, pair.privateKey, bytes))
+    const opened = await openSealed(pair.privateKey, sealed, pk)
+    expect(opened.kid).toBe(kid)
+    return opened.value
   }
   return { store, sent, open, keyReads }
 }
@@ -108,10 +122,19 @@ Deno.test({ name: "every write of a secret field leaves sealed to its row, which
     const writes = sent.filter((r) => r.method !== "GET")
     expect(writes.map((r) => r.method)).toEqual(["PATCH", "POST"])
     // Ciphertext alone in the pin; the rest of each body is the writer's.
-    expect(writes[0].body.pin).toMatch(/^seal1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{512}$/)
-    expect(writes[1].body[0].pin).toMatch(/^seal1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{512}$/)
+    expect(writes[0].body.pin).toMatch(SEAL2)
+    expect(writes[1].body[0].pin).toMatch(SEAL2)
     expect(await open(writes[0].body.pin, "p1")).toBe("4321")
     expect(await open(writes[1].body[0].pin, "p2")).toBe("8765")
+    // One RSA-OAEP block holds 318 bytes; a bearer token is longer.
+    for (const token of ["t".repeat(391), "k".repeat(4096), "x".repeat(16384)]) {
+      await store.patch("payment", [{ key: "p1", changes: { pin: token } }])
+      expect(sent.at(-1)!.body.pin).toMatch(SEAL2)
+      expect(await open(sent.at(-1)!.body.pin, "p1")).toBe(token)
+    }
+    const before = sent.length
+    await expect(store.patch("payment", [{ key: "p1", changes: { pin: "x".repeat(16385) } }])).rejects.toThrow("payment.pin holds at most 16384 bytes")
+    expect(sent.length).toBe(before)
     // Left blank, it is not sent.
     await store.patch("payment", [{ key: "p1", changes: { amount: 1, pin: "" } }])
     expect("pin" in sent.at(-1)!.body).toBe(false)
@@ -132,7 +155,7 @@ Deno.test({ name: "a write reads the published seal key once, and the next write
   } finally { await store.close() }
 } })
 
-Deno.test("the store seals to the key the cluster publishes, for the row, with RSA-OAEP", async () => {
+Deno.test("the store seals to the key the cluster publishes, for the row", async () => {
   const pair = await crypto.subtle.generateKey({ name: "RSA-OAEP", hash: "SHA-256", modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["encrypt", "decrypt"])
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey)
   const { sealKid } = await import("../interpreter/data-sync.js")
@@ -144,10 +167,7 @@ Deno.test("the store seals to the key the cluster publishes, for the row, with R
   }) as typeof fetch
   try {
     const sealed = await createStore("https://pay.test").seal("payment", "pin", "p1", "4321")
-    const [, sealedKid, body] = sealed.split(".")
-    expect(sealedKid).toBe(kid)
-    const bytes = Uint8Array.from(atob(body.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0))
-    const label = new TextEncoder().encode("pronto-secret\npayment\npin\np1")
-    expect(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "RSA-OAEP", label }, pair.privateKey, bytes))).toBe("4321")
+    expect(await openSealed(pair.privateKey, sealed, "p1")).toEqual({ kid, value: "4321" })
+    await expect(openSealed(pair.privateKey, sealed, "p2")).rejects.toThrow()
   } finally { globalThis.fetch = prior }
 })
