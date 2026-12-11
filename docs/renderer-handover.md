@@ -73,7 +73,7 @@ implemented behavior and optimizer proposals matters.
   - `terminal.cue` `#Render` and `bayt.cue` honor `${PORT:-8090}` (allowing GCP
     Cloud Run to run render on `PORT=8091`).
   - Migrated `guis/iris` (`@tanstack/db@1.0.0-rc.1.4`, `electric-db-collection`,
-    `offline-transactions`, `react-db`) and `guis/snapcards` (`useLiveQuery`)
+    `offline-transactions`, `react-db`)
     so the workspace uses `@tanstack/db@1.0.0-rc.1.4` uniformly with zero
     `@tanstack/db` overrides.
   - Exported shared `ENTRY_CACHE` / `ADDRESSED_CACHE` from
@@ -137,7 +137,6 @@ Local gates observed on the current changes:
 | --- | --- |
 | `@mecha/client` `tsc` build and Vitest suite | `tsc` passed; 15 test files / 141 tests passed |
 | `iris-mecha` (`guis/iris`) `assemble` (`tsc`) and Vitest suite | `tsc` passed; 15 test files / 52 tests passed |
-| `@snapcards/app` (`guis/snapcards`) `tsc` build and Vitest suite | `tsc` passed; 17 test files / 107 tests passed |
 | Full Omnishell unit suite (`mise exec -- pnpm test`) | 543 tests / 1,028 steps passed |
 | Focused Omnishell Playwright browser suites (`cache-lifecycle`, `revalidation`, `recovery`, `nav-postures`) | 34 tests / 85 steps passed |
 | Omnishell server Deno typecheck (`render.ts`, `parallel.ts`, `prepare.ts`, `release-addresses.ts`, `address.ts`) | Passed |

@@ -1,5 +1,5 @@
 // The path a `describe` does not cover: a spec that declares tests at the top
-// level, which snapcards-visual-qa does.
+// level.
 //
 // There is no block here to close the shared browser, so `it` closes its own.
 // Nothing in these assertions says that — what says it is the SANITISER, which
