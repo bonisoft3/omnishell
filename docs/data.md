@@ -275,6 +275,8 @@ attribute declares no writes; an absent attribute leaves outputs unknown. The
 runtime validates the complete result before applying updates. Declared folds
 currently return updates only: effects and continuations are rejected. The
 markup projection includes these output tables among its writes.
+`omnishell check battery` holds such a fold to being a view of its region's
+rows ([[automated-tests-battery]]).
 
 This is an output contract, not permission to stream the region early. It does
 not prove complete read dependencies, indirect derived-view dependencies or

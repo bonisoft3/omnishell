@@ -611,17 +611,28 @@ export function upsertKey(uniques, pk, owner, values) {
 }
 
 /**
- * How many OTHER readers a fold sink counts, before this reader's own intent.
+ * What one source row adds to a fold sink's projected column: the pipeline's
+ * fold over that row alone. The projection subtracts and adds this, so the
+ * fold's projected column is additive under `combine` and zero at `empty`,
+ * which check battery holds every fold to.
+ */
+export function worthOf(fold, p, row) {
+  const worth = fold.result(fold.step(fold.empty(row[p.key]), { ...row }))[p.projects];
+  if (!Number.isFinite(worth)) throw new Error(`fold ${p.fold}: one ${p.from} row's ${p.projects} is ${JSON.stringify(worth)}, not a number`);
+  return worth;
+}
+
+/**
+ * What a fold sink holds of OTHER readers' rows, before this reader's own intent.
  *
  * Pure on purpose: the caller looks the reader's source row and private pair
- * out of the local collections and hands them in, so the rule this file exists
- * to state can be tested without a client, a network or a store.
+ * out of the local collections and hands them in with what a row is worth,
+ * so the rule this file exists to state can be tested without a client, a
+ * network or a store.
  */
-const stateOf = (p, r) => (r[p.retracted] == null ? 1 : 0);
-
 // Every input is a synced, persisted collection, so this answers at boot and
 // stays answerable offline — there is no branch that waits on the network.
-export function othersFor(p, sinkRow, mine, pair, compareTxid) {
+export function othersFor(p, sinkRow, mine, pair, compareTxid, worth) {
   const total = sinkRow[p.projects];
   const acked = mine !== undefined && mine.$hasPendingWrites !== true && mine.txid != null;
   // The public total's read is at or after this exact acknowledged version,
@@ -631,7 +642,7 @@ export function othersFor(p, sinkRow, mine, pair, compareTxid) {
   // spiking — the total starts including the reader before their pair
   // arrives, and without this the reader adds themselves twice.
   if (acked && sinkRow[p.watermark] != null && compareTxid(sinkRow[p.watermark], mine.txid) >= 0) {
-    return total - stateOf(p, mine);
+    return total - worth(mine);
   }
   // The read predates the reader's latest change, so the freshest total
   // cannot be paired with anything the reader knows. The pair's own read is
@@ -1872,32 +1883,56 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     return parts.join("&");
   };
 
-  // Pipeline sinks lag their source by the whole CDC loop, so a count read
+  // Pipeline sinks lag their source by the whole CDC loop, so a total read
   // straight from the sink is a second old. A fold sink names the column it
   // projects, the watermark its read covered and the private pair it writes,
-  // so the reader's own contribution can be applied now. The projection counts
-  // (each contribution is 1 unless retracted); it does not run the fold's
-  // module. Both sides come from the local collections — never a server read,
+  // so the reader's own contribution can be applied now: what the pipeline's
+  // fold makes of the reader's row. Both sides come from the local collections — never a server read,
   // since relational operators are not maintainable in a region filter and a
   // gate on PostgREST would dip against a value from Electric.
   const foldSinks = new Map(
     (cfg.pipelines ?? []).filter((p) => p.fold).map((p) => [p.to, p]),
   );
-  // A derived count, as the reader should see it:
+  const folds = new Map();
+  const foldLoads = new Map();
+  function loadFold(p) {
+    let load = foldLoads.get(p.to);
+    if (load === undefined) {
+      // Dropped on rejection, as a validation's fetch is.
+      load = (async () => {
+        const res = await fetch(assetURL(new URL(p.fold, cfg.appBase)));
+        if (!res.ok) throw new Error(`fold ${p.fold}: ${res.status}`);
+        folds.set(p.to, await evaluateRole(await res.text(), "fold", cfg.endowments?.[p.fold] ?? []));
+      })().catch((e) => {
+        foldLoads.delete(p.to);
+        throw e;
+      });
+      foldLoads.set(p.to, load);
+    }
+    return load;
+  }
+  // A derived total, as the reader should see it:
   //
   //     shown = others + intent
   //
   // What each term is, and why the pipeline states per reader whether its read
   // counted them, is plugins/pronto/docs/access.md#a-count-the-reader-is-inside-of.
-  function projectNow(table, rows) {
+  function projects(table, rows) {
     const p = foldSinks.get(table);
-    if (p === undefined || rows.length === 0 || p.pair === undefined) return rows;
-    if (deferPrivateReads() && (!canReadWithoutSessionRequest(p.from) || !canReadWithoutSessionRequest(p.pair.table))) return rows;
-    const source = client.collections[p.from];
-    if (source === undefined) return rows;
+    if (p === undefined || rows.length === 0 || p.pair === undefined) return false;
+    if (deferPrivateReads() && (!canReadWithoutSessionRequest(p.from) || !canReadWithoutSessionRequest(p.pair.table))) return false;
+    if (client.collections[p.from] === undefined) return false;
     whole(p.from, `the fold projection of ${table}`);
     whole(p.pair.table, `the fold projection of ${table}`);
+    return true;
+  }
+  function projectNow(table, rows) {
+    if (!projects(table, rows)) return rows;
+    const p = foldSinks.get(table);
+    const source = client.collections[p.from];
     const pairs = client.collections[p.pair.table];
+    const fold = folds.get(table);
+    const worth = (row) => worthOf(fold, p, row);
     return seeing(() => rows.map((sinkRow) => {
       const k = sinkRow[p.key];
       // One row per natural key: the unique index says the reader holds at
@@ -1911,10 +1946,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const pair = pairs?.toArray.find(
         (r) => visible(p.pair.table, r) && String(r[p.key]) === String(k),
       );
-      const intent = mine === undefined ? 0 : stateOf(p, mine);
+      const intent = mine === undefined ? 0 : worth(mine);
       // The projected column is the one the fold DECLARES; the interpreter is
       // generic and must never name an app's column.
-      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid) + intent };
+      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid, worth) + intent };
     }));
   }
 
@@ -1933,6 +1968,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       : undefined;
     const rows = deferred ? [] : await withSignal(read(table, order, readOpts, signal), signal);
     if (!rows.fillsIn) capture?.(rows);
+    if (projects(table, rows)) await withSignal(loadFold(foldSinks.get(table)), signal);
     return projectNow(table, rows);
   };
 
@@ -2368,7 +2404,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (deferPrivateReads() && needsSessionForRead(table, opts)) return projectNow(table, []);
     if (owner(table, order, opts) !== "tab") return undefined;
     const rows = fromTab(table, order, opts);
-    return rows === undefined ? undefined : projectNow(table, rows);
+    if (rows === undefined) return undefined;
+    // The fold arrives by a trip of its own, which `query` waits for.
+    if (projects(table, rows) && !folds.has(table)) return undefined;
+    return projectNow(table, rows);
   }
 
   // Whether a read can ever be answered from what the tab holds: not a table

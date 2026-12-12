@@ -132,6 +132,8 @@ _omnishell: bayt.#project & {
 				"base-url.ts",
 				"terminal.cue",
 				"instrument.ts",
+				"fold-laws.ts",
+				"mutation-laws.ts",
 				"project-native.ts",
 				"read-markup.ts",
 				"load-shell.ts",

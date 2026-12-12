@@ -53,13 +53,16 @@ import { type BehaviorField, machineRegions, resolveMachineMarkup, scanScreen } 
 import { machineCandidates, RESERVED_LEAVES } from "./interpreter/fragment.js";
 import {
   arbitraryHandlerInput,
+  arbitraryRow,
   arbitraryValidationInput,
   type EntityDef,
   type FieldDef,
   selfTest as arbitrarySelfTest,
 } from "./arbitrary.ts";
 import { fuelMeter, instrument, METER, selfTest as instrumentSelfTest } from "./instrument.ts";
+import { exerciseFold, type FoldPipeline } from "./fold-laws.ts";
 import { loadShell } from "./load-shell.ts";
+import { exerciseMutation, mutationSeats, tablesRead, writesElsewhere } from "./mutation-laws.ts";
 
 type Finding = { severity: string; path: string; message: string };
 type BatteryInput = { state: unknown; event: unknown };
@@ -212,7 +215,7 @@ const SEED = 0;
  * costliest single call, which is the number a budget is judged against. */
 export type Exercised = {
   path: string;
-  role: "handler" | "validation";
+  role: "handler" | "validation" | "fold";
   table?: string;
   leaf?: boolean;
   delay?: boolean;
@@ -703,9 +706,10 @@ export async function exercise(
 }
 
 /** shell.yaml, as this check reads it: the entity projection the generators
- * are built from, and the two places a module is declared with a state and an
- * event to be run on. A renderer and an adapter take a value and a fold takes
- * rows, so none is drawn here — check-handlers loads all five roles. */
+ * are built from, the two places a module is declared with a state and an
+ * event to be run on, and the pipelines whose folds are run over their
+ * source's rows. A renderer and an adapter take a value, so neither is drawn
+ * here — check-handlers loads all five roles. */
 type SchemaEntity = { durability: string; fields: (FieldDef & BehaviorField)[] };
 type Edge = { table: string; key: string; from: string };
 type Shell = {
@@ -714,6 +718,7 @@ type Shell = {
   schema?: Record<string, SchemaEntity>;
   routes?: { screen?: string; files?: { html?: string; handlers?: string[] } }[];
   validations?: Record<string, Record<string, { src?: string; edges?: Edge[] }>>;
+  pipelines?: (Partial<FoldPipeline> & { fold?: string })[];
   endowments?: Record<string, string[]>;
 };
 
@@ -936,6 +941,76 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       // walk to — the same world the store and plv8 hand it — so the inputs
       // are drawn against those edges and not against the whole schema.
       await take(v.src, "validation", () => arbitraryValidationInput(entity, v.edges ?? [], entities), [{}]);
+    }
+  }
+
+  for (const pipeline of shell.pipelines ?? []) {
+    if (pipeline.fold === undefined) continue;
+    const { fold, key, from, projects } = pipeline;
+    const entity = from === undefined ? undefined : entities[from];
+    if (key === undefined || projects === undefined || entity === undefined) {
+      findings.push({
+        severity: "error",
+        path: "shell/shell.json",
+        message: `pipeline fold ${fold} states no key, no projected column, or a source "${from}" the emitted schema does not declare`,
+      });
+      continue;
+    }
+    let source: string;
+    try {
+      source = await Deno.readTextFile(new URL(fold, appDir));
+    } catch (err) {
+      exercised.push({ path: fold, role: "fold", table: from, runs: 0, maxFuel: 0, error: said(err) });
+      continue;
+    }
+    exercised.push(await exerciseFold(
+      { fold, key, from: from!, projects },
+      source,
+      // Every synced row carries the server's txid beside its entity's columns,
+      // and none while its write is unacknowledged.
+      fc.tuple(arbitraryRow(entity), fc.option(fc.bigInt({ min: 0n, max: 1n << 62n }).map(String), { nil: null }))
+        .map(([row, txid]) => ({ ...row, txid })),
+      { numRuns: options.numRuns ?? RUNS, fuelLimit: options.fuelLimit ?? FUEL, seed: options.seed ?? SEED },
+      shell.endowments?.[fold] ?? [],
+    ));
+  }
+
+  // A declared mutation fold, once per seat that differs: the same module
+  // over another region or other outputs is another view.
+  const seated = new Set<string>();
+  for (const route of shell.routes ?? []) {
+    if (!route.files?.html) continue;
+    for (const seat of mutationSeats(await Deno.readTextFile(new URL(route.files.html, appDir)))) {
+      const path = [...handlers].find((candidate) => basenameOf(candidate) === seat.handler);
+      const key = JSON.stringify(seat);
+      if (path === undefined || seated.has(key)) continue;
+      seated.add(key);
+      const source = await Deno.readTextFile(new URL(path, appDir));
+      const rowsOf = (table: string) => entities[table] === undefined ? undefined : arbitraryRow(entities[table]);
+      const drawn = { numRuns: options.numRuns ?? RUNS, fuelLimit: options.fuelLimit ?? FUEL, seed: options.seed ?? SEED };
+      const contract = contracts[path];
+      const stated = contract?.writes?.map((w) => w.split(".")[0]).filter((t) => entities[t] !== undefined);
+      let outputs = seat.outputs ?? stated?.filter((t) => t !== seat.table);
+      if (outputs === undefined) {
+        try {
+          outputs = await writesElsewhere(source, seat, rowsOf, drawn, shell.endowments?.[path] ?? []);
+        } catch {
+          // A module that does not load is the handler run's finding.
+          continue;
+        }
+        if (outputs.length > 0) {
+          findings.push({ severity: "advisory", path, message: `fold: on ${seat.table}'s mutation it writes ${outputs.join(", ")} and states no writes; name them in the handler's writes` });
+        }
+      }
+      const read = new Set([...tablesRead(seat), ...(contract?.reads ?? []).map((r) => r.split(".")[0])]);
+      const compared = outputs.filter((t) => !read.has(t));
+      const fedBack = outputs.filter((t) => read.has(t) && entities[t] !== undefined);
+      if (compared.length === 0 && fedBack.length === 0) continue;
+      const run = await exerciseMutation(path, source, { ...seat, outputs: compared }, rowsOf, drawn, shell.endowments?.[path] ?? [], fedBack);
+      exercised.push(run);
+      if (run.error === undefined && run.compared < run.runs) {
+        findings.push({ severity: "advisory", path, message: `fold: on ${seat.table}'s mutation ${run.compared} of ${run.runs} drawn histories were compared; in the rest it returned an effect or a continuation, or did not come to rest` });
+      }
     }
   }
 
@@ -1392,6 +1467,78 @@ export async function selfTest(): Promise<{ failures: string[] }> {
   if (!putAbsentUndeclared.error?.includes('wrote undeclared target "draft.seed_note"')) {
     failures.push(`put absent undeclared write was not caught: ${JSON.stringify(putAbsentUndeclared.error)}`);
   }
+
+  // The fold laws, each against the smallest fold that breaks it alone.
+  const FOLD = { fold: "pipelines/f.js", key: "k", from: "t", projects: "n" };
+  const foldRows = fc.record({ k: fc.constant("k"), v: fc.integer({ min: 1, max: 9 }) });
+  const foldOptions = { numRuns: 50, fuelLimit: 2000, seed: 0 };
+  const folded = (empty: string, step: string, combine: string) =>
+    exerciseFold(FOLD, `export const empty = (k) => (${empty});\nexport const step = (a, r) => (${step});\nexport const combine = (a, b) => (${combine});\nexport const result = (a) => a;`, foldRows, foldOptions);
+  const foldCases: [string, Promise<{ error?: string }>, string | undefined][] = [
+    ["a sum", folded("{ k, n: 0 }", "{ ...a, n: a.n + r.v }", "{ ...a, n: a.n + b.n }"), undefined],
+    ["an empty that counts", folded("{ k, n: 1 }", "{ ...a, n: a.n + r.v }", "{ ...a, n: a.n + b.n }"), "identity: combine(empty, a)"],
+    ["a combine that keeps one half", folded("{ k, n: 0 }", "{ ...a, n: a.n + r.v }", "a"), "split: a list folded whole, and its halves combined"],
+    ["a last row that wins", folded("{ k, n: 0, last: 0 }", "{ ...a, n: a.n + r.v, last: r.v }", "{ ...a, n: a.n + b.n, last: b.last === 0 ? a.last : b.last }"), "order: the same rows in another order"],
+    ["a maximum", folded("{ k, n: 0 }", "{ ...a, n: a.n > r.v ? a.n : r.v }", "{ ...a, n: a.n > b.n ? a.n : b.n }"), "additive: combine's n is"],
+  ];
+  for (const [what, run, want] of foldCases) {
+    const { error } = await run;
+    if (want === undefined ? error !== undefined : !error?.startsWith(want)) {
+      failures.push(`fold laws on ${what}: wanted ${want ?? "no finding"}, got ${JSON.stringify(error)}`);
+    }
+  }
+
+  // The declared mutation fold's law, against a recomputed total and the three
+  // ways a kept one goes stale.
+  const SEAT = { handler: "total", table: "expense", outputs: ["summary"], pinned: {}, reads: [], named: { summary: { table: "summary", where: {} } } };
+  const seatRows = (table: string) =>
+    table === "expense" ? fc.record({ id: fc.constant(""), amount: fc.integer({ min: 1, max: 9 }) })
+      : table === "summary" ? fc.record({ id: fc.constant("s"), total: fc.integer({ min: 0, max: 99 }) })
+      : undefined;
+  const seated = (body: string) =>
+    exerciseMutation("shell/handlers/total.js", `({ context }) => { const sum = context.items.reduce((n, r) => n + r.amount, 0); const kept = context.rows.summary[0]; ${body} }`, SEAT, seatRows, { numRuns: 50, fuelLimit: 2000, seed: 0 });
+  const put = (total: string) => `{ updates: [{ op: "put", entity: "summary", id: "s", row: { total: ${total} } }] }`;
+  const seatCases: [string, Promise<{ error?: string }>, boolean][] = [
+    ["a total recomputed from the rows", seated(`return kept?.total === sum ? { updates: [] } : ${put("sum")};`), true],
+    ["a total written once", seated(`return kept ? { updates: [] } : ${put("sum")};`), false],
+    ["a total that only grows", seated(`return kept && kept.total >= sum ? { updates: [] } : ${put("sum")};`), false],
+    ["a total kept when the rows are gone", seated(`return context.items.length === 0 || kept?.total === sum ? { updates: [] } : ${put("sum")};`), false],
+  ];
+  // A named read answers by its filter, the region's own binding the name: a
+  // total kept per ledger reads its own row and not another ledger's.
+  const perLedger = { ...SEAT, pinned: { ledger_id: "{id}" }, named: { summary: { table: "summary", where: { id: "total-{id}" } } } };
+  const ledgerRows = (table: string) => table === "expense" ? fc.record({ id: fc.constant(""), ledger_id: fc.constantFrom("a", "b"), amount: fc.integer({ min: 1, max: 9 }) }) : seatRows(table);
+  seatCases.push(["a total filed under its ledger", exerciseMutation("shell/handlers/total.js", `({ context }) => { const sum = context.items.reduce((n, r) => n + r.amount, 0); const kept = context.rows.summary[0]; return kept?.total === sum ? { updates: [] } : { updates: [{ op: "put", entity: "summary", id: "total-" + context.params.id, row: { total: sum } }] }; }`, perLedger, ledgerRows, { numRuns: 50, fuelLimit: 2000, seed: 0 }), true]);
+  // A table the reduce reads and writes: held to the rows the at-once history
+  // claims, and no further.
+  const fedBack = (body: string) =>
+    exerciseMutation("shell/handlers/total.js", `({ context }) => { const sum = context.items.reduce((n, r) => n + r.amount, 0); const kept = context.rows.summary[0]; ${body} }`, { ...SEAT, outputs: [] }, seatRows, { numRuns: 50, fuelLimit: 2000, seed: 0 }, [], ["summary"]);
+  const fedCases: [string, Promise<{ error?: string }>, boolean][] = [
+    ["a fed-back total recomputed", fedBack(`return kept?.total === sum ? { updates: [] } : ${put("sum")};`), true],
+    ["a fed-back total that only grows", fedBack(`return kept && kept.total >= sum ? { updates: [] } : ${put("sum")};`), false],
+    ["a fed-back row kept when the rows are gone", fedBack(`return context.items.length === 0 || kept?.total === sum ? { updates: [] } : ${put("sum")};`), true],
+    ["a fed-back row holding a reader's choice", fedBack(`return kept ? (kept.total === sum ? { updates: [] } : { updates: [{ op: "patch", entity: "summary", id: "s", row: { total: sum } }] }) : { updates: [{ op: "put", entity: "summary", id: "s", row: { total: sum, page: 1 } }] };`), true],
+  ];
+  for (const [what, run, sound] of fedCases) {
+    const { error } = await run;
+    if (sound ? error !== undefined : !error?.startsWith("the fold's summary depends on how its rows arrived")) {
+      failures.push(`mutation fold law on ${what}: wanted ${sound ? "no finding" : "a finding"}, got ${JSON.stringify(error)}`);
+    }
+  }
+  const strays = await writesElsewhere(`({ context }) => (${put("context.items.length")})`, { ...SEAT, outputs: null }, seatRows, { numRuns: 20, fuelLimit: 2000, seed: 0 });
+  if (strays.join() !== "summary") failures.push(`writesElsewhere: got ${JSON.stringify(strays)}`);
+  for (const [what, run, sound] of seatCases) {
+    const { error } = await run;
+    if (sound ? error !== undefined : !error?.startsWith("the fold's outputs depend on how its rows arrived")) {
+      failures.push(`mutation fold law on ${what}: wanted ${sound ? "no finding" : "a finding"}, got ${JSON.stringify(error)}`);
+    }
+  }
+  const seatsFound = mutationSeats(`<div data-live="expense" data-filter="ledger_id=eq.{id}&amount=gt.0" data-on-mutation="total" data-mutation-writes="summary,expense" data-reads="rate" data-read-kept="summary?id=eq.total-{id}"></div><div data-live="run" data-on-mutation="run"></div>`);
+  const wantSeats = [
+    { handler: "total", table: "expense", outputs: ["summary"], pinned: { ledger_id: "{id}" }, reads: ["rate"], named: { kept: { table: "summary", where: { id: "total-{id}" } } } },
+    { handler: "run", table: "run", outputs: null, pinned: {}, reads: [], named: {} },
+  ];
+  if (JSON.stringify(seatsFound) !== JSON.stringify(wantSeats)) failures.push(`mutationSeats: got ${JSON.stringify(seatsFound)}`);
 
   return { failures };
 }

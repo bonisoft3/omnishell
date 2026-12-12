@@ -298,9 +298,9 @@ const ROLES = {
   },
   // A pipeline's browser-side transform (pronto's schema.cue `fold`), authored
   // as an ES module; a Compartment script takes no `export` and yields its last
-  // expression, so the wrap adapts it. Only check-handlers loads one: the
-  // container runs the pipeline's bloblang, and the terminal's projection of a
-  // fold sink counts contributions and calls none of the four.
+  // expression, so the wrap adapts it. The container runs the pipeline's
+  // bloblang; the terminal's projection of a fold sink asks the module what the
+  // reader's own row is worth (data-sync.js, worthOf).
   //
   // The keyword is stripped whatever follows it. The contract (pronto's
   // schema.cue) names empty, step, combine and result and not how they are
