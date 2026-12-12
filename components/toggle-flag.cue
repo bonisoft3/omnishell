@@ -5,7 +5,7 @@
 package components
 
 import (
-	terminal "bonisoft.org/plugins/omnishell:terminal"
+	terminal "github.com/bonisoft3/omnishell:terminal"
 )
 
 #ToggleFlag: {
