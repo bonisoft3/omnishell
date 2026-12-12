@@ -86,9 +86,10 @@ const PROVIDERS = {
   chrome_signin_google: "Continue with Google",
   chrome_signin_apple: "Continue with Apple",
   chrome_signin_bluesky: "Continue with Bluesky",
+  chrome_signin_facebook: "Continue with Facebook",
   chrome_signin_email: "More options",
 };
-const PROVIDER_NAMES = { google: "Google", apple: "Apple", bluesky: "Bluesky", email: "Email" };
+const PROVIDER_NAMES = { google: "Google", apple: "Apple", bluesky: "Bluesky", facebook: "Facebook", email: "Email" };
 /** A provider as the panel names it: its own name, which no language translates. */
 export const providerName = (provider) => PROVIDER_NAMES[provider] ?? provider;
 
