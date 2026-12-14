@@ -77,7 +77,7 @@ type ShellConfig = {
   // a required gate draws the login screen, either a gate or a table of the
   // app's own mints the session the strip names, declaring auth offers that
   // session the ways in, and each provider is one of them.
-  auth?: { required?: boolean; providers?: string[]; recovery?: { delay?: string; codes?: boolean } };
+  auth?: { required?: boolean; providers?: string[]; recovery?: { delay?: string; codes?: boolean }; passkeys?: string; admission?: boolean };
   // Consent in mode "bar" draws its bar (interpreter/consent.js).
   consent?: { mode?: string };
   tables?: string[];
@@ -516,7 +516,9 @@ export function checkChrome(
   const providers = signin ? (shell.auth?.providers ?? []).map(providerKey) : [];
   const consent = shell.consent?.mode === "bar" ? CHROME_KEYS.consent : [];
   const recovery = signin && shell.auth?.recovery !== undefined ? CHROME_KEYS.recovery : [];
-  for (const key of [...(gated ? CHROME_KEYS.login : []), ...(session ? CHROME_KEYS.session : []), ...(signin ? CHROME_KEYS.signin : []), ...providers, ...consent, ...recovery]) {
+  const enrolled = signin && shell.auth?.passkeys === "enrolled" ? CHROME_KEYS.enrolled : [];
+  const admission = signin && shell.auth?.admission === true ? CHROME_KEYS.admission : [];
+  for (const key of [...(gated ? CHROME_KEYS.login : []), ...(session ? CHROME_KEYS.session : []), ...(signin ? CHROME_KEYS.signin : []), ...providers, ...consent, ...recovery, ...enrolled, ...admission]) {
     for (const tag of tags) {
       if (said(tag, key)) continue;
       report(`messages/${tag}.json`, `chrome key "${key}" is missing: the terminal speaks its own English here`);

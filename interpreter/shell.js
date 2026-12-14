@@ -1260,8 +1260,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // is said beside it — or, where the passkey is another account's, the
     // choice between it and the guest.
     // `kind` is "register", "device", "signin", or `{credential}` for one face.
-    const runPasskeyAuth = async (button, kind) => {
+    // Where a passkey is only enrolled from an account (auth.passkeys), none
+    // makes an account: a register is a sign-in, and a device with none says
+    // where one is added.
+    const enrolled = cfg.auth?.passkeys === "enrolled";
+    const runPasskeyAuth = async (button, asked) => {
       if (sessionLifecycle.busy()) return;
+      const kind = enrolled && asked === "register" ? "device" : asked;
       const existingFeedback = button.closest("[data-auth-feedback]");
       const container = button.closest(".shell-signin-panel > [data-step]") ?? existingFeedback?.parentElement ?? button.parentElement;
       existingFeedback?.remove();
@@ -1275,12 +1280,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         offerTaken(container, outcome.taken.user, () => takeHeld(outcome.taken), () => stayHere(outcome.taken));
         return;
       }
-      if (outcome.status === "failed" && outcome.empty && kind === "device") {
-        askName(container, button);
-        return;
-      }
-      if (outcome.status === "failed") {
-        console.error(outcome.error);
+      const fail = (key) => {
         button.dataset.authError = "true";
         const feedback = document.createElement("div");
         feedback.className = "shell-auth-feedback";
@@ -1288,9 +1288,18 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         feedback.setAttribute("role", "alert");
         const msg = document.createElement("p");
         msg.className = "shell-auth-error";
-        msg.textContent = chrome("chrome_passkey_failed", localeNow());
+        msg.textContent = chrome(key, localeNow());
         feedback.append(msg);
         container.append(feedback);
+      };
+      if (outcome.status === "failed" && outcome.empty && kind === "device") {
+        if (enrolled) fail("chrome_passkey_enrolled_only");
+        else askName(container, button);
+        return;
+      }
+      if (outcome.status === "failed") {
+        console.error(outcome.error);
+        fail("chrome_passkey_failed");
         return;
       }
       await adopt(outcome);
@@ -1343,11 +1352,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       const form = parseMarkup(document, `<form class="shell-passkey-form"><input id="shell-passkey-name" name="username" autocomplete="username webauthn"><button type="submit" class="shell-passkey-go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><p class="shell-auth-error" role="alert" hidden></p></form>`).firstElementChild;
       const input = form.querySelector("input");
-      input.setAttribute("placeholder", say("chrome_name_label"));
-      input.setAttribute("aria-label", say("chrome_name_label"));
+      // Enrolled only, the field is the autofill alone and → asks for any
+      // passkey of this site's; no name makes one.
+      input.setAttribute("placeholder", say(enrolled ? "chrome_passkey_hint" : "chrome_name_label"));
+      input.setAttribute("aria-label", say(enrolled ? "chrome_passkey_hint" : "chrome_name_label"));
       const go = form.querySelector(".shell-passkey-go");
-      go.setAttribute("aria-label", say("chrome_create_passkey"));
-      go.title = say("chrome_create_passkey");
+      go.setAttribute("aria-label", say(enrolled ? "chrome_device" : "chrome_create_passkey"));
+      go.title = say(enrolled ? "chrome_device" : "chrome_create_passkey");
       const error = form.querySelector(".shell-auth-error");
       const failed = (err, key = "chrome_passkey_failed") => {
         console.error(err);
@@ -1396,8 +1407,22 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (sessionLifecycle.busy()) return;
         release();
         error.hidden = true;
-        const outcome = await hold(form, null, () => sessionLifecycle.registerPasskey({ origin: "action", name: input.value.trim() || deviceName() || undefined }));
+        const outcome = await hold(form, null, () => enrolled
+          ? sessionLifecycle.signInPasskey({ origin: "action", how: "device" })
+          : sessionLifecycle.registerPasskey({ origin: "action", name: input.value.trim() || deviceName() || undefined }));
         if (!outcome || outcome.status === "busy" || outcome.status === "stopped") return listen();
+        if (outcome.status === "failed" && outcome.taken) {
+          offerTaken(step, outcome.taken.user, () => takeHeld(outcome.taken), async () => {
+            const newer = await stayHere(outcome.taken);
+            listen();
+            return newer;
+          });
+          return;
+        }
+        if (outcome.status === "failed" && enrolled) {
+          failed(outcome.error, outcome.empty ? "chrome_passkey_enrolled_only" : "chrome_passkey_failed");
+          return listen();
+        }
         if (outcome.status === "failed") {
           failed(outcome.error, nameTaken(outcome.error) ? "chrome_name_taken" : "chrome_passkey_failed");
           return listen();

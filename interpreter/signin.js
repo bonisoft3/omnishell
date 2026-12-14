@@ -683,6 +683,12 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
           error.removeAttribute("hidden");
           return;
         }
+        // A passkey enrolled from an account alone makes none here.
+        if (cfg.auth.passkeys === "enrolled") {
+          errorText.textContent = chrome("chrome_passkey_enrolled_only");
+          error.removeAttribute("hidden");
+          return;
+        }
         const named = nameForm(chrome);
         form.hidden = true;
         form.after(named.form);
@@ -1058,6 +1064,12 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       await load();
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "AbortError") return;
+      // An app admitting passkeys by the account's links keeps the link that
+      // admits them: signing in again changes nothing.
+      if (error?.status === 409 && error.body?.error === "the link that admits this account's passkeys") {
+        say("chrome_way_admits_passkeys");
+        return;
+      }
       if (error?.status === 401 || error?.status === 409) {
         say("chrome_ways_stale");
         return;

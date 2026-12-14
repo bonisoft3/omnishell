@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import "@test/harness";
+import { parseHTML } from "linkedom";
+import { checkApp, type Finding } from "../check-i18n.ts";
+import { CHROME_KEYS, chromeText } from "../interpreter/chrome.js";
+import { renderLogin, renderSession } from "../interpreter/signin.js";
+
+const settle = (ms = 25) => new Promise((r) => setTimeout(r, ms));
+
+// A device whose one passkey the server no longer holds: the sign-in comes
+// back as a device with nothing of this app's, the case that makes an account
+// where passkeys sign up and is told where one is added where they are only
+// enrolled.
+async function deviceWithNone(passkeys: string | undefined) {
+	const prev = {
+		document: (globalThis as any).document,
+		location: Object.getOwnPropertyDescriptor(globalThis, "location"),
+		credentials: Object.getOwnPropertyDescriptor(navigator, "credentials"),
+		fetch: globalThis.fetch,
+	};
+	const { window } = parseHTML("<!doctype html><html><body><div id=mount></div></body></html>");
+	(globalThis as any).document = window.document;
+	Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://app.test/") });
+	const buf = new Uint8Array([1, 2, 3]).buffer;
+	Object.defineProperty(navigator, "credentials", {
+		configurable: true,
+		value: {
+			get: async () => ({
+				id: "AQID", rawId: buf, type: "public-key", getClientExtensionResults: () => ({}),
+				response: { clientDataJSON: buf, authenticatorData: buf, signature: buf, userHandle: null },
+			}),
+		},
+	});
+	const asked: string[] = [];
+	globalThis.fetch = (async (url: string | URL) => {
+		const p = new URL(String(url), "https://app.test").pathname;
+		asked.push(p);
+		if (p === "/auth/login/start") return Response.json({ challenge: "AQID", rpId: "app.test", state: "s" });
+		if (p === "/auth/login/verify") return Response.json({ error: "unknown credential", unknownCredential: true }, { status: 401 });
+		return Response.json({ error: "unexpected" }, { status: 500 });
+	}) as typeof fetch;
+	try {
+		const mount = window.document.getElementById("mount")!;
+		const cfg = { app: "test", auth: { required: true, guests: false, service: "/auth", providers: ["google"], ...(passkeys ? { passkeys } : {}) } };
+		void renderLogin(mount, cfg, (k: string) => chromeText(k));
+		mount.querySelector("form")!.dispatchEvent(new window.Event("submit", { cancelable: true }));
+		await settle(50);
+		return {
+			error: mount.querySelector(".login-error") as HTMLElement,
+			named: mount.querySelector(".shell-name-back") !== null,
+			asked,
+		};
+	} finally {
+		(globalThis as any).document = prev.document;
+		if (prev.location) Object.defineProperty(globalThis, "location", prev.location);
+		else delete (globalThis as any).location;
+		if (prev.credentials) Object.defineProperty(navigator, "credentials", prev.credentials);
+		else delete (navigator as any).credentials;
+		globalThis.fetch = prev.fetch;
+	}
+}
+
+Deno.test("a device with no passkey is asked a name where passkeys sign up, and told where one is added where they are enrolled", async () => {
+	const signup = await deviceWithNone(undefined);
+	assert.equal(signup.named, true);
+	const enrolled = await deviceWithNone("enrolled");
+	assert.equal(enrolled.named, false);
+	assert.equal(enrolled.error.hasAttribute("hidden"), false);
+	assert.equal(enrolled.error.querySelector(".login-error-text")!.textContent, chromeText("chrome_passkey_enrolled_only"));
+	assert.ok(!enrolled.asked.includes("/auth/register/start"), "an enrolled-only app asked to make an account");
+});
+
+Deno.test("checkI18n requires CHROME_KEYS.enrolled only where passkeys are enrolled", async () => {
+	const dir = await Deno.makeTempDir({ prefix: "i18n-enrolled-" });
+	try {
+		await Deno.mkdir(`${dir}/shell/screens`, { recursive: true });
+		await Deno.mkdir(`${dir}/messages`, { recursive: true });
+		await Deno.writeTextFile(`${dir}/shell/screens/home.html`, `<main><h1>Home</h1></main>`);
+		await Deno.writeTextFile(`${dir}/shell/screens/home.css`, ``);
+		const shell = (passkeys: string) => ({
+			app: "test",
+			nav: "none",
+			tables: ["deck"],
+			i18n: { default: "en", locales: { en: { path: "/" }, es: { path: "/es" } } },
+			routes: [{ path: "/", screen: "home", files: { html: "shell/screens/home.html", css: "shell/screens/home.css" } }],
+			auth: { required: false, providers: [], passkeys },
+		});
+		await Deno.writeTextFile(`${dir}/messages/en.json`, JSON.stringify({}));
+		await Deno.writeTextFile(`${dir}/messages/es.json`, JSON.stringify({}));
+		const missing = async () => (await checkApp(pathToFileURL(dir + "/"))).findings
+			.filter((f: Finding) => CHROME_KEYS.enrolled.some((k) => f.message.includes(`"${k}"`))).length;
+		await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell("signup")));
+		assert.equal(await missing(), 0);
+		await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell("enrolled")));
+		assert.equal(await missing(), CHROME_KEYS.enrolled.length * 2);
+	} finally {
+		await Deno.remove(dir, { recursive: true });
+	}
+});
+
+// The auth service keeps the link an admitting app lets the account's passkeys
+// in by; "sign in again" would send the reader round to the same refusal.
+Deno.test("removing the link that admits the account's passkeys says it is kept, not that the session is stale", async () => {
+	const prev = { document: (globalThis as any).document, location: Object.getOwnPropertyDescriptor(globalThis, "location"), fetch: globalThis.fetch };
+	const { window } = parseHTML("<!doctype html><html><body></body></html>");
+	(globalThis as any).document = window.document;
+	Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://app.test/") });
+	try {
+		const passkey = { kind: "passkey", id: "k1", current: true };
+		const google = { kind: "provider", provider: "google", issuer: "https://accounts.google.com", sub: "g1", email: "ada@example.test", current: false };
+		globalThis.fetch = (async (url: string | URL) => {
+			const p = new URL(String(url), "https://app.test").pathname;
+			if (p === "/auth/ways") return Response.json({ ways: [passkey, google], recent: true, recovery: true, recoveryCodes: { remaining: 0, total: 0 } });
+			if (p === "/auth/ways/remove") return Response.json({ error: "the link that admits this account's passkeys" }, { status: 409 });
+			return new Response("not found", { status: 404 });
+		}) as typeof fetch;
+		const cfg = { app: "test", auth: { service: "/auth", admission: true, passkeys: "enrolled", providers: ["google"] }, routes: [], i18n: { default: "en" } };
+		const store = { subscribe: () => () => {}, query: async () => [] };
+		const box = renderSession({ token: "t", user: { id: "u1", handle: "ada-1" } }, cfg, store, (k: string) => chromeText(k), null, async () => {}) as HTMLElement & { _dispose: () => void };
+		window.document.body.append(box);
+		await settle();
+		box.querySelector(".shell-account-security")!.dispatchEvent(new window.Event("click", { bubbles: true }));
+		await settle();
+		const dialog = window.document.querySelector("dialog.shell-account-dialog")!;
+		dialog.querySelector(".shell-way-remove")!.dispatchEvent(new window.Event("click", { bubbles: true }));
+		await settle(50);
+		assert.equal(dialog.querySelector(".shell-ways-note")!.textContent, chromeText("chrome_way_admits_passkeys"));
+		box._dispose();
+	} finally {
+		(globalThis as any).document = prev.document;
+		if (prev.location) Object.defineProperty(globalThis, "location", prev.location);
+		else delete (globalThis as any).location;
+		globalThis.fetch = prev.fetch;
+	}
+});
+
+Deno.test("checkI18n requires CHROME_KEYS.admission only where the app admits sign-ins", async () => {
+	const dir = await Deno.makeTempDir({ prefix: "i18n-admission-" });
+	try {
+		await Deno.mkdir(`${dir}/shell/screens`, { recursive: true });
+		await Deno.mkdir(`${dir}/messages`, { recursive: true });
+		await Deno.writeTextFile(`${dir}/shell/screens/home.html`, `<main><h1>Home</h1></main>`);
+		await Deno.writeTextFile(`${dir}/shell/screens/home.css`, ``);
+		await Deno.writeTextFile(`${dir}/messages/en.json`, JSON.stringify({}));
+		const shell = (auth: object) => ({
+			app: "test", nav: "none", tables: ["deck"],
+			i18n: { default: "en", locales: { en: { path: "/" } } },
+			routes: [{ path: "/", screen: "home", files: { html: "shell/screens/home.html", css: "shell/screens/home.css" } }],
+			auth: { required: true, providers: ["google"], ...auth },
+		});
+		const missing = async () => (await checkApp(pathToFileURL(dir + "/"))).findings
+			.filter((f: Finding) => CHROME_KEYS.admission.some((k) => f.message.includes(`"${k}"`))).length;
+		await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell({})));
+		assert.equal(await missing(), 0);
+		await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify(shell({ admission: true })));
+		assert.equal(await missing(), CHROME_KEYS.admission.length);
+	} finally {
+		await Deno.remove(dir, { recursive: true });
+	}
+});
