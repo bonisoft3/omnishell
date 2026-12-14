@@ -83,9 +83,10 @@ const sessionHinted = () => (globalThis.document?.cookie ?? "").split(";").some(
  * hears the session the device held and the one it takes up. */
 /** The ways in the program offers that this deployment turns on, as the auth
  * service says: a release its program's, a local stack none, each signing in
- * by redirect or, `credential` naming its client, by its own button. Offline,
- * none can be reached, so none is drawn; online, a lookup that fails is a
- * fault. */
+ * by redirect or, `credential` naming its client, by its own button; and what
+ * a passkey may do there, a local stack's signing up where a release's may
+ * only be enrolled. Offline, none can be reached, so none is drawn; online, a
+ * lookup that fails is a fault. */
 export async function providersOffered(cfg) {
   const declared = cfg.auth.providers ?? [];
   if (declared.length === 0) return { providers: declared, credential: {} };
@@ -97,8 +98,12 @@ export async function providersOffered(cfg) {
     return { providers: [], credential: {} };
   }
   if (!res.ok) throw new Error(`${res.status} GET ${cfg.auth.service}/oidc`);
-  const { providers, credential } = await res.json();
-  return { providers: declared.filter((p) => providers.includes(p)), credential };
+  const { providers, credential, passkeys } = await res.json();
+  // An auth service of the release before, mid-rollout, says no mode and
+  // still holds the one the shell was built with.
+  if (passkeys === undefined) return { providers: declared.filter((p) => providers.includes(p)), credential };
+  if (passkeys !== "signup" && passkeys !== "enrolled") throw new Error(`GET ${cfg.auth.service}/oidc says passkeys ${JSON.stringify(passkeys)}, not signup or enrolled`);
+  return { providers: declared.filter((p) => providers.includes(p)), credential, passkeys };
 }
 
 export async function adoptDeviceSession(cfg, signedIn = () => {}) {

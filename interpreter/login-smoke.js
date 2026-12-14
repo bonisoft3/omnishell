@@ -118,7 +118,7 @@ function boot({ config = CONFIG_YAML, catalogue = null, guestFails = false, cook
     }
     if (u.endsWith(".html")) return Promise.resolve(new Response(SCREEN_HTML));
     if (u.endsWith(".css")) return Promise.resolve(new Response(""));
-    if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google", "apple"] }));
+    if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ passkeys: "signup", providers: ["google", "apple"] }));
     // A consenting app with a server records the choice and the landing's clicks.
     if (u.endsWith("/crud/rpc/record_consent") || u.endsWith("/crud/rpc/record_attribution")) return Promise.resolve(new Response(null, { status: 204 }));
     return Promise.reject(new Error(`unexpected fetch ${u}`));
@@ -1754,7 +1754,7 @@ Deno.test({
       const { document: doc, Event, mount } = boot({ config: GUEST_YAML.replace("  service: /auth\n", "  service: /auth\n  providers: [google]\n") });
       const prevFetch = globalThis.fetch;
       globalThis.fetch = (url, init) =>
-        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
+        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ passkeys: "signup", providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
       await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
@@ -1781,7 +1781,7 @@ Deno.test({
       const { document: doc, Event, mount } = boot({ config: GUEST_YAML.replace("  service: /auth\n", "  service: /auth\n  providers: [google]\n") });
       const prevFetch = globalThis.fetch;
       globalThis.fetch = (url, init) =>
-        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
+        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ passkeys: "signup", providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
       await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
@@ -1811,7 +1811,7 @@ Deno.test({
         const { document: doc, Event, mount } = boot({ config: GUEST_YAML.replace("  service: /auth\n", "  service: /auth\n  providers: [google]\n") });
         const prevFetch = globalThis.fetch;
         globalThis.fetch = (url, init) =>
-          String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
+          String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ passkeys: "signup", providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
         const { createShell } = await import("./shell.js");
         await createShell({ config: "./shell.yaml", mount });
         const assert = check(mount);
@@ -1824,7 +1824,7 @@ Deno.test({
       const { document: doc, Event, mount } = boot({ config: GUEST_YAML.replace("  service: /auth\n", "  service: /auth\n  prompt: true\n  providers: [google]\n") });
       const prevFetch = globalThis.fetch;
       globalThis.fetch = (url, init) =>
-        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
+        String(url).endsWith("/auth/oidc") ? Promise.resolve(Response.json({ passkeys: "signup", providers: ["google"], credential: { google: "client-123" } })) : prevFetch(url, init);
       const { createShell } = await import("./shell.js");
       await createShell({ config: "./shell.yaml", mount });
       const assert = check(mount);
@@ -1868,7 +1868,7 @@ Deno.test({
       const { Event, mount } = boot({ config: GUEST_YAML.replace("  service: /auth\n", "  service: /auth\n  providers: [google]\n") });
       const prevFetch = globalThis.fetch;
       globalThis.fetch = (url, init) => {
-        if (String(url).endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: ["google"], credential: { google: "client-123" } }));
+        if (String(url).endsWith("/auth/oidc")) return Promise.resolve(Response.json({ passkeys: "signup", providers: ["google"], credential: { google: "client-123" } }));
         return String(url).endsWith(".html") ? Promise.resolve(new Response(SCREEN)) : prevFetch(url, init);
       };
       const { createShell } = await import("./shell.js");
@@ -1906,7 +1906,7 @@ Deno.test({
       // A visitor's guest, as the auth service answers one: still a visitor's panel.
       globalThis.fetch = (url, init) => {
         const u = String(url);
-        if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ providers: [] }));
+        if (u.endsWith("/auth/oidc")) return Promise.resolve(Response.json({ passkeys: "signup", providers: [] }));
         if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "t", user: { id: "u1", handle: "sunlit-fox-01", guest: true } }));
         return prevFetch(url, init);
       };

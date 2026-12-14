@@ -53,8 +53,9 @@ announced beside the control (`.shell-auth-feedback[role=alert]`). A guest's
 sign-in whose passkey or provider is another account's is not switched to:
 the feedback names that account (`.shell-auth-taken`) and offers
 `.shell-auth-choice` buttons, Switch to it and Stay here.
-Where `auth.passkeys` is `enrolled`, a passkey is added from an account's ways
-in alone and makes no account: `device` and `passkey-register` sign in with
+Where the auth service says passkeys are `enrolled` (`GET /auth/oidc`, its
+deployment's mode, which `auth.passkeys` only declares possible), a passkey is
+added from an account's ways in alone and makes no account: `device` and `passkey-register` sign in with
 one, the Passkey step's field is its autofill and → with no name, and a device
 holding none says `chrome_passkey_enrolled_only` where it would ask a name.
 `[data-auth-field="handle"|"name"]` shows who the session is. The nav's

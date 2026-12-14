@@ -4,7 +4,7 @@ import "@test/harness";
 import { parseHTML } from "linkedom";
 import { checkApp, type Finding } from "../check-i18n.ts";
 import { CHROME_KEYS, chromeText } from "../interpreter/chrome.js";
-import { renderLogin, renderSession } from "../interpreter/signin.js";
+import { providersOffered, renderLogin, renderSession } from "../interpreter/signin.js";
 
 const settle = (ms = 25) => new Promise((r) => setTimeout(r, ms));
 
@@ -157,5 +157,29 @@ Deno.test("checkI18n requires CHROME_KEYS.admission only where the app admits si
 		assert.equal(await missing(), CHROME_KEYS.admission.length);
 	} finally {
 		await Deno.remove(dir, { recursive: true });
+	}
+});
+
+// One shell runs the dev stack, whose passkeys sign up, and the release that
+// enrolls them: the mode is the deployment's, as its auth service says, not
+// the program's the shell was built with.
+Deno.test("the passkeys mode is the auth service's, whatever the shell was built with", async () => {
+	const prev = globalThis.fetch;
+	const answering = (body: object) => {
+		globalThis.fetch = (async () => Response.json(body)) as typeof fetch;
+	};
+	try {
+		const cfg = { auth: { service: "/auth", providers: ["google"], passkeys: "enrolled" } };
+		answering({ providers: [], credential: {}, passkeys: "signup" });
+		assert.deepEqual(await providersOffered(cfg), { providers: [], credential: {}, passkeys: "signup" });
+		answering({ providers: ["google"], credential: {}, passkeys: "enrolled" });
+		assert.equal((await providersOffered({ auth: { service: "/auth", providers: ["google"] } })).passkeys, "enrolled");
+		// An auth service mid-rollout, of the release before, says none: the built mode stands.
+		answering({ providers: ["google"], credential: {} });
+		assert.deepEqual(await providersOffered(cfg), { providers: ["google"], credential: {} });
+		answering({ providers: ["google"], credential: {}, passkeys: "off" });
+		await assert.rejects(providersOffered(cfg), /says passkeys "off", not signup or enrolled/);
+	} finally {
+		globalThis.fetch = prev;
 	}
 });
