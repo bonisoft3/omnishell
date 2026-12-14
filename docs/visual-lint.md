@@ -35,9 +35,39 @@ that shows braces on purpose says so with
 [`data-verbatim`](../REFERENCE.md#structure).
 
 Coverage is reported, not assumed. A route param no read filters on, or one no
-row can fill, is a `major` saying the route went unlinted; so is a route that
-renders `gone` or is still moving at the settle cap. A param is filled from the
-seed where the store reads that table locally, else from `/crud` as a guest.
+row can fill, is a `critical` finding. A param comes from the seed for a local
+table and from `/crud` for a server table. A route that renders `gone` or keeps
+moving at the settle cap gets a `major` finding.
+
+For viewer-owned rows, include `tests/visual-fixtures.json` in the integration
+image with this declaration in `program.cue`.
+
+```cue
+build: project: targets: integrate: srcs: defaultGlobs: "visual-fixtures": glob: "tests/visual-fixtures.json"
+```
+
+The runner posts each write to `/crud` in order before resolving route
+parameters. A named UUID is fresh per run and shared across rows. The runner
+validates the entire file before writing and stops on the first refusal.
+Earlier accepted rows remain in the test cluster.
+
+```json
+{
+  "session": "passkey",
+  "writes": [
+    {"table": "add_target", "row": {"id": "{uuid:target}", "value": "example.invalid"}},
+    {"table": "attestation", "row": {"id": "{uuid:proof}", "target_id": "{uuid:target}"}}
+  ]
+}
+```
+
+Use `"passkey"` to register a fresh member through `/auth/register/*`, or
+`"guest"` for a new guest. Omit `session` to use the app’s
+`tests/visual-session.ts` when present, otherwise the default guest. Apps
+that disable guests require a passkey or a custom session. Include the
+TypeScript file explicitly alongside the JSON for custom onboarding. Choosing
+a session in both files is an error. The writes, param reads and browser
+share one identity.
 
 **Settled** means no DOM mutation, no moved box, no image loading and no finite
 animation running for 100 ms, capped at 2.5 s. So a perpetual animation never

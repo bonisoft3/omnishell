@@ -1,6 +1,30 @@
 import { describe, expect, it } from "@test/harness"
-import { ftsWords, type Reader, renderedRouteParams, resolveRenderedFixture, resolveParams, resolveReadyParams, tiersFrom, visualLanes } from "../check-visual.ts"
+import { ftsWords, type Reader, renderedRouteParams, resolveRenderedFixture, resolveParams, resolveReadyParams, tiersFrom, visualFixturePath, visualLanes } from "../check-visual.ts"
 import { paramPlans, type ParamPlan } from "../interpreter/lint.ts"
+
+it("uses an app fixture for guest sessions and requires it for accounts-only apps", async () => {
+  const app = await Deno.makeTempDir()
+  try {
+    expect(await visualFixturePath(app, {})).toBeUndefined()
+    await expect(visualFixturePath(app, { auth: { guests: false } })).rejects.toThrow(Deno.errors.NotFound)
+    expect(await visualFixturePath(app, { auth: { guests: false } }, "passkey")).toBeUndefined()
+    await Deno.mkdir(app + "/tests")
+    const file = app + "/tests/visual-session.ts"
+    if (Deno.build.os !== "windows") {
+      await Deno.symlink(app + "/missing.ts", file)
+      await expect(visualFixturePath(app, {})).rejects.toThrow(Deno.errors.NotFound)
+      await Deno.remove(file)
+    }
+    await Deno.writeTextFile(file, "export function visualSession() {}")
+    await expect(visualFixturePath(app, {}, "guest")).rejects.toThrow("Choose either")
+    await expect(visualFixturePath(app, {}, "passkey")).rejects.toThrow("Choose either")
+    for (const guests of [true, undefined, false]) {
+      expect(await visualFixturePath(app, { auth: { guests } })).toBe(await Deno.realPath(file))
+    }
+  } finally {
+    await Deno.remove(app, { recursive: true })
+  }
+})
 
 it("visual scheduling permits a serial sweep without allowing an empty or unbounded worker pool", () => {
   expect(visualLanes(undefined)).toBe(4)
