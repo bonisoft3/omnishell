@@ -65,7 +65,7 @@ project's `.mise.toml` and `omnishell` is on PATH:
 
 ```toml
 [tools]
-"github:bonisoft3/omnishell" = "0.63.0"
+"github:bonisoft3/omnishell" = "0.64.0"
 ```
 
 ```
