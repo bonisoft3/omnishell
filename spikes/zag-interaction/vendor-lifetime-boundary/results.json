@@ -1,0 +1,2833 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "sourceHash": "2b0a41b066065181514cfe71df06a129ffdf6d38adf90e0d4c59d27326dae19c"
+  },
+  "variants": {
+    "baseline": {
+      "queued-open-stop": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": false
+      },
+      "queued-open-stop-restart": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": false
+      },
+      "queued-input-stop": {
+        "immediate": {
+          "input": "At",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "At",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": false
+      },
+      "entered-open-stop": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": false
+      },
+      "new-open-after-restart": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": true
+      },
+      "fastKeys": {
+        "Tab": {
+          "attempts": 20,
+          "passed": 20,
+          "samples": [
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            }
+          ]
+        },
+        "Shift+Tab": {
+          "attempts": 20,
+          "passed": 20,
+          "samples": [
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            }
+          ]
+        }
+      }
+    },
+    "tracker-boundary": {
+      "queued-open-stop": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "passes": true
+      },
+      "queued-open-stop-restart": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "passes": true
+      },
+      "queued-input-stop": {
+        "immediate": {
+          "input": "At",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "At",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "passes": true
+      },
+      "entered-open-stop": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": false
+      },
+      "new-open-after-restart": {
+        "immediate": {
+          "input": "Boreal",
+          "machineOpen": false,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 0,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "before"
+        },
+        "afterFrames": {
+          "input": "Boreal",
+          "machineOpen": true,
+          "selections": [],
+          "role": "combobox",
+          "activeDescendant": null,
+          "contentRole": "listbox",
+          "liveRegions": 2,
+          "selectedLabels": [
+            "Boreal"
+          ],
+          "expanded": "false",
+          "focus": "combobox:isolated:input"
+        },
+        "passes": true
+      },
+      "fastKeys": {
+        "Tab": {
+          "attempts": 20,
+          "passed": 20,
+          "samples": [
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "after"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "after"
+              },
+              "passes": true
+            }
+          ]
+        },
+        "Shift+Tab": {
+          "attempts": 20,
+          "passed": 12,
+          "samples": [
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            },
+            {
+              "immediate": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "afterFrames": {
+                "input": "At",
+                "machineOpen": true,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 2,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "true",
+                "focus": "combobox:isolated:input"
+              },
+              "passes": false
+            },
+            {
+              "immediate": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "afterFrames": {
+                "input": "Boreal",
+                "machineOpen": false,
+                "selections": [],
+                "role": "combobox",
+                "activeDescendant": null,
+                "contentRole": "listbox",
+                "liveRegions": 0,
+                "selectedLabels": [
+                  "Boreal"
+                ],
+                "expanded": "false",
+                "focus": "before"
+              },
+              "passes": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}

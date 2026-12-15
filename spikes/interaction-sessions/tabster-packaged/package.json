@@ -1,0 +1,1 @@
+{"name":"tabster-packaged-qualification","private":true,"type":"module","scripts":{"prepare:site":"node prepare.mjs","test":"node run.mjs"},"dependencies":{"@playwright/test":"1.61.1","esbuild":"0.28.2","tabster":"8.8.1"}}

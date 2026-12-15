@@ -1,0 +1,76 @@
+--- a/flatpickr.js
++++ b/flatpickr.js
+@@ -452,7 +452,7 @@
+             self.config.showMonths === 1 &&
+             className !== "prevMonthDay" &&
+             i % 7 === 6) {
+-            self.weekNumbers.insertAdjacentHTML("beforeend", "<span class='flatpickr-day'>" + self.config.getWeek(date) + "</span>");
++            self.weekNumbers.appendChild(createElement("span", "flatpickr-day", String(self.config.getWeek(date))));
+         }
+         triggerEvent("onDayCreate", dayElement);
+         return dayElement;
+@@ -578,7 +578,7 @@
+                 month > self.config.maxDate.getMonth());
+         };
+         self.monthsDropdownContainer.tabIndex = -1;
+-        self.monthsDropdownContainer.innerHTML = "";
++        self.monthsDropdownContainer.replaceChildren();
+         for (var i = 0; i < 12; i++) {
+             if (!shouldBuildMonth(i))
+                 continue;
+@@ -655,9 +655,9 @@
+         self.yearElements = [];
+         self.monthElements = [];
+         self.prevMonthNav = createElement("span", "flatpickr-prev-month");
+-        self.prevMonthNav.innerHTML = self.config.prevArrow;
++        self.prevMonthNav.replaceChildren(self.config.prevArrow.cloneNode(true));
+         self.nextMonthNav = createElement("span", "flatpickr-next-month");
+-        self.nextMonthNav.innerHTML = self.config.nextArrow;
++        self.nextMonthNav.replaceChildren(self.config.nextArrow.cloneNode(true));
+         buildMonths();
+         Object.defineProperty(self, "_hidePrevMonthArrow", {
+             get: function () { return self.__hidePrevMonthArrow; },
+@@ -765,7 +765,9 @@
+             weekdays = __spreadArrays(weekdays.splice(firstDayOfWeek, weekdays.length), weekdays.splice(0, firstDayOfWeek));
+         }
+         for (var i = self.config.showMonths; i--;) {
+-            self.weekdayContainer.children[i].innerHTML = "\n      <span class='flatpickr-weekday'>\n        " + weekdays.join("</span><span class='flatpickr-weekday'>") + "\n      </span>\n      ";
++            self.weekdayContainer.children[i].replaceChildren(...weekdays.map(function (day) {
++                return createElement("span", "flatpickr-weekday", day);
++            }));
+         }
+     }
+     function buildWeeks() {
+@@ -1997,16 +1999,6 @@
+     }
+     return instances.length === 1 ? instances[0] : instances;
+ }
+-if (typeof HTMLElement !== "undefined" &&
+-    typeof HTMLCollection !== "undefined" &&
+-    typeof NodeList !== "undefined") {
+-    HTMLCollection.prototype.flatpickr = NodeList.prototype.flatpickr = function (config) {
+-        return _flatpickr(this, config);
+-    };
+-    HTMLElement.prototype.flatpickr = function (config) {
+-        return _flatpickr([this], config);
+-    };
+-}
+ var flatpickr = function (selector, config) {
+     if (typeof selector === "string") {
+         return _flatpickr(window.document.querySelectorAll(selector), config);
+@@ -2032,15 +2024,4 @@
+ flatpickr.parseDate = createDateParser({});
+ flatpickr.formatDate = createDateFormatter({});
+ flatpickr.compareDates = compareDates;
+-if (typeof jQuery !== "undefined" && typeof jQuery.fn !== "undefined") {
+-    jQuery.fn.flatpickr = function (config) {
+-        return _flatpickr(this, config);
+-    };
+-}
+-Date.prototype.fp_incr = function (days) {
+-    return new Date(this.getFullYear(), this.getMonth(), this.getDate() + (typeof days === "string" ? parseInt(days, 10) : days));
+-};
+-if (typeof window !== "undefined") {
+-    window.flatpickr = flatpickr;
+-}
+ export default flatpickr;

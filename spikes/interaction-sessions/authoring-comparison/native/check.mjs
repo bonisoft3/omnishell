@@ -1,0 +1,10 @@
+import {chromium} from '../../../../components/ui-sdk/node_modules/@playwright/test/index.mjs';
+const browser=await chromium.launch({headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:1000}});
+page.on('pageerror',e=>console.log('PAGEERROR',e.stack));
+page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text())});
+await page.goto('http://127.0.0.1:4311');
+await page.waitForTimeout(1500);
+console.log((await page.locator('body').innerText()).slice(0,5000));
+await page.screenshot({path:new URL('./desktop.png',import.meta.url).pathname,fullPage:true});
+await browser.close();

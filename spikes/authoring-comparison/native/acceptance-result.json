@@ -1,0 +1,75 @@
+{
+  "variant": "native",
+  "ssrReads": [
+    {
+      "table": "player",
+      "filter": "limit=41"
+    },
+    {
+      "table": "goal",
+      "filter": "player_id=eq.p1&game_id=eq.g1&limit=40"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p1"
+    },
+    {
+      "table": "goal",
+      "filter": "player_id=eq.p2&game_id=eq.g1&limit=40"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p2"
+    }
+  ],
+  "adoptedNameElement": true,
+  "adoptedNameText": true,
+  "updatedNameElement": true,
+  "updatedNameText": false,
+  "browserReads": [
+    {
+      "table": "player",
+      "filter": "limit=41"
+    },
+    {
+      "table": "goal",
+      "filter": "player_id=eq.p1&game_id=eq.g1&limit=40"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p1"
+    },
+    {
+      "table": "goal",
+      "filter": "player_id=eq.p2&game_id=eq.g1&limit=40"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p2"
+    },
+    {
+      "table": "player",
+      "filter": "limit=41"
+    },
+    {
+      "table": "player",
+      "filter": "limit=41"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p1"
+    },
+    {
+      "table": "selection",
+      "filter": "id=eq.p2"
+    },
+    {
+      "table": "player",
+      "filter": "limit=41"
+    },
+    {
+      "table": "player",
+      "filter": "limit=41"
+    }
+  ]
+}

@@ -1,0 +1,525 @@
+{
+  "cases": {
+    "Country/reference": {
+      "writes": [
+        "cirrus",
+        null,
+        "cirrus",
+        "atlas"
+      ],
+      "value": "Atlas",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "boreal"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Shipping country"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {
+              "placeholder": "Find a country"
+            },
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show countries"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "atlas",
+                      "textValue": "Atlas"
+                    },
+                    "children": [
+                      "Atlas"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "boreal",
+                      "textValue": "Boreal"
+                    },
+                    "children": [
+                      "Boreal"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "cirrus",
+                      "textValue": "Cirrus"
+                    },
+                    "children": [
+                      "Cirrus"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Country/candidate": {
+      "writes": [
+        "cirrus",
+        null,
+        "cirrus",
+        "atlas"
+      ],
+      "value": "Atlas",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "boreal"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Shipping country"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {
+              "placeholder": "Find a country"
+            },
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show countries"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "atlas",
+                      "textValue": "Atlas"
+                    },
+                    "children": [
+                      "Atlas"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "boreal",
+                      "textValue": "Boreal"
+                    },
+                    "children": [
+                      "Boreal"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "cirrus",
+                      "textValue": "Cirrus"
+                    },
+                    "children": [
+                      "Cirrus"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Assignee/reference": {
+      "writes": [
+        "linus",
+        null,
+        "linus",
+        "ada"
+      ],
+      "value": "Ada Lovelace",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "grace"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Assign reviewer"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {
+              "placeholder": "Find a teammate"
+            },
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show reviewers"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "ada",
+                      "textValue": "Ada Lovelace"
+                    },
+                    "children": [
+                      "Ada Lovelace"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "grace",
+                      "textValue": "Grace Hopper"
+                    },
+                    "children": [
+                      "Grace Hopper"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "linus",
+                      "textValue": "Linus Torvalds"
+                    },
+                    "children": [
+                      "Linus Torvalds"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Assignee/candidate": {
+      "writes": [
+        "linus",
+        null,
+        "linus",
+        "ada"
+      ],
+      "value": "Ada Lovelace",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "grace"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Assign reviewer"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {
+              "placeholder": "Find a teammate"
+            },
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show reviewers"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "ada",
+                      "textValue": "Ada Lovelace"
+                    },
+                    "children": [
+                      "Ada Lovelace"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "grace",
+                      "textValue": "Grace Hopper"
+                    },
+                    "children": [
+                      "Grace Hopper"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "linus",
+                      "textValue": "Linus Torvalds"
+                    },
+                    "children": [
+                      "Linus Torvalds"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Timezone/reference": {
+      "writes": [
+        "tokyo",
+        null,
+        "tokyo",
+        "berlin"
+      ],
+      "value": "Berlin",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "london"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Meeting time zone"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {},
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show time zones"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "berlin",
+                      "textValue": "Berlin"
+                    },
+                    "children": [
+                      "Berlin"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "london",
+                      "textValue": "London"
+                    },
+                    "children": [
+                      "London"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "tokyo",
+                      "textValue": "Tokyo"
+                    },
+                    "children": [
+                      "Tokyo"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Timezone/candidate": {
+      "writes": [
+        "tokyo",
+        null,
+        "tokyo",
+        "berlin"
+      ],
+      "value": "Berlin",
+      "focused": true,
+      "descriptor": {
+        "part": "ComboBox",
+        "props": {
+          "value": null,
+          "onChange": "selection",
+          "disabledKeys": [
+            "london"
+          ]
+        },
+        "children": [
+          {
+            "part": "Label",
+            "props": {},
+            "children": [
+              "Meeting time zone"
+            ]
+          },
+          {
+            "part": "Input",
+            "props": {},
+            "children": []
+          },
+          {
+            "part": "Button",
+            "props": {
+              "aria-label": "Show time zones"
+            },
+            "children": [
+              "▼"
+            ]
+          },
+          {
+            "part": "Popover",
+            "props": {},
+            "children": [
+              {
+                "part": "ListBox",
+                "props": {},
+                "children": [
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "berlin",
+                      "textValue": "Berlin"
+                    },
+                    "children": [
+                      "Berlin"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "london",
+                      "textValue": "London"
+                    },
+                    "children": [
+                      "London"
+                    ]
+                  },
+                  {
+                    "part": "ListBoxItem",
+                    "props": {
+                      "id": "tokyo",
+                      "textValue": "Tokyo"
+                    },
+                    "children": [
+                      "Tokyo"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "errors": [],
+  "passed": true,
+  "finalDom": "1 option available.\n3 options available.\n1 option available.\n3 options available.\n1 option available.\n3 options available."
+}

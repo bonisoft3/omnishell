@@ -1,0 +1,21 @@
+{
+  "name": "@omnishell/ui-sdk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "deno task build",
+    "test": "deno task build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/web": "0.1.0-beta.25",
+    "esbuild": "0.28.2"
+  },
+  "devDependencies": {
+    "css-tree": "3.1.0",
+    "linkedom": "0.18.4",
+    "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@10.12.4"
+}

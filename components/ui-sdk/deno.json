@@ -1,0 +1,6 @@
+{
+  "nodeModulesDir": "manual",
+  "tasks": {
+    "build": "deno run --node-modules-dir=none --frozen -A npm:pnpm@10.12.4 install --frozen-lockfile --ignore-scripts && deno run --frozen -A build.mjs"
+  }
+}

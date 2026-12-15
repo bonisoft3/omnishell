@@ -1,0 +1,184 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "react": "19.3.1",
+    "reactStately": "3.51.0"
+  },
+  "checks": {
+    "authority": {
+      "document": "undefined",
+      "window": "undefined",
+      "fetch": "undefined",
+      "setTimeout": "undefined",
+      "requestAnimationFrame": "undefined"
+    },
+    "machine": {
+      "state": "active",
+      "stopped": false
+    },
+    "commandGate": {
+      "message": "Command outside active session",
+      "session": {
+        "state": "unadmitted",
+        "stopped": false
+      },
+      "publications": 0,
+      "writes": []
+    },
+    "admission": {
+      "message": "Invalid admitted list items",
+      "state": "active",
+      "writes": 0
+    },
+    "protocol": {
+      "messages": [
+        "Invalid Stately snapshot",
+        "Invalid Stately commands"
+      ],
+      "unchanged": true
+    },
+    "staleRemount": {
+      "messages": [
+        "Stale Stately publication",
+        "Stale Stately selection output"
+      ],
+      "unchanged": true,
+      "writes": 0
+    },
+    "multiple": {
+      "selected": [
+        "atlas",
+        "cirrus"
+      ],
+      "writes": [
+        {
+          "id": "countries",
+          "selection": [
+            "atlas",
+            "cirrus"
+          ]
+        }
+      ]
+    },
+    "range": {
+      "selected": [
+        "atlas",
+        "cirrus",
+        "drift",
+        "ember"
+      ],
+      "writes": [
+        {
+          "id": "countries",
+          "selection": [
+            "atlas",
+            "cirrus"
+          ]
+        },
+        {
+          "id": "countries",
+          "selection": [
+            "atlas"
+          ]
+        },
+        {
+          "id": "countries",
+          "selection": [
+            "atlas",
+            "cirrus",
+            "drift",
+            "ember"
+          ]
+        }
+      ]
+    },
+    "disabled": {
+      "selected": [
+        "atlas",
+        "cirrus",
+        "drift",
+        "ember"
+      ],
+      "writes": 3
+    },
+    "retainedDisabled": {
+      "selected": [
+        "atlas"
+      ],
+      "writes": [
+        {
+          "id": "countries",
+          "selection": [
+            "atlas"
+          ]
+        }
+      ]
+    },
+    "reentry": {
+      "message": "Reentrant list session call",
+      "writes": [
+        {
+          "id": "countries",
+          "selection": [
+            "atlas",
+            "cirrus"
+          ]
+        }
+      ],
+      "selected": [
+        "atlas",
+        "cirrus"
+      ]
+    },
+    "removalAndAdmission": {
+      "snapshot": {
+        "items": [
+          {
+            "id": "atlas",
+            "label": "Atlas",
+            "disabled": false
+          },
+          {
+            "id": "boreal",
+            "label": "Boreal",
+            "disabled": true
+          },
+          {
+            "id": "drift",
+            "label": "Drift",
+            "disabled": false
+          },
+          {
+            "id": "ember",
+            "label": "Ember",
+            "disabled": false
+          }
+        ],
+        "selected": [
+          "drift"
+        ],
+        "focused": null
+      },
+      "writes": 3
+    },
+    "dispose": {
+      "session": {
+        "state": "disposed",
+        "stopped": true
+      },
+      "unchanged": true,
+      "messages": [
+        "Command outside active session",
+        "Stale Stately publication",
+        "Stale Stately selection output"
+      ]
+    }
+  },
+  "passed": false,
+  "behaviorPassed": true,
+  "cleanupErrors": [
+    "browser close timed out"
+  ],
+  "errors": []
+}

@@ -1,0 +1,520 @@
+[
+  {
+    "mode": "baseline",
+    "name": "shift-arrow-extends-selection",
+    "category": "range-feature",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "disabled-option-cannot-be-selected",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "focused-option-removal-retains-working-keyboard",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "DIV",
+      "id": "amenities-list",
+      "inside": true
+    }
+  },
+  {
+    "mode": "baseline",
+    "name": "tab-enters-exits-and-returns-to-list",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "space-selects-the-keyboard-focused-option",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "popup-close-leaves-visible-actionable-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "INPUT",
+      "id": "destination-picker-input",
+      "role": "combobox",
+      "visible": true,
+      "actionable": true
+    }
+  },
+  {
+    "mode": "baseline",
+    "name": "listbox-arrow-moves-and-aligns-either-focus-model",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "physical": "amenities-list",
+      "logical": "amenities-option-ocean-view",
+      "containerFocused": true,
+      "optionFocused": null,
+      "coherent": true
+    }
+  },
+  {
+    "mode": "baseline",
+    "name": "host-disposal-does-not-reclaim-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "keyboard-keeps-input-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "pointer-commit-returns-input-focus",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "pointer-selection-keeps-virtual-focus-owner",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "baseline",
+    "name": "external-options-preserve-native-draft",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "shift-arrow-extends-selection",
+    "category": "range-feature",
+    "passed": false,
+    "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\n    13 × locator resolved to <button role=\"option\" type=\"button\" tabindex=\"-1\" data-active=\"false\" data-text=\"{label}\" data-id=\"ocean-view\" aria-selected=\"false\" aria-disabled=\"false\" aria-label=\"Ocean view\" id=\"amenities-option-ocean-view\">Ocean view</button>\n       - unexpected value \"false\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "disabled-option-cannot-be-selected",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-widget=amenities]').locator('#amenities-option-breakfast')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').locator('#amenities-option-breakfast')\n    13 × locator resolved to <button role=\"option\" type=\"button\" tabindex=\"-1\" data-active=\"false\" data-text=\"{label}\" data-id=\"breakfast\" aria-selected=\"false\" aria-disabled=\"false\" aria-label=\"Breakfast\" id=\"amenities-option-breakfast\">Breakfast</button>\n       - unexpected value \"false\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "focused-option-removal-retains-working-keyboard",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "BUTTON",
+      "id": "amenities-option-pool",
+      "inside": true
+    }
+  },
+  {
+    "mode": "replacement",
+    "name": "tab-enters-exits-and-returns-to-list",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "space-selects-the-keyboard-focused-option",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\n    13 × locator resolved to <button role=\"option\" type=\"button\" tabindex=\"-1\" data-active=\"false\" data-text=\"{label}\" data-id=\"ocean-view\" aria-selected=\"false\" aria-disabled=\"false\" aria-label=\"Ocean view\" id=\"amenities-option-ocean-view\">Ocean view</button>\n       - unexpected value \"false\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "popup-close-leaves-visible-actionable-focus",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false",
+    "errors": [],
+    "focusObservation": {
+      "tag": "BODY",
+      "id": "",
+      "role": null,
+      "visible": true,
+      "actionable": false
+    }
+  },
+  {
+    "mode": "replacement",
+    "name": "listbox-arrow-moves-and-aligns-either-focus-model",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false",
+    "errors": [],
+    "focusObservation": {
+      "physical": "amenities-option-pool",
+      "logical": "amenities-option-pool",
+      "containerFocused": false,
+      "optionFocused": "amenities-option-pool",
+      "coherent": false
+    }
+  },
+  {
+    "mode": "replacement",
+    "name": "host-disposal-does-not-reclaim-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "keyboard-keeps-input-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "pointer-commit-returns-input-focus",
+    "category": "existing-policy",
+    "passed": false,
+    "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  locator('[data-widget=destination]').getByRole('combobox')\nExpected: focused\nReceived: inactive\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.be.focused\" with timeout 5000ms\n  - waiting for locator('[data-widget=destination]').getByRole('combobox')\n    13 × locator resolved to <input role=\"combobox\" value=\"Comporta\" autocomplete=\"off\" aria-expanded=\"false\" aria-activedescendant=\"\" data-component-role=\"input\" id=\"destination-picker-input\" data-tabster=\"{\"restorer\":{\"type\":1}}\" aria-controls=\"destination-picker-list\"/>\n       - unexpected value \"inactive\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "pointer-selection-keeps-virtual-focus-owner",
+    "category": "existing-policy",
+    "passed": false,
+    "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  locator('[data-widget=amenities]').getByRole('listbox')\nExpected: focused\nReceived: inactive\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.be.focused\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').getByRole('listbox')\n    12 × locator resolved to <div tabindex=\"0\" role=\"listbox\" id=\"amenities-list\" data-component-role=\"list\" aria-multiselectable=\"true\" aria-label=\"The little extras\" data-tabster=\"{\"restorer\":{\"type\":1}}\" aria-activedescendant=\"amenities-option-pool\">…</div>\n       - unexpected value \"inactive\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "replacement",
+    "name": "external-options-preserve-native-draft",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "shift-arrow-extends-selection",
+    "category": "range-feature",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "disabled-option-cannot-be-selected",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "focused-option-removal-retains-working-keyboard",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "DIV",
+      "id": "amenities-list",
+      "inside": true
+    }
+  },
+  {
+    "mode": "hybrid",
+    "name": "tab-enters-exits-and-returns-to-list",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "space-selects-the-keyboard-focused-option",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "popup-close-leaves-visible-actionable-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "INPUT",
+      "id": "destination-picker-input",
+      "role": "combobox",
+      "visible": true,
+      "actionable": true
+    }
+  },
+  {
+    "mode": "hybrid",
+    "name": "listbox-arrow-moves-and-aligns-either-focus-model",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "physical": "amenities-list",
+      "logical": "amenities-option-ocean-view",
+      "containerFocused": true,
+      "optionFocused": null,
+      "coherent": true
+    }
+  },
+  {
+    "mode": "hybrid",
+    "name": "host-disposal-does-not-reclaim-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "keyboard-keeps-input-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "pointer-commit-returns-input-focus",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "pointer-selection-keeps-virtual-focus-owner",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "hybrid",
+    "name": "external-options-preserve-native-draft",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "shift-arrow-extends-selection",
+    "category": "range-feature",
+    "passed": false,
+    "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\n    13 × locator resolved to <button tabindex=\"0\" role=\"option\" type=\"button\" data-text=\"{label}\" data-id=\"ocean-view\" aria-selected=\"false\" aria-disabled=\"false\" aria-label=\"Ocean view\" id=\"amenities-option-ocean-view\">Ocean view</button>\n       - unexpected value \"false\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "disabled-option-cannot-be-selected",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "focused-option-removal-retains-working-keyboard",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 1000ms exceeded while waiting on the predicate",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "tab-enters-exits-and-returns-to-list",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "space-selects-the-keyboard-focused-option",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "popup-close-leaves-visible-actionable-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "INPUT",
+      "id": "destination-picker-input",
+      "role": "combobox",
+      "visible": true,
+      "actionable": true
+    }
+  },
+  {
+    "mode": "roving",
+    "name": "listbox-arrow-moves-and-aligns-either-focus-model",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "physical": "amenities-option-ocean-view",
+      "logical": null,
+      "containerFocused": false,
+      "optionFocused": "amenities-option-ocean-view",
+      "coherent": true
+    }
+  },
+  {
+    "mode": "roving",
+    "name": "host-disposal-does-not-reclaim-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "keyboard-keeps-input-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "pointer-commit-returns-input-focus",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "pointer-selection-keeps-virtual-focus-owner",
+    "category": "existing-policy",
+    "passed": false,
+    "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  locator('[data-widget=amenities]').getByRole('listbox')\nExpected: focused\nReceived: inactive\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.be.focused\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').getByRole('listbox')\n    13 × locator resolved to <div tabindex=\"0\" role=\"listbox\" id=\"amenities-list\" data-component-role=\"list\" aria-multiselectable=\"true\" aria-label=\"The little extras\" data-tabster=\"{\"mover\":{\"direction\":1,\"memorizeCurrent\":true}}\">…</div>\n       - unexpected value \"inactive\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving",
+    "name": "external-options-preserve-native-draft",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "shift-arrow-extends-selection",
+    "category": "range-feature",
+    "passed": false,
+    "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').locator('#amenities-option-ocean-view')\n    13 × locator resolved to <button tabindex=\"0\" role=\"option\" type=\"button\" data-text=\"{label}\" data-id=\"ocean-view\" aria-selected=\"false\" aria-disabled=\"false\" aria-label=\"Ocean view\" id=\"amenities-option-ocean-view\">Ocean view</button>\n       - unexpected value \"false\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "disabled-option-cannot-be-selected",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "focused-option-removal-retains-working-keyboard",
+    "category": "functional",
+    "passed": false,
+    "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 1000ms exceeded while waiting on the predicate",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "tab-enters-exits-and-returns-to-list",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "space-selects-the-keyboard-focused-option",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "popup-close-leaves-visible-actionable-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "tag": "INPUT",
+      "id": "destination-picker-input",
+      "role": "combobox",
+      "visible": true,
+      "actionable": true
+    }
+  },
+  {
+    "mode": "roving-restored",
+    "name": "listbox-arrow-moves-and-aligns-either-focus-model",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": {
+      "physical": "amenities-option-ocean-view",
+      "logical": null,
+      "containerFocused": false,
+      "optionFocused": "amenities-option-ocean-view",
+      "coherent": true
+    }
+  },
+  {
+    "mode": "roving-restored",
+    "name": "host-disposal-does-not-reclaim-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "keyboard-keeps-input-focus",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "pointer-commit-returns-input-focus",
+    "category": "existing-policy",
+    "passed": true,
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "pointer-selection-keeps-virtual-focus-owner",
+    "category": "existing-policy",
+    "passed": false,
+    "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  locator('[data-widget=amenities]').getByRole('listbox')\nExpected: focused\nReceived: inactive\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.be.focused\" with timeout 5000ms\n  - waiting for locator('[data-widget=amenities]').getByRole('listbox')\n    12 × locator resolved to <div tabindex=\"0\" role=\"listbox\" id=\"amenities-list\" data-component-role=\"list\" aria-multiselectable=\"true\" aria-label=\"The little extras\" data-tabster=\"{\"mover\":{\"direction\":1,\"memorizeCurrent\":true},\"deloser\":{}}\">…</div>\n       - unexpected value \"inactive\"\n",
+    "errors": [],
+    "focusObservation": null
+  },
+  {
+    "mode": "roving-restored",
+    "name": "external-options-preserve-native-draft",
+    "category": "functional",
+    "passed": true,
+    "focusObservation": null
+  }
+]

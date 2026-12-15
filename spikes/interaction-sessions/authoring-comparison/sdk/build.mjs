@@ -1,0 +1,15 @@
+import {build} from '../../../../components/ui-sdk/node_modules/esbuild/lib/main.js';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+const dir=path.dirname(fileURLToPath(import.meta.url));
+const root=path.resolve(dir,'../../../../../..');
+const events=JSON.parse(await readFile(path.join(dir,'../events.json'),'utf8')).map((e,i)=>({...e,position:i+1,saved:'false',visible:'true',saveLabel:'Save event',number:String(i+1).padStart(2,'0')}));
+const seed={event:events,preferences:[{id:'main',query:'',city:'',savedOnly:'false'}],genre:['Electronic','Indie','Jazz','Global'].map(id=>({id,active:'false'})),summary:[{id:'main',count:'8',resultLabel:'events to get into',savedCount:'0',heading:'Find your next good night.',filters:'All cities · All sounds',empty:'false',savedOnly:'false'}]};
+const carriers={types:{string:{pg:'text',column:'plain',subset:true,base:['text'],json:'string',order:'text',beyond:[]},int32:{pg:'integer',column:'plain',subset:true,base:['int4'],json:'number',order:'number',beyond:[]}},aliases:{text:'string',int:'int32'}};
+const config={app:'afterhours',tables:[],migrations:[],carriers,local:Object.fromEntries(Object.keys(seed).map(k=>[k,'tab'])),seed,schema:Object.fromEntries(Object.entries(seed).map(([k,rows])=>[k,{durability:'tab',fields:Object.entries(rows[0]).map(([name,v])=>({name,type:typeof v==='number'?'int32':'string',...(name==='id'?{pk:true}:{})}))}])),routes:[{path:'/',screen:'home',ssr:'spa',states:['loading','empty','populated'],nav:{strip:false},hatches:['sdk'],files:{html:'shell/screens/home.html',css:'shell/screens/home.css',handlers:['fold','save','genre','view','reset'].map(n=>`shell/handlers/${n}.js`)}}],hostDom:{sdk:{src:'shell/hatches/sdk.js',note:'SDK components own transient interaction; their value events submit declared forms.'}}};
+await writeFile(path.join(dir,'shell/shell.json'),JSON.stringify(config));
+await writeFile(path.join(dir,'shell/shell.yaml'),JSON.stringify(config));
+await build({entryPoints:[path.join(dir,'host.js')],outfile:path.join(dir,'shell/hatches/sdk.js'),bundle:true,format:'esm',platform:'browser',nodePaths:[path.resolve(dir,'../../../../components/ui-sdk/node_modules')]});
+execFileSync('mise',['exec','--','deno','run','-A','--config','plugins/pronto/bundle/deno.json','plugins/pronto/bundle/bundle.ts',dir,'--omnishell','plugins/omnishell','--mecha','libraries/mecha','--out',path.join(dir,'dist')],{cwd:root,stdio:'inherit'});

@@ -521,10 +521,22 @@ arrived is held as edited, as one typed into after is. A document asks for
 `early-gestures.js` from its `<head>`, apart from the modules that wait for
 first paint, and what a reader does until the screen is live goes to it and to
 nothing else: a half-wired screen could answer a gesture and then hear it again.
-The shell replays them in order once it has the screen (`early-replay.js`), a
-Create pressed on the served form creating, without their native defaults, which
-already happened. There is no fade and no
-jump to the top, and `data-served` comes off once the screen is bound. A
+The shell replays held gestures in order once it has the screen (`early-replay.js`),
+without repeating native defaults that already happened. Forms with declared
+writes retain their separate readiness gate; early submission is not queued.
+
+For contenteditable controls, native editing owns the draft until handoff.
+`beforeinput`, composition notifications and editing keys do not reach a partly
+bound editor. Each held input captures the edited nodes and selection; adjacent
+inputs coalesce to the latest draft. Adoption restores that draft with node APIs
+and delivers an `InputEvent` with its input type, data and composition flag.
+Selection is restored only while the editor still has focus. Escape and
+Ctrl/Meta+Enter remain ordered commands; other editing keys are not replayed.
+This preserves draft content and selection, not pre-hydration undo history or
+an event-by-event editing log. The draft belongs to the browser session and is
+not admitted into a cached SSR capture.
+
+There is no fade and no jump to the top, and `data-served` comes off once the screen is bound. A
 served strip naming the strip's routes is kept, its words and addresses
 rewritten in place, and its guest box bound; one naming others is another
 deploy's and is drawn again. A kept document that names no template, or draws a

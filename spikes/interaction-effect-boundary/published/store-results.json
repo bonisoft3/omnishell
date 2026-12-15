@@ -1,0 +1,5 @@
+{
+  "passed": true,
+  "checks": 14,
+  "contract": "Every subscribed UI publication and every returned local write has matching draft/candidates/enabled facts; no custom wake."
+}

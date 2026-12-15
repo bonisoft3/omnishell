@@ -1,0 +1,861 @@
+{
+  "errors": [],
+  "comparisons": [
+    {
+      "name": "program",
+      "steps": [
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "Draw",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Paint",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Write",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Share",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Print",
+            "selected": true,
+            "disabled": false
+          }
+        ]
+      ],
+      "writes": [
+        {
+          "id": "local",
+          "tools": [
+            "draw"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "share",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "print",
+            "share",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "share",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "share",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "print",
+            "share",
+            "write"
+          ]
+        }
+      ],
+      "groups": 2,
+      "multiselectable": "true"
+    },
+    {
+      "name": "actions",
+      "steps": [
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": false,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": true,
+            "disabled": false
+          }
+        ],
+        [
+          {
+            "label": "View board",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Edit board",
+            "selected": false,
+            "disabled": true
+          },
+          {
+            "label": "Plan release",
+            "selected": false,
+            "disabled": false
+          },
+          {
+            "label": "Export report",
+            "selected": true,
+            "disabled": false
+          },
+          {
+            "label": "Publish release",
+            "selected": false,
+            "disabled": false
+          }
+        ]
+      ],
+      "writes": [
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "export-report"
+          ]
+        },
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "export-report",
+            "publish-release"
+          ]
+        },
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "export-report",
+            "publish-release",
+            "read-board"
+          ]
+        },
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "export-report",
+            "read-board"
+          ]
+        }
+      ],
+      "groups": 2,
+      "multiselectable": "true"
+    }
+  ],
+  "generated": [
+    {
+      "name": "program",
+      "id": "draw",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "program",
+      "id": "paint",
+      "disabled": true,
+      "passed": true
+    },
+    {
+      "name": "program",
+      "id": "write",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "program",
+      "id": "share",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "program",
+      "id": "print",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "actions",
+      "id": "publish-release",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "actions",
+      "id": "edit-board",
+      "disabled": true,
+      "passed": true
+    },
+    {
+      "name": "actions",
+      "id": "read-board",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "actions",
+      "id": "export-report",
+      "disabled": false,
+      "passed": true
+    },
+    {
+      "name": "actions",
+      "id": "plan-release",
+      "disabled": false,
+      "passed": true
+    }
+  ],
+  "mutations": [
+    {
+      "name": "program",
+      "state": [
+        {
+          "label": "Paint",
+          "selected": false,
+          "disabled": true
+        },
+        {
+          "label": "Write",
+          "selected": true,
+          "disabled": true
+        },
+        {
+          "label": "Print",
+          "selected": true,
+          "disabled": false
+        },
+        {
+          "label": "Share",
+          "selected": false,
+          "disabled": false
+        }
+      ],
+      "prior": [
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "write"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "print",
+            "write"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "actions",
+      "state": [
+        {
+          "label": "Edit board",
+          "selected": false,
+          "disabled": true
+        },
+        {
+          "label": "Plan release",
+          "selected": true,
+          "disabled": true
+        },
+        {
+          "label": "Publish release",
+          "selected": true,
+          "disabled": false
+        },
+        {
+          "label": "Export report",
+          "selected": false,
+          "disabled": false
+        }
+      ],
+      "prior": [
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "plan-release",
+            "read-board"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "plan-release",
+            "read-board"
+          ]
+        },
+        {
+          "id": "release-team",
+          "granted_actions": [
+            "plan-release",
+            "publish-release",
+            "read-board"
+          ]
+        }
+      ]
+    }
+  ],
+  "missingEndpoints": [
+    {
+      "removed": "anchor",
+      "state": [
+        {
+          "label": "Paint",
+          "selected": false,
+          "disabled": true
+        },
+        {
+          "label": "Write",
+          "selected": true,
+          "disabled": false
+        },
+        {
+          "label": "Share",
+          "selected": false,
+          "disabled": false
+        },
+        {
+          "label": "Print",
+          "selected": false,
+          "disabled": false
+        }
+      ],
+      "writes": [
+        {
+          "id": "local",
+          "tools": [
+            "draw"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "write"
+          ]
+        }
+      ]
+    },
+    {
+      "removed": "current",
+      "state": [
+        {
+          "label": "Draw",
+          "selected": true,
+          "disabled": false
+        },
+        {
+          "label": "Paint",
+          "selected": false,
+          "disabled": true
+        },
+        {
+          "label": "Share",
+          "selected": true,
+          "disabled": false
+        },
+        {
+          "label": "Print",
+          "selected": false,
+          "disabled": false
+        }
+      ],
+      "writes": [
+        {
+          "id": "local",
+          "tools": [
+            "draw"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "write"
+          ]
+        },
+        {
+          "id": "local",
+          "tools": [
+            "draw",
+            "share",
+            "write"
+          ]
+        }
+      ]
+    }
+  ],
+  "modifiers": [
+    {
+      "modifier": "ctrlKey",
+      "cancelled": false
+    },
+    {
+      "modifier": "altKey",
+      "cancelled": false
+    },
+    {
+      "modifier": "metaKey",
+      "cancelled": false
+    }
+  ],
+  "teardown": true,
+  "passed": true
+}

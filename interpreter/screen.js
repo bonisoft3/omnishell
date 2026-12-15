@@ -1,6 +1,9 @@
 // Screen interpreter: hydrates one emitted screen (HTML + CSS) against the
 // store. The binding vocabulary is the pronto SPEC's; the shell owns every
 // effect and the whole state machine — screens only style states.
+import { presentationOutputs } from "./presentation-outputs.js";
+import { bindCommands, nativeButtonCommand } from "./action-binding.js";
+import { bindScreenShortcuts, screenShortcuts } from "./screen-shortcuts.js";
 import { withSignal } from "./abort.js";
 import { readOf } from "./read-contract.js";
 import { parseMarkup } from "./markup.js";
@@ -33,11 +36,12 @@ import {
   IMAGE_WIDTHS,
 } from "./fragment.js";
 import { evaluateRole } from "./jessie.js";
+import { ownsHostDomScroll, ownsHostDomChildren, preservesHostDomAttribute, hasActiveHostDomModal, retainHostDomDocumentAttributes, insideHostDom, rendererElements, copyHostDomOwnership, retainHostDomAttributes } from "./dom-ownership.js";
 import { createTime } from "./time.js";
 import { hostDomScreen } from "./host-dom.js";
 import { observeActor } from "./observe-actor.js";
 import { invokedActors } from "./invoked-actors.js";
-import { machineEngine } from "./machine-engine.js";
+import { commandReceipt, machineEngine } from "./machine-engine.js";
 import { assetURL, skeletonRoutes } from "./preloads.js";
 
 export class AssetMissing extends Error {
@@ -496,9 +500,10 @@ function loadModule(appBase, path, role, endowmentsMap, document) {
 }
 
 export function hasOnMutation(root) {
+  if (insideHostDom(root)) return false;
   if (root.hasAttribute?.("data-on-mutation")) return true;
-  if ((root.querySelectorAll?.("[data-on-mutation]") ?? []).length > 0) return true;
-  for (const el of [root, ...(root.querySelectorAll?.("[data-live]") ?? [])]) {
+  if ((root.querySelectorAll ? rendererElements(root, "[data-on-mutation]") : []).length > 0) return true;
+  for (const el of [root, ...(root.querySelectorAll ? rendererElements(root, "[data-live]") : [])]) {
     for (const tmpl of el._prontoItemTemplates ?? []) {
       const itemRoot = tmpl.content?.firstElementChild;
       if (itemRoot && hasOnMutation(itemRoot)) return true;
@@ -510,7 +515,7 @@ export function hasOnMutation(root) {
 async function loadRole(screen, appBase, route, attr, role, listed = "handlers", endowmentsMap, document) {
   const entries = [];
   const seen = new Set();
-  for (const el of screen.querySelectorAll(`[${attr}]`)) {
+  for (const el of rendererElements(screen, `[${attr}]`)) {
     const name = el.getAttribute(attr);
     if (seen.has(name)) continue;
     seen.add(name);
@@ -558,7 +563,7 @@ async function loadAdapters(screen, appBase, route, endowmentsMap, document) {
   const entries = [];
   const seen = new Set(loaded.keys());
   for (const scope of withTemplates(screen)) {
-    for (const el of scope.querySelectorAll("[data-value-adapter]")) {
+    for (const el of rendererElements(scope, "[data-value-adapter]")) {
       const name = el.getAttribute("data-value-adapter");
       if (seen.has(name)) continue;
       seen.add(name);
@@ -582,7 +587,7 @@ async function loadHandlers(screen, appBase, route, endowmentsMap, document) {
   // The same modules, reached by the other spelling. An item's handler lives in
   // a template, whose markup is never in the screen's own tree.
   for (const scope of withTemplates(screen)) {
-    for (const el of scope.querySelectorAll("*")) {
+    for (const el of rendererElements(scope, "*")) {
       for (const { name } of onAttrs(el)) {
         if (seen.has(name)) continue;
         const path = route.files.handlers.find((f) => f.split("/").pop() === `${name}.js`);
@@ -596,7 +601,7 @@ async function loadHandlers(screen, appBase, route, endowmentsMap, document) {
   // string is a reference exactly when it names a declared module (lint
   // refuses the shadowing literal, so resolution is never a guess).
   for (const scope of withTemplates(screen)) {
-    for (const el of scope.querySelectorAll("[data-machine]")) {
+    for (const el of rendererElements(scope, "[data-machine]")) {
       // This scan reaches every machine on the screen, and one may sit on an
       // element that is not a region — the message is the guard's whole value.
       const where = el.dataset.live ?? el.id ?? el.localName;
@@ -626,7 +631,7 @@ async function loadHandlers(screen, appBase, route, endowmentsMap, document) {
 const withTemplates = (screen) => {
   const scopes = [screen];
   for (const scope of scopes) {
-    for (const t of scope.querySelectorAll("template[data-item]")) scopes.push(t.content);
+    for (const t of rendererElements(scope, "template[data-item]")) scopes.push(t.content);
   }
   return scopes;
 };
@@ -654,7 +659,7 @@ async function loadRenderers(screen, appBase, route, endowmentsMap, document) {
   const entries = [];
   const seen = new Set();
   for (const scope of withTemplates(screen)) {
-    for (const el of scope.querySelectorAll("[data-text-format]")) {
+    for (const el of rendererElements(scope, "[data-text-format]")) {
       const name = el.dataset.textFormat;
       if (TEXT_FORMATS.has(name) || seen.has(name)) continue;
       seen.add(name);
@@ -1436,7 +1441,7 @@ export { routeParams };
  * its route's :params from. */
 export function formParams(form) {
   const out = {};
-  for (const input of form.querySelectorAll("[name]")) out[input.name] = input.value;
+  for (const input of rendererElements(form, "[name]")) out[input.name] = input.value;
   return out;
 }
 
@@ -1544,14 +1549,14 @@ function playExit(node, done) {
   node.dataset.exit = "";
   node.setAttribute("inert", "");
   node.setAttribute("aria-hidden", "true");
-  for (const el of [node, ...node.querySelectorAll("[id]")]) el.removeAttribute("id");
+  for (const el of [node, ...rendererElements(node, "[id]")]) el.removeAttribute("id");
   settle(node, done);
 }
 
 /** Forms under a scope, the scope included when it is itself one. */
 const formsIn = (scope) => [
   ...(scope.matches?.("form[data-action]") ? [scope] : []),
-  ...scope.querySelectorAll("form[data-action]"),
+  ...rendererElements(scope, "form[data-action]"),
 ];
 
 // Templates carry the guard into rows cloned after the screen has mounted.
@@ -1568,7 +1573,7 @@ function pendingForms(root) {
  * mounts on the scope root too, so every release sweep must reach it. */
 const hatchesIn = (node) => [
   ...(node.matches?.("[data-hatch]") ? [node] : []),
-  ...node.querySelectorAll("[data-hatch]"),
+  ...rendererElements(node, "[data-hatch]"),
 ];
 
 /** Whether `el` sits under a node committed to exit — playExit stamps the mark
@@ -1584,6 +1589,7 @@ function midExit(el, scope) {
 /** Whether `el` is the scope's own to bind: nothing between it and the scope
  * declares a read. */
 function ownedBy(el, scope) {
+  if (insideHostDom(el)) return false;
   for (let n = el; n && n !== scope; n = n.parentElement) {
     // An attribute probe, not a selector match: this runs once per ancestor
     // of every element bound, and a match is an order of magnitude dearer.
@@ -1603,7 +1609,7 @@ function ownedBy(el, scope) {
  * unconfirmed row has not got yet.
  */
 function clearBindings(scope) {
-  for (const el of [scope, ...scope.querySelectorAll("*")]) {
+  for (const el of [scope, ...rendererElements(scope, "*")]) {
     if (!ownedBy(el, scope)) continue;
     if (el.parentElement?.closest("[data-text-format]")) continue;
     for (const name of Object.keys(el._prontoAttrs ?? {})) {
@@ -1613,7 +1619,7 @@ function clearBindings(scope) {
     }
   }
   const targets = scope.matches?.("[data-text]") ? [scope] : [];
-  targets.push(...scope.querySelectorAll("[data-text]"));
+  targets.push(...rendererElements(scope, "[data-text]"));
   for (const el of targets) {
     if (!ownedBy(el, scope)) continue;
     if (el.parentElement?.closest("[data-text-format]")) continue;
@@ -1723,7 +1729,7 @@ function bindText(el, ctx, renderers, pass) {
 function bindTexts(scope, ctx, renderers = {}, pass) {
   const visit = (el) => {
     bindText(el, ctx, renderers, pass);
-    if (el.hasAttribute("data-text-format") || el.localName === "template") return;
+    if (ownsHostDomChildren(el) || el.hasAttribute("data-text-format") || el.localName === "template") return;
     for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling) {
       if (!child.hasAttribute("data-live")) visit(child);
     }
@@ -1760,7 +1766,7 @@ function bindAttributes(scope, ctx) {
   // potentially large chart or list.
   const visit = (el) => {
     bindElementAttributes(el, ctx, true);
-    if (el.hasAttribute("data-text-format") || el.localName === "template") return;
+    if (ownsHostDomChildren(el) || el.hasAttribute("data-text-format") || el.localName === "template") return;
     for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling) {
       if (!child.hasAttribute("data-live")) visit(child);
     }
@@ -1796,6 +1802,7 @@ function bindingPlan(root) {
     };
     if (step.attr || step.text || step.event || step.open) plan.push(step);
     if (step.text && !el.hasAttribute("data-text-format") && el.firstElementChild !== null) exact = false;
+    if (ownsHostDomChildren(el)) return;
     const below = bindable && !el.hasAttribute("data-text-format") && el.localName !== "template";
     let i = 0;
     for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling, i++) {
@@ -1830,6 +1837,27 @@ function bindPlanned(scope, { plan, els }, ctx, renderers = {}, pass) {
     for (let i = 0; i < plan.length; i++) if (plan[i].attr) bindElementAttributes(els[i], ctx, true);
   }
   for (let i = 0; i < plan.length; i++) if (plan[i].text) bindText(els[i], ctx, renderers, pass);
+}
+
+/** Static, inert content slots owned by a trusted host; events and nested reads are not mounted here. */
+export function templateBinding(template) {
+  const source = template.cloneNode(true);
+  const plan = bindingPlan(source);
+  if (!plan || plan.some(step => step.event || step.open) || source.matches("[data-live],template,form") || source.querySelector("[data-live],template,form")) {
+    throw new Error("content slot requires a static binding plan without effects or nested reads");
+  }
+  const instances = new WeakMap();
+  return (host, row) => {
+    let instance = instances.get(host);
+    if (!instance) {
+      const node = source.cloneNode(true);
+      instance = {node, bound: planned(plan, node)};
+      host.replaceChildren(node);
+      instances.set(host, instance);
+    }
+    if (instance.node.parentNode !== host) throw new Error("content slot ownership changed");
+    bindPlanned(instance.node, instance.bound, {row, params: {}, messages: {}});
+  };
 }
 
 /**
@@ -2064,6 +2092,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   mount._prontoStops = cleanups;
   cleanups.push(hostDom.stop);
   // One seat per data-on-mutation handler, screen-wide (see wireEvents).
+  const outputs = opts.presentationOutputs ? presentationOutputs(opts.presentationOutputs) : undefined;
   const folds = new Map();
   const refreshes = new WeakMap();
   const work = new Set();
@@ -2179,6 +2208,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // and brought to when it is adopted.
   const prepare = (text) => {
     const root = parseMarkup(document, text).firstElementChild;
+    if (/\bshortcut\b/i.test(text)) screenShortcuts(root);
+    hostDom.prepare(root);
     resolveMachineReferences(root, screenOpts.chartBindings ?? {}, route.screen);
     localize(root);
     pendingForms(root);
@@ -2187,7 +2218,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // path, and the request 404s before any row exists to bind. Stash the
     // template the way bindAttributes does and neutralise the attribute until
     // it resolves.
-    for (const el of [root, ...root.querySelectorAll("*")]) {
+    for (const el of [root, ...rendererElements(root, "*")]) {
       for (const attr of [...(el.attributes ?? [])]) {
         if (!URL_ATTRS.has(attr.name) || !PLACEHOLDER.test(attr.value)) continue;
         (el._prontoAttrs ??= {})[attr.name] = attr.value;
@@ -2237,7 +2268,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // written only where it differs, so a served screen that already says it
   // keeps its text nodes, and the reader's selection in them.
   function* localizationElements(root) {
+    if (insideHostDom(root)) return;
     yield root;
+    if (ownsHostDomChildren(root)) return;
     if (root.hasAttribute("data-text-format")) return;
     for (let child = root.firstElementChild; child !== null; child = child.nextElementSibling) {
       yield* localizationElements(child);
@@ -2270,7 +2303,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // A link carries the locale of the page it is on, so a switch re-addresses
     // every one whose :params are already known. A row-bound link still holds
     // its placeholders here and is addressed when its region binds.
-    for (const el of root.querySelectorAll("[data-route]:not(form)")) {
+    for (const el of rendererElements(root, "[data-route]:not(form)")) {
       const routeArgs = routeParams(el);
       if (Object.values(routeArgs).some((v) => PLACEHOLDER.test(v))) continue;
       const explicitLocale = (el.dataset.locale !== undefined && el.dataset.locale !== currentLocale) || Boolean(cfg.i18n && currentLocale === cfg.i18n.default && (params?.locale === currentLocale || (typeof location !== "undefined" && new URLSearchParams(location.search).has("lang"))));
@@ -2306,6 +2339,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const cas = templateHash(html);
   let links = skeletonRoutes(html);
   const screen = served?.screen ?? markup;
+  if (served) hostDom.prepare(screen, { authored: false });
   share.attached = () => screen.isConnected !== false;
   mounts.add(share);
   pendingForms(screen);
@@ -2325,7 +2359,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const readyForm = (form) => {
     if (opts.forms === false || !form._prontoForm || !form.hasAttribute("data-form-pending") || form.closest("[data-exit]")) return;
     if (form._prontoWiring.region && !form._prontoWiring.region._prontoReadReady) return;
-    if ([...form.querySelectorAll("[data-live]")].some((region) => !region._prontoReadReady)) return;
+    if ([...rendererElements(form, "[data-live]")].some((region) => !region._prontoReadReady)) return;
     form.removeAttribute("inert");
     form.removeAttribute("aria-busy");
     form.removeAttribute("data-form-pending");
@@ -2364,7 +2398,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // template's as its region adopts it.
     const current = served.cas === cas;
     if (!current) await morphScreen(screen, markup, { slots: true });
-    adoptTree(markup, screen, { rows: current });
+    adoptTree(markup, screen, { rows: current, presentation: screenOpts.rowPresentation });
     // The words are this catalogue's, whichever the document was drawn with.
     if (breathe) {
       await setupTurn();
@@ -2408,7 +2442,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // region's refresh, where the dead-gateway path catches it: the screen would
   // report a network error and retry a wiring mistake every two seconds.
   for (const scope of withTemplates(markup)) {
-    for (const el of scope.querySelectorAll("[data-hatch]")) resolveUnit(el.dataset.hatch);
+    for (const el of rendererElements(scope, "[data-hatch]")) resolveUnit(el.dataset.hatch);
   }
   // A kinetic child's actor, resolved as a hatch's unit is and for the same
   // reason. Its props are a row's, so it sits in a slot, never an item.
@@ -2424,7 +2458,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     return { name, decl, unit };
   };
   for (const scope of withTemplates(markup)) {
-    for (const el of scope.querySelectorAll("[data-kinetic]")) resolveKinetic(el);
+    for (const el of rendererElements(scope, "[data-kinetic]")) resolveKinetic(el);
   }
 
   // Named templates are screen-scoped, collected once here. A region inside a
@@ -2436,14 +2470,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const templatesOf = (root) => {
     const named = new Map();
     for (const scope of withTemplates(root)) {
-      for (const t of scope.querySelectorAll("template[data-item][data-name]")) {
+      for (const t of rendererElements(scope, "template[data-item][data-name]")) {
         const name = t.getAttribute("data-name");
         if (named.has(name)) throw new Error(`two templates declare data-name="${name}"`);
         named.set(name, t);
       }
     }
     for (const scope of withTemplates(root)) {
-      for (const el of scope.querySelectorAll("[data-template]")) {
+      for (const el of rendererElements(scope, "[data-template]")) {
         const name = el.getAttribute("data-template");
         if (!named.has(name)) throw new Error(`no template declares data-name="${name}"`);
       }
@@ -2467,7 +2501,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // app declared.
   function bindHatches(scope, ctx) {
     const targets = scope.matches?.("[data-hatch]") ? [scope] : [];
-    targets.push(...scope.querySelectorAll("[data-hatch]"));
+    targets.push(...rendererElements(scope, "[data-hatch]"));
     for (const el of targets) {
       if (!ownedBy(el, scope)) continue;
       // Same reason the fixture adapter keeps img src inert: a storyboard frame
@@ -2549,7 +2583,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // fed the slot's data-prop-* as hatches are; a [data-kinetic-controls] of
   // the same name gets the host's own time-travel controls.
   function bindKinetics(scope, ctx) {
-    for (const el of scope.querySelectorAll("[data-kinetic]")) {
+    for (const el of rendererElements(scope, "[data-kinetic]")) {
       if (!ownedBy(el, scope) || ctx.inert || opts.mountUnits === false) continue;
       const props = {};
       for (const [key, value] of Object.entries(el.dataset)) {
@@ -2625,7 +2659,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
    * named by id and wired once per element. */
   function wireKeysIn(scope) {
     wireKeysOn(scope);
-    for (const el of scope.querySelectorAll("[data-key]")) if (ownedBy(el, scope)) wireKeys(el);
+    for (const el of rendererElements(scope, "[data-key]")) if (ownedBy(el, scope)) wireKeys(el);
   }
   /** The element's own bindings, and none of its descendants'. */
   function wireKeysOn(el) {
@@ -2735,7 +2769,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       picker.value = "";
       clear();
       picker.dispatchEvent(new form.ownerDocument.defaultView.Event("input", { bubbles: true }));
-      picker.focus();
+      const trigger = [...form.querySelectorAll("button[data-file-choose]")].find(button => button.dataset.fileChoose === picker.name);
+      (trigger ?? picker).focus();
     });
     form.addEventListener("reset", event => queueMicrotask(() => {
       if (event.defaultPrevented) return;
@@ -2758,6 +2793,19 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const wiring = () => form._prontoWiring;
     const picker = form.querySelector("input[data-image-file]");
     const image = picker && wireImageFile(form, picker);
+    for (const trigger of rendererElements(form, "button[data-file-choose]")) {
+      const files = [...rendererElements(form, 'input[type="file"][name]')].filter(input =>
+        input.getAttribute("name") === trigger.dataset.fileChoose && !input.hasAttribute("form") &&
+        input.closest("form") === form && (input === picker || input.hasAttribute("data-upload"))
+      );
+      if (files.length !== 1 || !trigger.matches('button[type="button"]') || trigger.hasAttribute("form") || trigger.closest("form") !== form) {
+        throw Error("data-file-choose must name an upload input in the same form");
+      }
+      const [file] = files;
+      trigger.addEventListener("click", event => {
+        if (event.isTrusted && !event.defaultPrevented && !file.disabled && file.form === form && trigger.form === form) file.click();
+      });
+    }
     // The shell owns validation so the storyboard's validation-error state is
     // observable; native tooltips would swallow the submit instead.
     form.noValidate = true;
@@ -2766,7 +2814,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     form.addEventListener("reset", (event) => {
       queueMicrotask(() => {
         if (event.defaultPrevented) return;
-        for (const region of form.querySelectorAll("[data-machine]")) {
+        for (const region of rendererElements(form, "[data-machine]")) {
           region.dispatchEvent(new form.ownerDocument.defaultView.Event("reset"));
         }
       });
@@ -2778,7 +2826,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const values = async () => {
       const ctx = wiring().getCtx();
       const out = {};
-      for (const input of form.querySelectorAll("[name]")) {
+      for (const input of rendererElements(form, "[name]")) {
         const adapter = adapterOf(input, screenCtx);
         if (input.type === "radio") {
           // A radio group shares one name; only the checked member speaks
@@ -2813,7 +2861,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // and nothing to wait for. The modules and the zone are the screen's
           // — a form's own ctx carries the row it writes, and nothing else.
           out[input.name] = input.value === "" ? null : adapter.parse(input.value, { zone: screenCtx.timeZone, locale: localeOf(screenCtx) });
-        } else out[input.name] = input.value.trim();
+        } else out[input.name] = input.value === null ? null : input.value.trim();
       }
       return out;
     };
@@ -2927,7 +2975,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // A password is sent once and kept by no control, whatever the
           // answer: a secret field's value (pronto's #Field.secret), which the
           // store seals before it leaves (data-sync.js), among them.
-          for (const input of form.querySelectorAll("input[type=password]")) input.value = "";
+          for (const input of rendererElements(form, "input[type=password]")) input.value = "";
         }
       })());
     });
@@ -3014,8 +3062,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const endChart = (region, field) => {
     const chart = region[`_prontoMachine_${field}_chart`];
     if (chart !== undefined) {
-      for (const item of chart.queue.splice(0)) item.resolve?.(false);
+      for (const item of chart.queue.splice(0)) {
+        item.receipt?.finish("canceled", "Machine detached");
+        item.release?.();
+        item.resolve?.(false);
+      }
+      for (const receipt of chart.receipts ?? []) receipt.finish("canceled", "Machine lifetime ended");
       for (const cancel of chart.cancels.splice(0)) cancel();
+      chart.command = undefined;
       chart.epoch += 1;
       chart.timers += 1;
       chart.standing = undefined;
@@ -3374,6 +3428,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       if (handlers.size === 0) return;
       for (const { event, name } of onAttrs(el)) {
         if (!handlers.get(name)) continue;
+        if (outputs?.bind(el, event, name, (fired) => gesture((pause) => step(handlers.get(name), fired, 0, pause)))) continue;
         // Item nodes outlive a refresh, so each is wired once — re-wiring would
         // stack another listener on every render. The handler is the one the
         // element names when it fires, which a newer template may change.
@@ -3462,14 +3517,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           const el = plan.els[i];
           if (plan.plan[i].event) bind(el, id);
           if (!plan.plan[i].open) continue;
-          for (const inner of el.querySelectorAll("*")) {
+          for (const inner of rendererElements(el, "*")) {
             if (ownedBy(inner, root)) bind(inner, id);
           }
         }
         return;
       }
       bind(root, id);
-      for (const el of root.querySelectorAll("*")) {
+      for (const el of rendererElements(root, "*")) {
         if (!ownedBy(el, root)) continue;
         bind(el, id);
       }
@@ -3540,6 +3595,16 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       };
       box.send = (c) => {
         const { applyUpdates, applyEffects, deliver } = box.io;
+        const receipt = c.receipt;
+        const runWrite = (work) => {
+          if (!receipt) return box.run(work);
+          const release = receipt.hold();
+          box.run(async () => {
+            try { await work(); }
+            catch (err) { receipt?.finish("failed", err.message); throw err; }
+            finally { release(); }
+          });
+        };
         // Nothing of a write outlives the screen or the lifetime of the chart
         // that stated it (a closed attachment, a detached region, another
         // row), nor the write itself: one the store withdraws, however late,
@@ -3549,16 +3614,21 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         // A refusal or an acknowledgement is the issuing chart's event, in the
         // lifetime that issued it; a chart that draws no `refused` leaves a
         // refusal to the region, as any writer's.
+        const acknowledge = (event) => {
+          c.chart.send({ kind: "event", event, epoch: c.epoch, receipt: receipt?.active ? receipt : undefined });
+        };
         const heard = (entity, id, err) => {
           if (held === "stopped" || c.chart.epoch !== c.epoch) return report(err);
-          if (!c.chart.refuses) return deliver(entity, id, err);
+          if (!c.chart.refuses) {
+            receipt?.finish("failed", err.message);
+            return deliver(entity, id, err);
+          }
           report(err);
           box.wake();
-          c.chart.send({ kind: "event", event: box.io.refusal(entity, id, err), epoch: c.epoch });
+          acknowledge(box.io.refusal(entity, id, err));
         };
-        const acknowledge = (event) => c.chart.send({ kind: "event", event, epoch: c.epoch });
         if (c.updates.length === 0) {
-          if (c.effects.length > 0) box.run(() => applyEffects(c.effects, heard, going, acknowledge));
+          if (c.effects.length > 0) runWrite(() => applyEffects(c.effects, heard, going, acknowledge));
           return;
         }
         const refused = (entity, id, err) => {
@@ -3573,9 +3643,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           box.applying -= 1;
           box.wake();
         };
-        box.run(async () => {
+        runWrite(async () => {
           let ok;
           try { ok = await applyUpdates(c.updates, refused, going, apply); } finally { apply(); }
+          if (!ok && (!receipt?.completion || !c.chart.refuses)) receipt?.finish("failed", "Machine write was refused");
           if (ok && c.effects.length > 0) await applyEffects(c.effects, heard, going, acknowledge);
         });
       };
@@ -3821,6 +3892,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
       const REPEATS = 8;
       const send = (item) => {
+        item.release = item.receipt?.hold();
         chart.queue.push(item);
         chart.pump();
       };
@@ -3831,21 +3903,30 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         try {
           while (chart.queue.length > 0) {
             if (held === "stopped" || chart.gone) {
-              for (const item of chart.queue.splice(0)) item.resolve?.(false);
+              for (const item of chart.queue.splice(0)) {
+                item.receipt?.finish("canceled", "Machine detached");
+                item.release?.();
+                item.resolve?.(false);
+              }
               return;
             }
             // The row in hand does not show the store's latest write yet.
             if (outbox.waiting()) return;
             const item = chart.queue.shift();
             try {
-              if (!enabled() || (item.epoch !== undefined && item.epoch !== chart.epoch)) { item.resolve?.(false); continue; }
+              if (!enabled() || (item.epoch !== undefined && item.epoch !== chart.epoch)) {
+                item.receipt?.finish("canceled", "Machine lifetime ended");
+                item.resolve?.(false);
+                continue;
+              }
               turn(item);
             } catch (err) {
+              item.receipt?.finish("failed", err.message);
               item.resolve?.(false);
               failed(err);
               report(err);
               setState("network-error");
-            }
+            } finally { item.release?.(); }
           }
         } finally { chart.pumping = false; }
       };
@@ -3857,10 +3938,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         for (const cancel of chart.cancels.splice(0)) cancel();
         chart.standing = undefined;
       };
-      const enter = (state, row) => {
+      const enter = (state, row, receipt) => {
         leave();
         chart.standing = state;
-        arm(state, chart.timers, row);
+        arm(state, chart.timers, row, receipt);
       };
 
       // A row in hand standing where the chart did not put it was moved by
@@ -3878,12 +3959,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         const current = resolveTarget(row[machine.field] || machine.initial);
         if (!resolveStateNode(current)) {
           if (chart.standing !== undefined) {
+            chart.command?.finish("canceled", "Machine state was replaced");
             leave();
             region[mine("invokes")]?.stop();
           }
           return false;
         }
         if (current !== chart.standing) {
+          chart.command?.finish("canceled", "Machine state was replaced");
           chart.heard.clear();
           enter(current, row);
         }
@@ -3903,6 +3986,22 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         checkSettlement(region);
         const result = fire(row, event, keys);
         if (!result?.taken) return false;
+        const receipt = how.receipt;
+        if (receipt && !receipt.completion && (result.effects?.length || result.enter.some(path => {
+          const node = resolveStateNode(path);
+          return node?.after || node?.invoke;
+        }))) throw new ProgramError(event.type + ' starts deferred work and needs a completion mapping');
+        if (chart.command?.active && chart.command !== receipt && result.enter.length) {
+          chart.command.finish("canceled", "Another transition superseded the command");
+        }
+        if (receipt && how.initial) {
+          (chart.receipts ??= new Set()).add(receipt);
+          if (receipt.completion) chart.command = receipt;
+          receipt.result.then(() => {
+            chart.receipts.delete(receipt);
+            if (chart.command === receipt) chart.command = undefined;
+          });
+        }
         const patch = result.patch ?? {};
         let stated, absent;
         if (result.state !== row[machine.field] || Object.keys(patch).length > 0 || result.enter.length > 0) {
@@ -3910,13 +4009,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           stated = { [key]: row[key], ...(fromFallback && !result.targeted ? {} : { [machine.field]: result.state }), ...patch };
           if (fromFallback) absent = row;
         }
-        if (stated !== undefined || result.effects?.length) issue(row[key], stated, absent, result.effects ?? []);
+        if (stated !== undefined || result.effects?.length) issue(row[key], stated, absent, result.effects ?? [], receipt);
         try {
           // The source whose delivery this is has said what it says to any
           // observer of it the turn restarts.
           const stopped = region[mine("invokes")]?.exit(result.exit) ?? [];
           if (how.delivery && stopped.includes(how.delivery.src)) chart.handed = how.delivery;
-          if (result.enter.length) enter(result.state, stated === undefined ? row : { ...row, ...stated });
+          if (result.enter.length) enter(result.state, stated === undefined ? row : { ...row, ...stated }, receipt);
           observe();
         } finally { chart.handed = undefined; }
         // A raised event is the chart's next, before anything else in its mailbox.
@@ -3924,8 +4023,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           const depth = (how.depth ?? 0) + 1;
           if (depth >= STEPS) throw new Error(`handler chain did not settle in ${STEPS} steps at "${result.raised}"`);
           const raised = { type: result.raised, at: event.at };
-          chart.queue.unshift({ kind: "raise", event: raised, keys: eventKeys(raised), depth, automatic: how.automatic, epoch: chart.epoch });
+          chart.queue.unshift({ kind: "raise", event: raised, keys: eventKeys(raised), depth, automatic: how.automatic, epoch: chart.epoch, receipt, release: receipt?.hold() });
         }
+        receipt?.reached(result.state);
         return true;
       };
 
@@ -3941,6 +4041,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       };
 
       const turn = (item) => {
+        if (item.receipt && !item.receipt.active && !item.initial) item.receipt = undefined;
         if (item.automatic && !mutationActive()) { item.resolve?.(false); return; }
         if (item.kind === "row") return adopt();
         if (item.kind === "delivery") {
@@ -3948,7 +4049,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // meeting it take an `always` arrow, the event waits for that write.
           adopt();
           if (outbox.waiting()) {
-            chart.queue.unshift(item);
+            const release = item.receipt?.hold();
+            chart.queue.unshift({...item, release});
             return;
           }
           const row = view();
@@ -3964,41 +4066,57 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             throw new ProgramError(`observation "${item.src}" told ${region.dataset.live}.${machine.field} "${item.event.type}" ${REPEATS} times with its source unchanged and nothing else happening: the chart restarts the observation by what it says`);
           }
           chart.heard.set(source, { revision: String(item.snapshot.revision), value: item.snapshot.value, times });
-          take(item.event, eventKeys(item.event), { delivery: { src: item.src, snapshot: item.snapshot }, automatic: true, epoch: item.epoch });
+          take(item.event, eventKeys(item.event), { receipt: item.receipt, delivery: { src: item.src, snapshot: item.snapshot }, automatic: true, epoch: item.epoch });
           item.resolve(true);
           return;
         }
         // Anything but an observation's delivery, and what it raises, is news
         // its repeats are measured from.
         if (item.kind !== "raise") chart.heard.clear();
-        if (item.kind === "timer") take({ type: `after:${item.key}` }, [`after:${item.key}`], { generation: item.generation });
-        else take(item.event, item.keys ?? eventKeys(item.event), { depth: item.depth, automatic: item.automatic, epoch: item.epoch });
+        if (item.initial && item.receiver !== view()?.[key]) {
+          item.receipt.finish("canceled", "Command target row changed");
+          return;
+        }
+        if (item.initial && chart.command?.active) {
+          item.receipt.finish("declined", "Machine already has a pending command");
+          return;
+        }
+        const taken = item.kind === "timer"
+          ? take({ type: `after:${item.key}` }, [`after:${item.key}`], { generation: item.generation, receipt: item.receipt })
+          : take(item.event, item.keys ?? eventKeys(item.event), item);
+        if (!taken && item.initial) item.receipt.finish("declined", "No enabled transition for " + item.event.type);
+        if (!taken && item.receipt && ["sync_ack", "refused", "identified"].includes(item.event?.type)) {
+          item.receipt.finish("failed", "Machine did not handle " + item.event.type);
+        }
       };
 
       // The row and the arrow's effects, out in the order the chart stated
       // them. A write the store refuses takes its effects with it, as the
       // premise they concluded from is withdrawn.
-      const issue = (id, stated, absent, effects) => {
+      const issue = (id, stated, absent, effects, receipt) => {
         const updates = stated === undefined ? [] : [{ op: "put", id, row: stated, ...(absent === undefined ? {} : { absent }) }];
-        outbox.send({ chart, epoch: chart.epoch, updates, effects });
+        outbox.send({ chart, epoch: chart.epoch, updates, effects, receipt });
       };
 
       const observe = () => {
         if (!enabled() || !mutationActive() || screenOpts.mountUnits === false || chart.standing === undefined) return;
         const actors = region[mine("invokes")] ??= invokedActors(machine, screenOpts.actors ?? {}, (binding, spec) => {
           if (binding.via !== "observe") throw new ProgramError(`unsupported invoked actor adapter ${binding.via}`);
-          return observeActor(binding, {
+          const receipt = chart.command?.active ? chart.command : undefined;
+          const stopWaiting = receipt?.expectContinuation();
+          const actor = observeActor(binding, {
             store, readRow: () => region[mine("chart")].view(), track,
-            failed: (error) => { failed(error); setState("network-error"); },
+            failed: (error) => { receipt?.finish("failed", error.message); failed(error); setState("network-error"); },
             told: () => {
               const handed = region[mine("chart")].handed;
               return handed?.src === spec.src ? handed.snapshot : undefined;
             },
             send: (event, attached, snapshot) => new Promise((resolve) => {
               const current = region[mine("chart")];
-              current.send({ kind: "delivery", event, attached, snapshot, src: spec.src, epoch: current.epoch, resolve, automatic: true });
+              current.send({ kind: "delivery", event, attached, snapshot, src: spec.src, epoch: current.epoch, resolve, automatic: true, receipt: receipt?.active ? receipt : undefined });
             }),
           });
+          return {update: actor.update, stop() { try { actor.stop(); } finally { stopWaiting?.(); } }};
         });
         // The state the chart stands in, which a turn has moved before the
         // store shows its write.
@@ -4010,7 +4128,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // clock. A wait already firing when its state was left finds the
       // chart's generation moved on, and so the duplicate-chain hazard is
       // inexpressible here.
-      const arm = (stateName, generation, row) => {
+      const arm = (stateName, generation, row, receipt) => {
         const node = resolveStateNode(stateName);
         const spec = node?.after ?? machine.states[stateName]?.after;
         if (spec === undefined) return;
@@ -4034,15 +4152,17 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             state: stateName,
             periodic: list.length > 0 && list.every(({ c }) => resolveTarget(c.target, stateName) === stateName && c.raise === undefined),
           };
+          const stopWaiting = receipt?.expectContinuation();
           (async () => {
-            await rest(ms / TEMPO, label, (cancel) => chart.cancels.push(cancel));
+            await rest(ms / TEMPO, label, cancel => chart.cancels.push(() => { cancel(); stopWaiting?.(); }));
             const current = region[mine("chart")];
             if (current.timers !== generation) return;
-            current.send({ kind: "timer", key, generation });
+            current.send({ kind: "timer", key, generation, receipt: receipt?.active ? receipt : undefined });
           })().catch((err) => {
+            receipt?.finish("failed", err.message);
             report(err);
             setState("network-error");
-          });
+          }).finally(stopWaiting);
         }
       };
       chart.view = view;
@@ -4056,8 +4176,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         if (region[once]) continue;
         region[once] = true;
         region.addEventListener(type, (e) => {
+          const initial = type.startsWith("command-") && e.target === region && e.commandResult === null;
+          const receipt = initial ? commandReceipt(e.detail?.completion) : undefined;
+          if (receipt) e.commandResult = receipt.result;
           try {
-            if (!enabled()) return;
+            if (!enabled()) {
+              receipt?.finish("declined", "Machine is inactive");
+              return;
+            }
             // Stamped once, so a preview deciding the default and the turn
             // taking the arrow read the same instant.
             const fired = stamped({ type });
@@ -4102,8 +4228,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
                 e.preventDefault();
               }
             }
-            current.send({ kind: "event", event: fired, keys: eventKeys(fired) });
+            if (receipt && current.command?.active) {
+              receipt.finish("declined", "Machine already has a pending command");
+              return;
+            }
+            current.send({ kind: "event", event: fired, keys: eventKeys(fired), receipt, initial, ...(initial ? {receiver:current.view()?.[key], epoch:current.epoch} : {}) });
           } catch (err) {
+            receipt?.finish("failed", err.message);
             report(err);
             setState("network-error");
           }
@@ -4216,7 +4347,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     }
   };
   const markChildRegionsHydrating = (root, parentRegion) => {
-    for (const child of root.querySelectorAll("[data-live]")) {
+    for (const child of rendererElements(root, "[data-live]")) {
       if (child.parentElement.closest("[data-live]") === parentRegion) {
         ensureOwnReady(child);
       }
@@ -4232,6 +4363,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // top: only top-level regions drive the screen state machine; nested regions
   // (inside a parent's template item) bind silently.
   function hydrateRegion(region, ctx, top) {
+    if (insideHostDom(region, true)) throw new ProgramError("cannot hydrate a host-owned subtree");
     ensureOwnReady(region);
     let resolveActions;
     const actionsReady = new Promise((resolve) => { resolveActions = resolve; });
@@ -4255,7 +4387,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // read back off the DOM is how a SLOT is spelled.
     // A template is the region's whose nearest region it is: a slot holding
     // lists of its own (an editor's choices, its goals) is still a slot.
-    const own = (region._prontoItemTemplates ??= [...region.querySelectorAll("template[data-item]")]
+    const own = (region._prontoItemTemplates ??= [...rendererElements(region, "template[data-item]")]
       .filter((t) => t.parentElement.closest("[data-live]") === region));
     if (ref !== undefined && own.length > 0) {
       throw new ProgramError(`region "${table}" has both data-template and its own item templates`);
@@ -4573,7 +4705,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // region, and an attached node always has one — so every nested region
     // looked like someone else's and syncNested below re-hydrated nothing.
     const nestedOf = (node) =>
-      [...node.querySelectorAll("[data-live]")].filter((el) => ownedBy(el.parentElement, node));
+      [...rendererElements(node, "[data-live]")].filter((el) => ownedBy(el.parentElement, node));
 
     // A nested region's READ interpolates its parent's row, and is resolved
     // once at hydration. The node survives a refresh, so a read that no longer
@@ -4661,6 +4793,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // clicking into silence.
     let drawn = null;
     const stamp = (entry, tmpl) => {
+      entry.presentation?.dispose();
+      entry.presentation = undefined;
       // A row already drawn under this key — a served document's, or one
       // written into the markup — is the row's node from here on, and the
       // binding below brings it to the row as it is now. One an older template
@@ -4677,7 +4811,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       if (node) {
         const item = tmpl.content.firstElementChild;
         if (region._prontoStale) morphTree(node, item.cloneNode(true), { slots: true });
-        adoptTree(item, node, { rows: !region._prontoStale });
+        adoptTree(item, node, { rows: !region._prontoStale, presentation: screenOpts.rowPresentation });
       } else {
         node = tmpl.content.firstElementChild.cloneNode(true);
         node.dataset.id = entry.ctx.row.id;
@@ -4706,6 +4840,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
     const dropAll = () => {
       eachNested((h) => h.stop());
+      for (const entry of live.values()) entry.presentation?.dispose();
       live.clear();
     };
 
@@ -4873,6 +5008,21 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
                 bindAttributes(entry.node, entry.ctx);
                 bindTexts(entry.node, entry.ctx, renderers, renderPass);
               }
+              if (screenOpts.rowPresentation) {
+                if (!entry.presentation) {
+                  const output = outputs?.mount(entry.node, row.id);
+                  const presentation = screenOpts.rowPresentation.create(entry.node, table, output?.emit);
+                  if (presentation) entry.presentation = {
+                    admit: (value) => presentation.admit(value),
+                    dispose() {
+                      output?.revoke();
+                      presentation.dispose();
+                    },
+                  };
+                  else output?.revoke();
+                }
+                entry.presentation?.admit(row);
+              }
               if (entry.tmpl._prontoHasHatches) bindHatches(entry.node, entry.ctx);
               if (entry.tmpl._prontoHasNested || entry.nested.size > 0) toSync.push(entry);
               if (!entry.wired) fresh.push(entry);
@@ -4897,6 +5047,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (!wholesale) node.remove();
           };
           for (const [key, entry] of departing) {
+            entry.presentation?.dispose();
             for (const n of entry.nested.values()) n.h.stop();
             // A row on its way out stays in the list until its animation ends.
             // A thousand of them have no animation worth waiting for.
@@ -4985,7 +5136,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           if (progressive) {
             // A row's nested regions bind after it is in the document, which
             // fetches what it loads: what they have yet to bind waits.
-            for (const entry of toSync) for (const child of entry.node.querySelectorAll("[data-live]")) holdUnboundLoads(child);
+            for (const entry of toSync) for (const child of rendererElements(entry.node, "[data-live]")) holdUnboundLoads(child);
             placeListNodes();
             for (const entry of toSync) markChildRegionsHydrating(entry.node, region);
             if (top) setListState(region, rows.length);
@@ -5265,7 +5416,16 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       screenWakes++;
       return guarded(changes);
     };
-    const subOpts = dependencies.size > 0 ? { ...opts, reads: [...dependencies] } : opts;
+    const subOpts = {
+      ...opts,
+      ...(dependencies.size ? { reads: [...dependencies] } : {}),
+      onError(err) {
+        failed(err);
+        report(err);
+        setState("network-error");
+        paint?.reject(err);
+      },
+    };
     let unsub = store.subscribe(table, onWake, subOpts);
     const detach = () => {
       clearTimeout(retryTimer);
@@ -5296,7 +5456,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // A slot's forms act on its one row: wired as it hydrates, and as a newer
     // template brings more (retemplate).
     const wireSlotForms = () => {
-      for (const form of region.querySelectorAll("form[data-action]")) {
+      for (const form of rendererElements(region, "form[data-action]")) {
         if (!ownedBy(form, region)) continue;
         wireForm(form, () => currentRow.id, () => ({ params: ctx.params, row: currentRow }), region);
       }
@@ -5344,7 +5504,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         if (templates.length === 0) {
           await morphScreen(region, from);
           const pairs = new Map();
-          adoptTree(from, region, { rows: true, live: true, pairs, enter: true });
+          adoptTree(from, region, { rows: true, live: true, pairs, enter: true, presentation: screenOpts.rowPresentation });
           retemplateNested(live.get(SLOT)?.nested ?? new Map(), pairs, ready);
           wireSlotForms();
           preserveMorph?.();
@@ -5352,7 +5512,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           return guarded();
         }
         if (ref === undefined) {
-          region._prontoItemTemplates = [...from.querySelectorAll("template[data-item]")]
+          region._prontoItemTemplates = [...rendererElements(from, "template[data-item]")]
             .filter((t) => t.parentElement.closest("[data-live]") === from);
         }
         templates = compile(region._prontoItemTemplates);
@@ -5365,7 +5525,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // stamped with does not describe.
           node._prontoPlanned = undefined;
           const pairs = new Map();
-          adoptTree(item, node, { rows: true, live: true, pairs });
+          adoptTree(item, node, { rows: true, live: true, pairs, presentation: screenOpts.rowPresentation });
           entry.tmpl = tmpl;
           entry.ctx.chain = chainInto(tmpl, entry.ctx.row);
           retemplateNested(entry.nested, pairs, ready);
@@ -5399,7 +5559,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   opts.signal?.throwIfAborted();
   const regions = [];
   const pending = [];
-  for (const region of screen.querySelectorAll("[data-live]")) {
+  for (const region of rendererElements(screen, "[data-live]")) {
     if (region.parentElement.closest("[data-live]")) continue;
     const h = hydrateRegion(region, screenCtx, true);
     h.el = region;
@@ -5415,7 +5575,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
     // A hatch outside every region has no row to resynchronise against; its
     // props are whatever the screen-level {param.x} pass already resolved.
-    for (const el of screen.querySelectorAll("[data-hatch]")) {
+    for (const el of rendererElements(screen, "[data-hatch]")) {
       if (!el.closest("template") && !el.closest("[data-live]")) {
         // And no reduce either: wireEvents runs per region, so out here the
         // listener would never be attached and the unit's answers would go
@@ -5429,7 +5589,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       }
     }
 
-    for (const form of screen.querySelectorAll("form[data-action]")) {
+    for (const form of rendererElements(screen, "form[data-action]")) {
       if (!form.closest("template") && !form.dataset.id && !form.closest("[data-live]")) {
         // A screen-level update/delete form addresses its row through its own
         // hidden id field (the {param.x} grammar) — the trash-note form sits
@@ -5473,8 +5633,24 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const abortScreen = () => stopScreen();
   opts.signal?.addEventListener("abort", abortScreen, { once: true });
   cleanups.push(() => opts.signal?.removeEventListener("abort", abortScreen));
-  const mountHostDom = () => {
-    try { hostDom.start(screen, { messages: opts.messages, params, store, time: hostDomTime }); }
+  let screenBindings;
+  const releaseScreenBindings = () => {
+    screenBindings?.abort();
+    screenBindings = undefined;
+  };
+  cleanups.push(releaseScreenBindings);
+  const isShown = () => held === "shown" && !documentAway && isMountActive();
+  const mountScreenBindings = () => {
+    try {
+      hostDom.start(screen, { messages: opts.messages, params, store, time: hostDomTime, templateBinding });
+      if (opts.mountHostDom === false || !isShown() || screenBindings) return;
+      screenBindings = new AbortController();
+      const {signal} = screenBindings;
+      if (route.commands && opts.handlers !== false) {
+        bindCommands(screen, {root: screen, signal}, route.commands, nativeButtonCommand);
+      }
+      bindScreenShortcuts(screen, isShown, signal);
+    }
     catch (error) {
       try { stopScreen(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], "screen mount failed"); }
       throw error;
@@ -5483,6 +5659,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   let hydrated = false;
   // Browser history can suspend the document while its reads are still in flight.
   const leaveDocument = (event) => {
+    releaseScreenBindings();
     documentAway = true;
     documentEpoch += 1;
     if (!event.persisted) return stopScreen();
@@ -5492,7 +5669,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     if (!documentAway || held === "stopped") return;
     documentAway = false;
     if (held === "shown") track(Promise.all(regions.map((region) => region.resume())).then(() => {
-      if (hydrated && !documentAway && held === "shown" && isMountActive()) mountHostDom();
+      if (hydrated && !documentAway && held === "shown" && isMountActive()) mountScreenBindings();
     })).catch(failed);
   };
   globalThis.addEventListener("pagehide", leaveDocument);
@@ -5513,7 +5690,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     screen.dataset.state = route.states?.[0] ?? "populated";
   }
 
-  if (!documentAway && held !== "stopped" && isMountActive()) mountHostDom();
+  if (!documentAway && held !== "stopped" && isMountActive()) mountScreenBindings();
   // A newer template for the screen on show (the service worker's
   // revalidation): its skeleton is brought to it in place, then each region
   // (retemplate). A region it adds, or whose read it changes, is hydrated
@@ -5524,7 +5701,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // the running screen or anything it reads by name is touched: a template
     // that cannot be taken leaves the screen as it was.
     for (const scope of withTemplates(next)) {
-      for (const el of scope.querySelectorAll("[data-hatch]")) resolveUnit(el.dataset.hatch);
+      for (const el of rendererElements(scope, "[data-hatch]")) resolveUnit(el.dataset.hatch);
     }
     const named = templatesOf(next);
     const modules = opts.handlers === false ? null : {
@@ -5539,11 +5716,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       adapters = modules.adapters;
       Object.assign(renderers, modules.renderers);
     }
+    releaseScreenBindings();
     hostDom.stop();
     await morphScreen(screen, next);
     if (held === "stopped") return;
     const pairs = new Map();
-    adoptTree(next, screen, { rows: true, live: true, pairs });
+    adoptTree(next, screen, { rows: true, live: true, pairs, presentation: screenOpts.rowPresentation });
     localize(screen);
     // Every list re-binds its rows, but a template moving on changes no row.
     const [state, standing] = [screen.dataset.state, base];
@@ -5573,14 +5751,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     setState(state);
     // What it hydrated subscribed as it did, held or not.
     if (held === "paused") for (const r of regions) r.pause();
-    if (held === "shown" && isMountActive()) mountHostDom();
+    if (held === "shown" && isMountActive()) mountScreenBindings();
   };
   // One at a time, in the order they arrive: each waits on the modules its
   // template names, and a later one landing first would be morphed back.
   let morphing = Promise.resolve();
   return {
     settle,
-    present: mountHostDom,
+    present: mountScreenBindings,
     updateStyle: async (css) => {
       await installStyle(document, styleId, css, isMountVisible);
     },
@@ -5608,6 +5786,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       await Promise.all(regions.map((region) => region.restate()));
     },
     pause: ({ preservePresentation = false } = {}) => {
+      releaseScreenBindings();
       if (!preservePresentation) hostDom.stop();
       if (held !== "shown") return;
       held = "paused";
@@ -5626,7 +5805,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       onInteractionReady?.();
       if (held !== "shown" || visitEpoch !== epoch) return;
       await Promise.all(regions.map((r) => r.resume()));
-      if (held === "shown" && visitEpoch === epoch && isMountActive()) mountHostDom();
+      if (held === "shown" && visitEpoch === epoch && isMountActive()) mountScreenBindings();
     },
     stop: stopScreen,
     // Its words written again, in the catalogues as they now stand.
@@ -5665,7 +5844,7 @@ export function templateHash(text) {
 function listRegion(el) {
   if (!el.hasAttribute("data-live")) return false;
   if (el.hasAttribute("data-template")) return true;
-  return [...el.querySelectorAll("template[data-item]")].some((t) => t.parentElement.closest("[data-live]") === el);
+  return [...rendererElements(el, "template[data-item]")].some((t) => t.parentElement.closest("[data-live]") === el);
 }
 
 /**
@@ -5684,7 +5863,7 @@ function listRegion(el) {
  * `to` is a region taking its own markup over, which it owns down to the
  * regions under it.
  */
-function adoptTree(from, to, { rows, live = false, pairs, enter = false }) {
+function adoptTree(from, to, { rows, live = false, pairs, enter = false, presentation }) {
   if (from.localName !== to.localName) {
     throw new ProgramError(`the served screen has <${to.localName}> where its template has <${from.localName}>`);
   }
@@ -5705,14 +5884,15 @@ function adoptTree(from, to, { rows, live = false, pairs, enter = false }) {
     guardEdits(to);
     to._prontoDirty = true;
   }
-  if (from.localName === "template" || from.hasAttribute("data-hatch") || from.hasAttribute("data-text")) return;
+  copyHostDomOwnership(from, to);
+  if (ownsHostDomChildren(from) || from.localName === "template" || from.hasAttribute("data-hatch") || from.hasAttribute("data-text") || presentation?.owns?.(from)) return;
   if (from.hasAttribute("data-live") && !enter) {
     if (live) {
       pairs?.set(to, from);
       return;
     }
     if (listRegion(from)) {
-      to._prontoItemTemplates = [...from.querySelectorAll("template[data-item]")]
+      to._prontoItemTemplates = [...rendererElements(from, "template[data-item]")]
         .filter((t) => t.parentElement.closest("[data-live]") === from);
       if (!rows) to._prontoStale = true;
       return;
@@ -5725,7 +5905,7 @@ function adoptTree(from, to, { rows, live = false, pairs, enter = false }) {
     if (counterpart === undefined) {
       throw new ProgramError(`the served screen lacks the <${child.localName}> its template states under <${from.localName}>`);
     }
-    adoptTree(child, counterpart, { rows, live, pairs });
+    adoptTree(child, counterpart, { rows, live, pairs, presentation });
   }
   if (at === theirs.length) return;
   // A slot whose row is gone draws its note after its markup (emptyNote), and
@@ -5758,6 +5938,7 @@ export async function morphScreen(live, markup, { slots = false } = {}) {
   // it was, so the hook below sees a binding rather than an attribute the
   // template dropped.
   const restore = (from, to) => {
+    copyHostDomOwnership(from, to);
     for (const [name, template] of Object.entries(from._prontoAttrs ?? {})) {
       const held = from.getAttribute(name);
       if (held === null || (name === "src" && held === BLANK_PIXEL)) to.setAttribute(name, template);
@@ -5765,7 +5946,14 @@ export async function morphScreen(live, markup, { slots = false } = {}) {
     for (let i = 0; i < from.children.length; i++) restore(from.children[i], to.children[i]);
   };
   restore(markup, target);
-  morphTree(live, target, { slots });
+  retainHostDomAttributes(live, target);
+  const scroll = [live, ...live.querySelectorAll('*')].filter(ownsHostDomScroll)
+    .map(element => ({element, top: element.scrollTop, left: element.scrollLeft}));
+  morphTree(live, target, { slots, modal: hasActiveHostDomModal(live) });
+  for (const {element, top, left} of scroll) if (live.contains(element)) {
+    element.scrollTop = top;
+    element.scrollLeft = left;
+  }
 }
 
 // Loaded by the first morph: a screen whose template has not moved on never
@@ -5773,7 +5961,7 @@ export async function morphScreen(live, markup, { slots = false } = {}) {
 let morphlex = null;
 
 /** morphScreen's walk over a target it may consume. */
-function morphTree(live, target, { slots }) {
+function morphTree(live, target, { slots, modal = false }) {
   // Prepared templates guard new forms; an existing ready form only takes
   // authored attributes. An authored inert form carries no pending marker.
   const preserveReadiness = (from, to) => {
@@ -5782,6 +5970,8 @@ function morphTree(live, target, { slots }) {
     to.removeAttribute("inert");
     to.removeAttribute("aria-busy");
   };
+  if (modal) retainHostDomDocumentAttributes(live, target);
+  copyHostDomOwnership(target, live);
   preserveReadiness(live, target);
   // The state is the screen's and the key the row's, never the template's.
   const own = (name) => name === "data-state" || name === "data-id";
@@ -5795,7 +5985,7 @@ function morphTree(live, target, { slots }) {
   // The template decides: one moving to a plain src takes the srcset away with it.
   const imageBinding = (name) => name === "src" || name === "srcset";
   for (const { name } of [...live.attributes]) {
-    if (own(name) || target.hasAttribute(name)) continue;
+    if (own(name) || target.hasAttribute(name) || preservesHostDomAttribute(live, name)) continue;
     if (!(imageBinding(name) && target.hasAttribute("data-image-src"))) live.removeAttribute(name);
   }
   const imageTemplated = new WeakSet();
@@ -5803,15 +5993,17 @@ function morphTree(live, target, { slots }) {
   morphlex.morphInner(live, target, {
     preserveChanges: true,
     beforeNodeVisited: (from, to) => {
+      if (modal) retainHostDomDocumentAttributes(from, to);
+      copyHostDomOwnership(to, from);
       preserveReadiness(from, to);
       if (to.nodeType === 1 && to.hasAttribute("data-image-src")) imageTemplated.add(from);
       if (to.nodeType === 1 && to.hasAttribute("data-live") && (!slots || listRegion(to))) halted.add(from);
       return true;
     },
     beforeChildrenVisited: (from) =>
-      from.nodeType !== 1 || !(halted.has(from) || from.hasAttribute("data-hatch") || from.hasAttribute("data-text")),
+      from.nodeType !== 1 || !(ownsHostDomChildren(from) || halted.has(from) || from.hasAttribute("data-hatch") || from.hasAttribute("data-text")),
     beforeAttributeUpdated: (el, name, value) =>
-      value === null ? !(imageBinding(name) && imageTemplated.has(el)) : !PLACEHOLDER.test(value) || regionAttr(name),
+      value === null ? !preservesHostDomAttribute(el, name) && !(imageBinding(name) && imageTemplated.has(el)) : !PLACEHOLDER.test(value) || regionAttr(name),
   });
 }
 
@@ -5820,6 +6012,7 @@ function morphTree(live, target, { slots }) {
 function twin(from) {
   const to = from.cloneNode(true);
   const carry = (a, b) => {
+    copyHostDomOwnership(a, b);
     if (a._prontoAttrs !== undefined) b._prontoAttrs = { ...a._prontoAttrs };
     for (let i = 0; i < a.children.length; i++) carry(a.children[i], b.children[i]);
   };

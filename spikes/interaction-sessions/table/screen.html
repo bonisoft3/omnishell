@@ -1,0 +1,20 @@
+<section class="screen" data-screen="table">
+  <h1>Bounded table</h1>
+  <label>Filter names <input id="name-filter" type="search"></label>
+  <button id="sort-rank" type="button" aria-pressed="false">Sort rank</button>
+  <button id="previous-page" type="button">Previous page</button>
+  <button id="next-page" type="button">Next page</button>
+  <output id="page-state"></output>
+  <table>
+    <thead><tr><th>Name</th><th>Rank</th><th>Selection</th></tr></thead>
+    <tbody data-live="table_row" data-empty="No rows match this filter.">
+      <template data-item>
+        <tr>
+          <td class="name" data-text="{name}"></td>
+          <td data-text="{rank}"></td>
+          <td><button class="select-row" type="button" data-row-id="{id}" aria-pressed="{pressed}">Select {id}</button></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+</section>

@@ -27,6 +27,9 @@ say:
   # typecheck, the unit tests and every consumer of this tree import it.
   build:
     rulemap:
+      ui-sdk:
+        cmds:
+          - do: "mise exec -- deno task --cwd components/ui-sdk build"
       bundle:
         priority: -3
         cmds:

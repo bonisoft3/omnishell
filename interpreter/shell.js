@@ -1,4 +1,5 @@
 import { browserShapeSnapshots, checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
+import { insideHostDom, ownsHostDomEditing } from "./dom-ownership.js";
 import { parseMarkup } from "./markup.js";
 import { renderBudget } from "./render.js";
 // createShell: the omnishell entry for pronto-emitted apps. Reads the file
@@ -20,7 +21,7 @@ import { renderBudget } from "./render.js";
 // bypasses it entirely: the fixture adapter runs without the cluster, so no auth
 // service exists to sign against.
 
-import { chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes, supportsPasskeys } from "./chrome.js";
+import { bindDocumentPreferences, chromeText, describe, drawStrip, hasStrip, localizeStrip, nameOf, offersSignin, ownName, providerHref, stripRoutes, supportsPasskeys } from "./chrome.js";
 import { startConsent } from "./consent.js";
 import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
 import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
@@ -120,7 +121,7 @@ function catalogues(appBase, i18n) {
 // answer, and fetches what nothing reads.
 export function installModalInert(document) {
   const modalInert = new Map();
-  const selector = '[role="dialog"][aria-modal="true"]';
+  const selector = '[role="dialog"][aria-modal="true"]:not([data-host-modal])';
   const modals = new Set(document.querySelectorAll(selector));
   const esc = document.defaultView?.CSS?.escape ?? ((s) => String(s).replace(/["\\]/g, "\\$&"));
   const syncModalInert = () => {
@@ -149,7 +150,7 @@ export function installModalInert(document) {
   // Maintain the candidates from deltas instead of rescanning the document.
   new document.defaultView.MutationObserver((records) => {
     for (const record of records) {
-      if (record.type === "attributes" && ["role", "aria-modal"].includes(record.attributeName)) {
+      if (record.type === "attributes" && ["role", "aria-modal", "data-host-modal"].includes(record.attributeName)) {
         if (record.target.matches(selector)) modals.add(record.target);
         else modals.delete(record.target);
       }
@@ -163,7 +164,7 @@ export function installModalInert(document) {
     syncModalInert();
   }).observe(document.body, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ["data-status", "hidden", "class", "style", "role", "aria-modal"],
+    attributeFilter: ["data-status", "hidden", "class", "style", "role", "aria-modal", "data-host-modal"],
   });
   document.addEventListener("change", syncModalInert, true);
   syncModalInert();
@@ -210,7 +211,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
   }
   const fields = (el) => [...el.querySelectorAll("input, textarea, select, [contenteditable]")]
-    .filter((field) => field.type !== "password" && field.type !== "file" &&
+    .filter((field) => !insideHostDom(field, true) && !ownsHostDomEditing(field) && field.type !== "password" && field.type !== "file" &&
       (field.id || field.name));
   const keyedFields = (el) => {
     const candidates = fields(el).map((field) => {
@@ -889,6 +890,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       recovery = null;
     }
 
+    let releasePreferences = await bindDocumentPreferences(document.documentElement, store, cfg.preferences);
+
     // Debug & visual-lint seam: pose fixture rows in-memory without page reloads.
     globalThis.__prontoStore = store;
     globalThis.__prontoPose = (table, row) => store.pose(table, row);
@@ -1018,11 +1021,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
       guestSession = null;
       sessionLifecycle.setSession(next);
+      releasePreferences();
       publishedPath = group = redirectedFrom = undefined;
       visitPaths.clear();
       awaitingEntry.clear();
       await store.close();
       store = makeStore();
+      releasePreferences = await bindDocumentPreferences(document.documentElement, store, cfg.preferences);
       globalThis.__prontoStore = store;
       recorder?.sessionOpened();
       linkPrefetch.forget();
@@ -1741,6 +1746,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       // the screen or retargets it: the top layer would keep them over the next
       // view, and over the screen when it comes back.
       for (const popover of presented?.el.querySelectorAll("[popover]") ?? []) popover.hidePopover?.();
+      for (const opener of presented?.el.querySelectorAll('button[command="show-modal"][commandfor]') ?? []) {
+        const dialog = opener.commandForElement;
+        if (dialog?.matches("dialog:modal") && presented.el.contains(dialog)) dialog.close();
+      }
       const key = keyOf(route, params);
       const retarget =current?.el.querySelector(":scope > .screen")?.getAttribute("data-retarget-params")?.split(/\s+/).filter(Boolean) ?? [];
       const unchanged = new Set([...Object.keys(current?.params ?? {}), ...Object.keys(params)]);

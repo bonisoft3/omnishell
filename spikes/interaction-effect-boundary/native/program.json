@@ -1,0 +1,167 @@
+{
+    "admission": {
+        "maxOptions": 100,
+        "maxText": 100,
+        "keyPattern": "^[a-z][a-z0-9-]*$"
+    },
+    "contract": {
+        "name": "country",
+        "label": "Shipping country",
+        "lifetime": "mount",
+        "durability": "tab",
+        "options": [
+            {
+                "id": "atlas",
+                "label": "Atlas",
+                "disabled": false,
+                "order": 0
+            },
+            {
+                "id": "boreal",
+                "label": "Boreal",
+                "disabled": true,
+                "order": 1
+            },
+            {
+                "id": "cirrus",
+                "label": "Cirrus",
+                "disabled": false,
+                "order": 2
+            }
+        ],
+        "value": null,
+        "input": {
+            "key": "id",
+            "label": "label",
+            "disabled": "disabled",
+            "order": "order"
+        },
+        "output": {
+            "name": "commit",
+            "value": "nullable-option-key"
+        }
+    },
+    "chart": {
+        "initial": "closed",
+        "states": {
+            "closed": {
+                "on": {
+                    "FOCUS": {
+                        "reduce": "focus"
+                    },
+                    "ADMIT": {
+                        "reduce": "admit"
+                    },
+                    "INPUT": {
+                        "target": "open",
+                        "reduce": "input"
+                    },
+                    "NEXT": {
+                        "target": "open",
+                        "reduce": "next"
+                    },
+                    "OPTIONS": {
+                        "reduce": "options"
+                    },
+                    "DISPOSE": {
+                        "target": "disposed",
+                        "reduce": "dispose"
+                    },
+                    "PREVIOUS": {
+                        "target": "open",
+                        "reduce": "previous"
+                    },
+                    "REVERT": {
+                        "target": "closed",
+                        "reduce": "revert"
+                    },
+                    "COMPOSITION_START": {
+                        "target": "composing",
+                        "reduce": "compose"
+                    }
+                },
+                "final": false
+            },
+            "open": {
+                "on": {
+                    "FOCUS": {
+                        "reduce": "focus"
+                    },
+                    "ADMIT": {
+                        "reduce": "admit"
+                    },
+                    "INPUT": {
+                        "reduce": "input"
+                    },
+                    "NEXT": {
+                        "target": "open",
+                        "reduce": "next"
+                    },
+                    "OPTIONS": {
+                        "reduce": "options"
+                    },
+                    "DISPOSE": {
+                        "target": "disposed",
+                        "reduce": "dispose"
+                    },
+                    "PREVIOUS": {
+                        "target": "open",
+                        "reduce": "previous"
+                    },
+                    "REVERT": {
+                        "target": "closed",
+                        "reduce": "revert"
+                    },
+                    "COMPOSITION_START": {
+                        "target": "composing",
+                        "reduce": "compose"
+                    },
+                    "SELECT": {
+                        "target": "closed",
+                        "guard": "selectable",
+                        "reduce": "select"
+                    },
+                    "COMMIT": {
+                        "target": "closed",
+                        "guard": "enabled",
+                        "reduce": "commit"
+                    }
+                },
+                "final": false
+            },
+            "composing": {
+                "on": {
+                    "FOCUS": {
+                        "reduce": "focus"
+                    },
+                    "ADMIT": {
+                        "reduce": "admit"
+                    },
+                    "INPUT": {
+                        "reduce": "input"
+                    },
+                    "COMPOSITION_END": {
+                        "target": "open",
+                        "reduce": "endCompose"
+                    },
+                    "OPTIONS": {
+                        "reduce": "options"
+                    },
+                    "DISPOSE": {
+                        "target": "disposed",
+                        "reduce": "dispose"
+                    },
+                    "REVERT": {
+                        "target": "closed",
+                        "reduce": "revert"
+                    }
+                },
+                "final": false
+            },
+            "disposed": {
+                "on": {},
+                "final": true
+            }
+        }
+    }
+}

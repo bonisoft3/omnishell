@@ -46,6 +46,7 @@
 // exit 1 when any finding above the advisory band is reported.
 
 import fc from "npm:fast-check@4.11.0";
+import { machineInputs, machineWitnesses } from "./machine-battery-inputs.ts";
 import { celEnv, isCelError, parse as parseCel, plan as planCel } from "npm:@bufbuild/cel@0.5.0";
 import { sharedInputs, type PropertyFor } from "./battery-inputs.ts";
 import { buildEndowments, ensureSes, evaluateCaged, SAFE_ENDOWMENTS } from "./interpreter/jessie.js";
@@ -192,6 +193,7 @@ const said = (err: unknown) => err instanceof Error ? err.message : String(err);
 export type BatteryOptions = {
   numRuns?: number;
   fuelLimit?: number;
+  witnessLimit?: number;
   seed?: number;
 };
 
@@ -221,6 +223,10 @@ export type Exercised = {
   delay?: boolean;
   params?: Record<string, unknown>;
   runs: number;
+  admittedCalls?: number;
+  witnessesTried?: number;
+  witnessBudgetExhausted?: boolean;
+  event?: string;
   maxFuel: number;
   error?: string;
   /** What the module did that the verb does not refuse but a reader should
@@ -233,10 +239,11 @@ export type Exercised = {
  * its own literals; a reduce bound to a gesture (data-handler, data-on-*)
  * states neither, because which region encloses the element is a fact about
  * the tree and not about the attribute. */
-export type CallSite = { table?: string; leaf?: boolean; delay?: boolean; params?: Record<string, unknown> };
+export type GuardRef = { type: string; params?: Record<string, unknown> };
+export type CallSite = { table?: string; leaf?: boolean; delay?: boolean; params?: Record<string, unknown>; filter?: string; event?: string; origins?: string[]; guards?: { ref: GuardRef; accepts: boolean }[] };
 
 const sameSite = (a: CallSite, b: CallSite) =>
-  a.table === b.table && a.leaf === b.leaf && a.delay === b.delay && JSON.stringify(a.params ?? null) === JSON.stringify(b.params ?? null);
+  JSON.stringify(a) === JSON.stringify(b);
 
 /** What a screen's charts say about a column, keyed `table.col`: `moved` is
  * the field a chart's arrows move, `read` a column a guard's params name — an
@@ -253,16 +260,19 @@ type ChartVisitor = {
  * names, with the region and literals of each reference, and the columns it
  * moves or reads. */
 function scanCharts(html: string, on: ChartVisitor) {
+  const origins = [...html.matchAll(/\sid=(?:"([^"]*)"|'([^']*)')/g)].map((match) => match[1] ?? match[2]);
   for (const region of machineRegions(html)) {
     // machineRegions refuses what is not JSON, so a chart reaching here parses.
     const chart = JSON.parse(region.machine);
     const table = region.table;
+    const base = { table, leaf: true, ...(region.filter ? { filter: region.filter } : {}), ...(origins.length ? { origins } : {}) };
+    let domain: Partial<CallSite> = {};
     const values = (fields: Record<string, unknown>) => {
       for (const value of Object.values(fields)) {
-        if (typeof value === "string") on.site(value, { table, leaf: true });
+        if (typeof value === "string") on.site(value, { ...base, ...domain });
         else if (value !== null && typeof value === "object" && "type" in value &&
           typeof value.type === "string" && !RESERVED_LEAVES.has(value.type)) {
-          on.site(value.type, { table, leaf: true, params: (value as { params?: Record<string, unknown> }).params });
+          on.site(value.type, { ...base, ...domain, params: (value as { params?: Record<string, unknown> }).params });
         }
       }
     };
@@ -275,28 +285,35 @@ function scanCharts(html: string, on: ChartVisitor) {
         }
       }
     };
-    const walk = (value: unknown) => {
+    const walk = (value: unknown, event?: string) => {
+      const previous: { ref: GuardRef; accepts: boolean }[] = [];
       // deno-lint-ignore no-explicit-any
       for (const candidate of machineCandidates(value) as any[]) {
+        domain = { event, guards: [...previous] };
         const guard = candidate.guard;
-        if (typeof guard === "string") on.site(guard, { table, leaf: true });
+        if (typeof guard === "string") on.site(guard, { ...base, ...domain });
         else if (guard !== null && typeof guard === "object") {
-          on.site(guard.type, { table, leaf: true, params: guard.params });
+          on.site(guard.type, { ...base, ...domain, params: guard.params });
           for (const col of Object.keys(guard.params ?? {})) on.read(table, col);
         }
+        const ref = typeof guard === "string" ? { type: guard } : guard;
+        domain = { event, guards: ref ? [...previous, { ref, accepts: true }] : [...previous] };
         actions(candidate);
         actions(candidate.actions);
+        if (ref) previous.push({ ref, accepts: false });
+        else break;
       }
     };
     // deno-lint-ignore no-explicit-any
     const state = (node: any) => {
-      for (const value of Object.values(node.on ?? {})) walk(value);
+      for (const [event, value] of Object.entries(node.on ?? {})) walk(value, event);
       if (node.always !== undefined) walk(node.always);
       if (node.onDone !== undefined) walk(node.onDone);
       for (const [delay, value] of Object.entries(node.after ?? {})) {
         if (!/^\d+$/.test(delay)) on.site(delay, { table, delay: true });
         walk(value);
       }
+      domain = {};
       actions(node.entry);
       actions(node.exit);
       for (const child of Object.values(node.states ?? {})) state(child);
@@ -456,7 +473,10 @@ export async function exercise(
   source: string,
   inputs: fc.Arbitrary<{ state: unknown; event: unknown }>,
   site: CallSite = {},
-  options: BatteryOptions = {},
+  options: BatteryOptions & {
+    guardSources?: ReadonlyMap<string, { source: string; endowments: string[] }>;
+    witnesses?: Iterable<BatteryInput>;
+  } = {},
   propertyFor: PropertyFor<BatteryInput> = (predicate) => fc.property(inputs, predicate),
   endowments: string[] = [],
   fieldsOf: (table: string) => Column[] | undefined = () => undefined,
@@ -471,6 +491,9 @@ export async function exercise(
   const behaved = behavedShape(site.table, fieldsOf, concernOf, chart);
   const uncharted = unchartedShape(site.table, fieldsOf, concernOf, chart);
   const shape: Shape = role === "handler" ? (value) => handlerShape(value) ?? behaved(value) : validationShape;
+  let admittedCalls = 0;
+  let witnessesTried = 0;
+  let witnessBudgetExhausted = false;
   const advice = new Set<string>();
   const result = (maxFuel: number, error?: string): Exercised => ({
     path,
@@ -480,6 +503,8 @@ export async function exercise(
     delay: site.delay,
     params: site.params,
     runs,
+    ...(site.event ? { event: site.event } : {}),
+    ...(site.guards?.length ? { admittedCalls, witnessesTried, witnessBudgetExhausted } : {}),
     maxFuel,
     error,
     ...(advice.size === 0 ? {} : { advice: [...advice] }),
@@ -533,10 +558,17 @@ export async function exercise(
   const allowedReads = contract?.reads ? new Set(contract.reads) : undefined;
 
   let target: (...args: unknown[]) => unknown;
+  const guards: { call: (...args: unknown[]) => unknown; params: unknown; accepts: boolean }[] = [];
   try {
     await ensureSes();
     const granted = [...new Set(endowments)];
     const undeclared = Object.fromEntries(Object.keys(SAFE_ENDOWMENTS).filter((name) => !granted.includes(name)).map((name) => [name, `${role}: ${name} is not endowed; declare it among the module's endowments`]));
+    for (const { ref, accepts } of site.guards ?? []) {
+      const held = options.guardSources?.get(ref.type);
+      if (!held) throw new Error(`guard ${ref.type} has no declared module`);
+      const call = await evaluateCaged(instrument(held.source), { ...buildEndowments(held.endowments), ...meter.endowments }) as (...args: unknown[]) => unknown;
+      guards.push({ call, params: deepFreeze(structuredClone(ref.params)), accepts });
+    }
     target = await evaluateCaged(instrument(source), { ...buildEndowments(granted), ...meter.endowments }, undeclared) as (...args: unknown[]) => unknown;
   } catch (err) {
     return result(meter.consumed(), said(err));
@@ -547,6 +579,30 @@ export async function exercise(
     return result(0, `${role} source does not end in a function`);
   }
 
+  const admits = (state: unknown, event: unknown) => {
+    for (const guard of guards) {
+      const accepted = guard.call({ context: state, event }, guard.params);
+      if (typeof accepted !== "boolean") throw new Error("machine guard does not return a boolean");
+      if (accepted !== guard.accepts) return false;
+    }
+    return true;
+  };
+  const examples: [BatteryInput][] = [];
+  if (guards.length > 0) {
+    try {
+      for (const input of options.witnesses ?? []) {
+        if (witnessesTried >= (options.witnessLimit ?? 4096)) { witnessBudgetExhausted = true; break; }
+        witnessesTried++;
+        meter.reset();
+        if (admits(deepFreeze(structuredClone(input.state)), deepFreeze(structuredClone(input.event)))) {
+          examples.push([input]);
+          break;
+        }
+      }
+    } catch (err) {
+      return result(meter.consumed(), said(err));
+    }
+  }
   let maxFuel = 0;
   let satisfiedCount = 0;
 
@@ -561,8 +617,12 @@ export async function exercise(
       ? Object.freeze({ ...frozenBase, rows: guardRows(frozenBase.rows, allowedReads) })
       : frozenBase;
     const frozenEvent = deepFreeze(structuredClone(event));
-    const call = (s: unknown, e: unknown) =>
-      site.delay ? target({ context: s, event: e }) : target({ context: s, event: e }, effectiveParams);
+    meter.reset();
+    if (!example && !admits(frozenBase, frozenEvent)) return;
+    const call = (s: unknown, e: unknown) => {
+      if (!example) admittedCalls++;
+      return site.delay ? target({ context: s, event: e }) : target({ context: s, event: e }, effectiveParams);
+    };
 
     if (example?.throws !== undefined) {
       meter.reset();
@@ -692,12 +752,12 @@ export async function exercise(
       checkSample(state, event, params);
       return true;
     }),
-    { numRuns: runs, seed: options.seed ?? SEED },
+    { numRuns: runs, seed: options.seed ?? SEED, examples },
   );
   if (contract?.requires !== undefined && satisfiedCount === 0) {
     return result(maxFuel, "requires was satisfied by 0 inputs; narrow schema bounds or add examples");
   }
-  if (!details.failed) return result(maxFuel);
+  if (!details.failed) return result(maxFuel, guards.length > 0 && admittedCalls === 0 ? `coverage gap: no generated input admitted this guarded call site${witnessBudgetExhausted ? "; deterministic witness budget exhausted" : ""}` : undefined);
   // The module's own words first, and the input it said them on after: a
   // finding a reader has to unwrap a property runner's framing from is a
   // finding they will read as the runner's problem. The counterexample is the
@@ -828,7 +888,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       exercised.push({ path, role, runs: 0, maxFuel: 0, error: said(err) });
       return;
     }
-    const keyOf = (site: CallSite) => JSON.stringify([site.table, site.leaf === true, site.delay === true]);
+    const keyOf = (site: CallSite) => JSON.stringify([site.table, site.leaf === true, site.delay === true, site.filter, site.event, site.origins]);
     const uses = new Map<string, number>();
     for (const site of sites) uses.set(keyOf(site), (uses.get(keyOf(site)) ?? 0) + 1);
     const inputStreams = new Map<string, {
@@ -843,7 +903,7 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
         let stream = inputStreams.get(key);
         if (stream === undefined) {
           inputs = inputsFor(site.table);
-          if (site.leaf) inputs = inputs.map(({ state, event }) => ({
+          if (site.leaf) inputs = machineInputs(inputs, entities[site.table!], site).map(({ state, event }) => ({
             state: { items: [(state as { items: unknown[] }).items[0]] }, event,
           }));
           if (site.delay) inputs = fc.tuple(inputs, fc.boolean()).map(([{ state }, present]) => ({
@@ -863,13 +923,18 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
         exercised.push({ path, role, table: site.table, params: site.params, runs: 0, maxFuel: 0, error: said(err) });
         continue;
       }
+      const guardSources = new Map<string, { source: string; endowments: string[] }>();
+      for (const { ref } of site.guards ?? []) {
+        const guardPath = [...handlers].find((path) => basenameOf(path) === ref.type);
+        if (guardPath) guardSources.set(ref.type, { source: await Deno.readTextFile(new URL(guardPath, appDir)), endowments: shell.endowments?.[guardPath] ?? [] });
+      }
       exercised.push(await exercise(
         path,
         role,
         source,
         inputs,
         site,
-        options,
+        { ...options, guardSources, witnesses: site.leaf && site.table ? machineWitnesses(entities[site.table], site) : [] },
         propertyFor,
         shell.endowments?.[path] ?? [],
         (t) => schema[t]?.fields,
@@ -1568,9 +1633,9 @@ export async function run(args: string[]): Promise<void> {
   // handlers all survive prints the same empty findings as one whose modules
   // were never run, and only the steps each one spent separates them.
   for (const e of exercised) {
-    const where = [e.table === undefined ? "" : `@${e.table}`, e.params === undefined ? "" : ` ${JSON.stringify(e.params)}`].join("");
+    const where = [e.table === undefined ? "" : `@${e.table}`, e.params === undefined ? "" : ` ${JSON.stringify(e.params)}`, e.event === undefined ? "" : ` ${e.event}`].join("");
     console.error(
-      `check-battery: ${e.path} (${e.role}${where}) ${e.runs} run(s), ${e.maxFuel} step(s)${e.error === undefined ? "" : " FAILED"}`,
+      `check-battery: ${e.path} (${e.role}${where}) ${e.runs} run(s), ${e.maxFuel} step(s)${e.admittedCalls === undefined ? "" : `, ${e.admittedCalls} admitted call(s), ${e.witnessesTried} witness(es)${e.witnessBudgetExhausted ? " (budget exhausted)" : ""}`}${e.error === undefined ? "" : " FAILED"}`,
     );
   }
   console.error(`check-battery: ${exercised.length} module(s) exercised; ${findings.length} finding(s).`);

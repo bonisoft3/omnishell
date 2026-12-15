@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UI SDK date range probe</title>
+    <link rel="stylesheet" href="/app.css">
+  </head>
+  <body>
+    <main>
+      <h1>Travel window</h1>
+      <p id="summary">Two dates, inclusive, maximum seven days.</p>
+      <div id="mount" data-ivm-region="travel-window"></div>
+      <p>
+        <ui-button><button id="preset" type="button">Four-night preset</button></ui-button>
+        <button id="remount" type="button">Remount range</button>
+      </p>
+      <button id="outside" type="button">Outside control</button>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

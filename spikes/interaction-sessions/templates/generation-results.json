@@ -1,0 +1,13 @@
+{
+  "sha256": {
+    "template": "eb89bb40ebf892f953e81ef99532b9424b7cb350348dbf0bd303d222f2fa7e5a",
+    "inputMarkup": "3facf7cd1eae0bf34198260156a59051588bc8de75bfea805314fd0cd8fc754b",
+    "outputMarkup": "37566054929b6bcb7146746e22b95bc76585cef078e81ac1fa2e92b1d122f6bd",
+    "config": "703f42954d28094e64d84861985d6fab4b96eda43a3358113f6b4248c8fb19c3"
+  },
+  "options": 3,
+  "machinesUnchanged": 2,
+  "negativeCases": 3,
+  "runtimeAdditions": 0,
+  "slot": "<span class=\"option-mark\">↗</span><span class=\"option-copy\"><strong><span data-text=\"{label}\"></span></strong><small>Explore this collection</small></span>"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "omnishell-react-aria-ssr-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-aria-components": "1.22.1",
+    "esbuild": "0.28.2",
+    "@playwright/test": "1.61.1",
+    "linkedom": "0.18.4"
+  },
+  "scripts": {
+    "test": "node run.mjs --assert",
+    "probe": "node run.mjs"
+  }
+}

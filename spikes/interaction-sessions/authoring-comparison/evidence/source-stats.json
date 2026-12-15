@@ -1,0 +1,266 @@
+{
+  "native": {
+    "files": [
+      {
+        "path": "check.mjs",
+        "bytes": 602,
+        "lines": 11,
+        "extension": ".mjs"
+      },
+      {
+        "path": "mobile-check.mjs",
+        "bytes": 2156,
+        "lines": 33,
+        "extension": ".mjs"
+      },
+      {
+        "path": "shell/design.css",
+        "bytes": 70,
+        "lines": 1,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/handlers/city.js",
+        "bytes": 150,
+        "lines": 2,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/derive.js",
+        "bytes": 1097,
+        "lines": 22,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/flip.js",
+        "bytes": 54,
+        "lines": 2,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/save.js",
+        "bytes": 264,
+        "lines": 6,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/hatches/focus.js",
+        "bytes": 1451,
+        "lines": 27,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/index.html",
+        "bytes": 421,
+        "lines": 1,
+        "extension": ".html"
+      },
+      {
+        "path": "shell/screens/discover.css",
+        "bytes": 13732,
+        "lines": 5,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/screens/discover.html",
+        "bytes": 6683,
+        "lines": 20,
+        "extension": ".html"
+      },
+      {
+        "path": "shell/shell.css",
+        "bytes": 323,
+        "lines": 1,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/shell.json",
+        "bytes": 20801,
+        "lines": 894,
+        "extension": ".json"
+      },
+      {
+        "path": "verify.mjs",
+        "bytes": 3117,
+        "lines": 48,
+        "extension": ".mjs"
+      }
+    ],
+    "totalBytes": 50921,
+    "note": "Includes author build/config/generation code; generated inputs may duplicate source. Not a complexity or safety score."
+  },
+  "sdk": {
+    "files": [
+      {
+        "path": "build.mjs",
+        "bytes": 2586,
+        "lines": 16,
+        "extension": ".mjs"
+      },
+      {
+        "path": "host.js",
+        "bytes": 1090,
+        "lines": 28,
+        "extension": ".js"
+      },
+      {
+        "path": "keyboard-check.mjs",
+        "bytes": 2430,
+        "lines": 47,
+        "extension": ".mjs"
+      },
+      {
+        "path": "package.json",
+        "bytes": 241,
+        "lines": 12,
+        "extension": ".json"
+      },
+      {
+        "path": "serve.mjs",
+        "bytes": 1018,
+        "lines": 15,
+        "extension": ".mjs"
+      },
+      {
+        "path": "shell/design.css",
+        "bytes": 0,
+        "lines": 1,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/handlers/fold.js",
+        "bytes": 1115,
+        "lines": 18,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/genre.js",
+        "bytes": 136,
+        "lines": 2,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/reset.js",
+        "bytes": 203,
+        "lines": 2,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/save.js",
+        "bytes": 232,
+        "lines": 6,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/handlers/view.js",
+        "bytes": 144,
+        "lines": 2,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/hatches/sdk.js",
+        "bytes": 548350,
+        "lines": 17024,
+        "extension": ".js"
+      },
+      {
+        "path": "shell/index.html",
+        "bytes": 390,
+        "lines": 2,
+        "extension": ".html"
+      },
+      {
+        "path": "shell/screens/home.css",
+        "bytes": 14997,
+        "lines": 5,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/screens/home.html",
+        "bytes": 6799,
+        "lines": 25,
+        "extension": ".html"
+      },
+      {
+        "path": "shell/shell.css",
+        "bytes": 482,
+        "lines": 2,
+        "extension": ".css"
+      },
+      {
+        "path": "shell/shell.json",
+        "bytes": 5565,
+        "lines": 1,
+        "extension": ".json"
+      },
+      {
+        "path": "verify.mjs",
+        "bytes": 4632,
+        "lines": 77,
+        "extension": ".mjs"
+      }
+    ],
+    "totalBytes": 590410,
+    "note": "Includes author build/config/generation code; generated inputs may duplicate source. Not a complexity or safety score."
+  },
+  "react": {
+    "files": [
+      {
+        "path": "build.mjs",
+        "bytes": 484,
+        "lines": 18,
+        "extension": ".mjs"
+      },
+      {
+        "path": "index.html",
+        "bytes": 490,
+        "lines": 3,
+        "extension": ".html"
+      },
+      {
+        "path": "package.json",
+        "bytes": 635,
+        "lines": 27,
+        "extension": ".json"
+      },
+      {
+        "path": "playwright.config.js",
+        "bytes": 245,
+        "lines": 9,
+        "extension": ".js"
+      },
+      {
+        "path": "serve.mjs",
+        "bytes": 967,
+        "lines": 30,
+        "extension": ".mjs"
+      },
+      {
+        "path": "src/events.json",
+        "bytes": 2331,
+        "lines": 11,
+        "extension": ".json"
+      },
+      {
+        "path": "src/main.jsx",
+        "bytes": 23737,
+        "lines": 654,
+        "extension": ".jsx"
+      },
+      {
+        "path": "src/style.css",
+        "bytes": 29269,
+        "lines": 1692,
+        "extension": ".css"
+      },
+      {
+        "path": "tests/app.spec.js",
+        "bytes": 6447,
+        "lines": 111,
+        "extension": ".js"
+      }
+    ],
+    "totalBytes": 64605,
+    "note": "Includes author build/config/generation code; generated inputs may duplicate source. Not a complexity or safety score."
+  }
+}

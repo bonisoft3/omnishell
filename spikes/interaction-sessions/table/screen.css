@@ -1,0 +1,4 @@
+.screen { font-family: system-ui, sans-serif; max-width: 48rem; }
+button[aria-pressed="true"] { font-weight: 700; }
+td, th { padding: .25rem .5rem; text-align: left; }
+.empty td { font-style: italic; }

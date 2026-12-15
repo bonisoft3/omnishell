@@ -1,0 +1,8 @@
+{
+  "name": "omnishell-bootstrap-probe",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test probe.test.mjs"},
+  "dependencies": {"bootstrap": "5.3.8"},
+  "devDependencies": {"@playwright/test": "1.61.1"}
+}

@@ -1,0 +1,248 @@
+{
+  "patched": true,
+  "stable": false,
+  "applied": [
+    "LiveAnnouncer.mjs",
+    "useComboBox.mjs",
+    "useComboBoxState.mjs"
+  ],
+  "cases": {
+    "early": {
+      "before": {
+        "value": "Cirr",
+        "highlight": null
+      },
+      "choice": "",
+      "writes": [],
+      "trace": [
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cir",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "Cir",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:42116:15\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14497:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at http://127.0.0.1:53065/browser.bundle.js:44851:39\n  at onScroll (http://127.0.0.1:53065/browser.bundle.js:44678:27)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at http://127.0.0.1:53065/browser.bundle.js:44851:39\n  at onScroll (http://127.0.0.1:53065/browser.bundle.js:44678:27)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": "cirrus",
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at navigateToKey (http://127.0.0.1:53065/browser.bundle.js:41847:15)\n  at arrowDown (http://127.0.0.1:53065/browser.bundle.js:41864:9)\n  at http://127.0.0.1:53065/browser.bundle.js:38566:26\n  at http://127.0.0.1:53065/browser.bundle.js:38596:7\n  at http://127.0.0.1:53065/browser.bundle.js:38464:5\n  at http://127.0.0.1:53065/browser.bundle.js:36033:73\n  at http://127.0.0.1:53065/browser.bundle.js:36033:73\n  at http://127.0.0.1:53065/browser.bundle.js:38464:5"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": "cirrus",
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at http://127.0.0.1:53065/browser.bundle.js:44851:39\n  at onScroll (http://127.0.0.1:53065/browser.bundle.js:44678:27)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at http://127.0.0.1:53065/browser.bundle.js:44851:39\n  at onScroll (http://127.0.0.1:53065/browser.bundle.js:44678:27)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "enter",
+          "open": true,
+          "focused": true,
+          "key": null,
+          "selected": null,
+          "value": "Cirr",
+          "collection": [
+            "cirrus"
+          ]
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at Object.commit (http://127.0.0.1:53065/browser.bundle.js:47717:12)\n  at Enter (http://127.0.0.1:53065/browser.bundle.js:47200:15)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at commitSelection (http://127.0.0.1:53065/browser.bundle.js:47699:7)\n  at commitValue (http://127.0.0.1:53065/browser.bundle.js:47711:7)\n  at http://127.0.0.1:53065/browser.bundle.js:44851:39\n  at onScroll (http://127.0.0.1:53065/browser.bundle.js:44678:27)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        }
+      ],
+      "errors": []
+    },
+    "ordinary": {
+      "before": {
+        "value": "Cirr",
+        "highlight": "react-aria-_country-j1-R_2H1_-option-cirrus"
+      },
+      "choice": "cirrus",
+      "writes": [
+        {
+          "key": "j1",
+          "changes": {
+            "choice": "cirrus"
+          }
+        }
+      ],
+      "trace": [
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirr",
+          "lastValue": "",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:42116:15\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14497:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": "cirrus",
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at navigateToKey (http://127.0.0.1:53065/browser.bundle.js:41847:15)\n  at arrowDown (http://127.0.0.1:53065/browser.bundle.js:41864:9)\n  at http://127.0.0.1:53065/browser.bundle.js:38566:26\n  at http://127.0.0.1:53065/browser.bundle.js:38596:7\n  at http://127.0.0.1:53065/browser.bundle.js:38464:5\n  at http://127.0.0.1:53065/browser.bundle.js:36033:73\n  at http://127.0.0.1:53065/browser.bundle.js:36033:73\n  at http://127.0.0.1:53065/browser.bundle.js:38464:5"
+        },
+        {
+          "kind": "enter",
+          "open": true,
+          "focused": true,
+          "key": "cirrus",
+          "selected": null,
+          "value": "Cirr",
+          "collection": [
+            "cirrus"
+          ]
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": "cirrus",
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at onOpenChange (http://127.0.0.1:53065/browser.bundle.js:47575:34)\n  at http://127.0.0.1:53065/browser.bundle.js:37692:17\n  at Object.close (http://127.0.0.1:53065/browser.bundle.js:45619:5)\n  at http://127.0.0.1:53065/browser.bundle.js:47620:18\n  at http://127.0.0.1:53065/browser.bundle.js:47644:102\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        },
+        {
+          "kind": "input-effect-clear",
+          "inputValue": "Cirrus",
+          "lastValue": "Cirr",
+          "key": null
+        },
+        {
+          "kind": "setFocusedKey",
+          "before": null,
+          "after": null,
+          "stack": "Error\n  at Object.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43126:111)\n  at _$4a07ac835f260f78$export$6c8a5aaad13c9852.setFocusedKey (http://127.0.0.1:53065/browser.bundle.js:43204:65)\n  at http://127.0.0.1:53065/browser.bundle.js:47647:24\n  at commitHookEffectListMount (http://127.0.0.1:53065/browser.bundle.js:12626:28)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14387:27)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)\n  at commitPassiveMountOnFiber (http://127.0.0.1:53065/browser.bundle.js:14381:11)\n  at recursivelyTraversePassiveMountEffects (http://127.0.0.1:53065/browser.bundle.js:14365:11)"
+        }
+      ],
+      "errors": []
+    }
+  }
+}

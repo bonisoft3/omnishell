@@ -1,0 +1,117 @@
+- link "AFTERHOURS®":
+  - /url: /
+- button "Your weekend, 0 saved events": ♡ Your weekend 0
+- main:
+  - region "Less scrolling. More feeling.":
+    - text: THE WEEKEND EDIT / 18—20 JUNE
+    - heading "Less scrolling. More feeling." [level=1]
+    - paragraph: Good music. Your people. Somewhere new. Find a night that stays with you.
+    - link "Find your frequency ↗":
+      - /url: /#discover
+  - text: 8 UNMISSABLE SETS ✳ 3 CITIES ✳ ONE VERY GOOD WEEKEND ✳ FOLLOW THE SOUND
+  - region "Find your next good night.":
+    - paragraph: THE LINEUP
+    - heading "Find your next good night." [level=2]
+    - paragraph:
+      - strong: "8"
+      - text: events to get into
+    - searchbox "Search artists or events"
+    - text: Choose a city
+    - combobox "Choose a city"
+    - button "Show cities": ⌄
+    - button "Electronic"
+    - button "Global"
+    - button "Indie"
+    - button "Jazz"
+    - button "Reset ↺"
+    - article:
+      - text: Fri 18 Jun 01 Midnight Orbit AFTERHOURS PRESENTS / LIVE
+      - button "View Midnight Orbit event details"
+      - 'button "Save event: Midnight Orbit"': ♡
+      - text: Electronic €28
+      - button "Midnight Orbit ↗":
+        - heading "Midnight Orbit" [level=3]
+        - text: ↗
+      - paragraph: After the satellites
+      - paragraph: Lisbon · Armazém 8
+      - text: Fri 18 Jun 23:00
+    - article:
+      - text: Fri 18 Jun 02 Velvet Static AFTERHOURS PRESENTS / LIVE
+      - button "View Velvet Static event details"
+      - 'button "Save event: Velvet Static"': ♡
+      - text: Indie €18
+      - button "Velvet Static ↗":
+        - heading "Velvet Static" [level=3]
+        - text: ↗
+      - paragraph: Beautiful noise
+      - paragraph: Porto · Maus Hábitos
+      - text: Fri 18 Jun 21:30
+    - article:
+      - text: Sat 19 Jun 03 Nina Sol AFTERHOURS PRESENTS / LIVE
+      - button "View Nina Sol event details"
+      - 'button "Save event: Nina Sol"': ♡
+      - text: Jazz €22
+      - button "Nina Sol ↗":
+        - heading "Nina Sol" [level=3]
+        - text: ↗
+      - paragraph: Golden hour sessions
+      - paragraph: Lisbon · Miradouro Social
+      - text: Sat 19 Jun 19:00
+    - article:
+      - text: Sat 19 Jun 04 Concrete Garden AFTERHOURS PRESENTS / LIVE
+      - button "View Concrete Garden event details"
+      - 'button "Save event: Concrete Garden"': ♡
+      - text: Electronic €32
+      - button "Concrete Garden ↗":
+        - heading "Concrete Garden" [level=3]
+        - text: ↗
+      - paragraph: Nothing stays still
+      - paragraph: Berlin · Kraftwerk Annex
+      - text: Sat 19 Jun 23:30
+    - article:
+      - text: Sat 19 Jun 05 The Small Hours AFTERHOURS PRESENTS / LIVE
+      - button "View The Small Hours event details"
+      - 'button "Save event: The Small Hours"': ♡
+      - text: Indie €20
+      - button "The Small Hours ↗":
+        - heading "The Small Hours" [level=3]
+        - text: ↗
+      - paragraph: Songs for strangers
+      - paragraph: Porto · Casa da Música Studio
+      - text: Sat 19 Jun 20:00
+    - article:
+      - text: Sun 20 Jun 06 Blue Room Collective AFTERHOURS PRESENTS / LIVE
+      - button "View Blue Room Collective event details"
+      - 'button "Save event: Blue Room Collective"': ♡
+      - text: Jazz €24
+      - button "Blue Room Collective ↗":
+        - heading "Blue Room Collective" [level=3]
+        - text: ↗
+      - paragraph: The Sunday stretch
+      - paragraph: Berlin · Silent Green
+      - text: Sun 20 Jun 17:00
+    - article:
+      - text: Sun 20 Jun 07 Casa Ritmo AFTERHOURS PRESENTS / LIVE
+      - button "View Casa Ritmo event details"
+      - 'button "Save event: Casa Ritmo"': ♡
+      - text: Global €16
+      - button "Casa Ritmo ↗":
+        - heading "Casa Ritmo" [level=3]
+        - text: ↗
+      - paragraph: Everybody moves
+      - paragraph: Lisbon · Doca Club
+      - text: Sun 20 Jun 18:30
+    - article:
+      - text: Sun 20 Jun 08 Terra Nova AFTERHOURS PRESENTS / LIVE
+      - button "View Terra Nova event details"
+      - 'button "Save event: Terra Nova"': ♡
+      - text: Global €14
+      - button "Terra Nova ↗":
+        - heading "Terra Nova" [level=3]
+        - text: ↗
+      - paragraph: New roots
+      - paragraph: Porto · Jardim Sessions
+      - text: Sun 20 Jun 16:00
+  - text: AFTERHOURS®
+  - paragraph: The best plans start with a feeling.
+  - text: GO OUT. GET INTO IT. ↗

@@ -1,0 +1,15 @@
+{
+  "cue": "cue version v0.18.0",
+  "schemaSha256": "c0daebc240a4fee630c239a69b742eb2c1cb8442744c226584c19a717f33dd22",
+  "publishedMachineVet": true,
+  "legacyReducerRejected": true,
+  "invalidAuthorsRejected": [
+    "duplicateId",
+    "duplicateLabel",
+    "unknownValue",
+    "unsafeId",
+    "reservedEntity",
+    "reservedField",
+    "tooMany"
+  ]
+}

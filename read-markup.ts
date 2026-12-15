@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // omnishell markup projection: what one app's screens SAY, as JSON.
 //
 //   omnishell read markup <appDir>
@@ -63,6 +64,7 @@
 // the run exits 1 having printed nothing: a partial projection would be read
 // as an app whose screens say less than they do.
 
+import { screenShortcuts } from "./interpreter/screen-shortcuts.js";
 import { parseHTML } from "npm:linkedom@0.18.15";
 import { markupViolations } from "./interpreter/markup.js";
 import { flagBindings, machineRegions, resolveMachineMarkup, scanScreen, screenAccess, type ScreenControl, type ScreenRead, type ScreenWrite } from "./interpreter/lint.ts";
@@ -98,6 +100,7 @@ const said = (err: unknown) => err instanceof Error ? err.message : String(err);
  * rather than null where the markup states nothing, so a reader can tell "no
  * data-filter" from "a filter that parsed to nothing". */
 export function projectScreen(html: string, actors: Record<string, unknown> = {}, screen = ""): ScreenProjection {
+  if (/\bshortcut\b/i.test(html)) screenShortcuts(parseHTML(html).document);
   html = resolveMachineMarkup(html, actors, screen);
   const { handlers, adapters } = scanScreen(html);
   const { reads, writes, controls } = screenAccess(html);
@@ -303,6 +306,12 @@ export function selfTest(): { failures: string[] } {
   ]);
   // pronto vets a control against the field it submits from here alone: a
   // nameless control submits nothing, and a date's min is no number.
+  check("named native widgets expose form controls", projectScreen(
+    '<form data-action="create" data-entity="job"><ui-select name="person" required></ui-select><ui-date-picker name="start"></ui-date-picker></form>',
+  ).controls, [
+    { table: "job", name: "person", type: "select", required: true },
+    { table: "job", name: "start", type: "date", required: false },
+  ]);
   check("a form's controls", controls, [
     { table: "game", name: "minute", type: "number", required: true, min: 0, max: 120, step: 1 },
     { table: "game", name: "note", type: "text", required: false, maxlength: 80 },

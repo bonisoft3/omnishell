@@ -1,0 +1,48 @@
+{
+  "method": "TypeScript parsed syntax tokens excluding trivia; esbuild formatted nonempty lines, not source physical lines. HTML inventory recurses template content.",
+  "sources": {
+    "published/store.js": {
+      "tokens": 1781,
+      "formattedLines": 86
+    },
+    "published/leaves.js": {
+      "tokens": 556,
+      "formattedLines": 15
+    },
+    "published/browser.js": {
+      "tokens": 700,
+      "formattedLines": 50
+    },
+    "published/screen.js": {
+      "tokens": 95,
+      "formattedLines": 9
+    },
+    "native/engine.js": {
+      "tokens": 1736,
+      "formattedLines": 77
+    },
+    "native/transforms.js": {
+      "tokens": 678,
+      "formattedLines": 77
+    },
+    "native/browser.jsx": {
+      "tokens": 1445,
+      "formattedLines": 119
+    }
+  },
+  "baselines": {
+    "combobox": {
+      "regions": 2,
+      "machines": 0,
+      "formDefinitions": 1,
+      "dataKey": 0
+    },
+    "command": {
+      "regions": 4,
+      "machines": 1,
+      "formDefinitions": 10,
+      "dataKey": 1,
+      "renderedFormsAtSixOptions": 35
+    }
+  }
+}

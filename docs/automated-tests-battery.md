@@ -61,7 +61,22 @@ quotes. A handler runs once per call site the screens state — a chart's
 literal params are a third argument, so each distinct set is its own run — and
 a validation against the rows its declared edges reach.
 
-Call sites of one module with the same region share seeded input draws.
+Machine leaves retain their declared event selector and literal equality read
+filters. DOM ID templates supply possible event origins; keyboard inputs include
+keys and modifiers. A guarded action runs only when its guard accepts and earlier
+candidates refuse, with those predicates confined and metered too. Seed rows and
+deterministic schema/event witnesses seek an admitted call before random draws.
+The witness search stops after 4,096 candidates per call site. A run reports
+its admitted calls, witnesses tried and budget exhaustion, and fails with a
+coverage gap if no witness or random draw admits the call. Literal equality
+filters support string, bool, int32 and double fields; unsupported or invalid
+literals fail. Seed rows must satisfy their declared primitive and shape bounds.
+The witness search does not prove reachability: independently drawn projections
+can satisfy field shapes without satisfying the maintained store's cross-field
+invariants. Generated mutation-interleaving tests must exercise those invariants
+through the actual store and machine.
+
+Call sites of one module with the same region, read filter and event domain share seeded input draws.
 Their RNG positions reconstruct shrink contexts when a predicate fails,
 without retaining those contexts for successful draws. Each call site still
 runs every draw in its own compartment with its own literal params. A region's draw cache is released

@@ -1,0 +1,74 @@
+{
+  "cases": {
+    "Country/reference": {
+      "writes": [
+        "cirrus",
+        null,
+        "cirrus",
+        "atlas"
+      ],
+      "value": "Atlas",
+      "focused": true,
+      "outputCount": 4
+    },
+    "Country/candidate": {
+      "writes": [
+        "cirrus",
+        null,
+        "cirrus",
+        "atlas"
+      ],
+      "value": "Atlas",
+      "focused": true,
+      "outputCount": 4
+    },
+    "Assignee/reference": {
+      "writes": [
+        "linus",
+        null,
+        "linus",
+        "ada"
+      ],
+      "value": "Ada Lovelace",
+      "focused": true,
+      "outputCount": 4
+    },
+    "Assignee/candidate": {
+      "writes": [
+        "linus",
+        null,
+        "linus",
+        "ada"
+      ],
+      "value": "Ada Lovelace",
+      "focused": true,
+      "outputCount": 4
+    },
+    "Timezone/reference": {
+      "writes": [
+        "tokyo",
+        null,
+        "tokyo",
+        "berlin"
+      ],
+      "value": "Berlin",
+      "focused": true,
+      "outputCount": 4
+    },
+    "Timezone/candidate": {
+      "writes": [
+        "tokyo",
+        null,
+        "tokyo",
+        "berlin"
+      ],
+      "value": "Berlin",
+      "focused": true,
+      "outputCount": 4
+    }
+  },
+  "errors": [],
+  "nativeMutationsAndComposition": true,
+  "passed": true,
+  "finalDom": "1 option available.\n3 options available.\n1 option available.\n3 options available.\n1 option available.\n3 options available.\nShipping country▼\nAtlas\nBoreal\nCirrus"
+}

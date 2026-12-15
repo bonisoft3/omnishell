@@ -1,0 +1,162 @@
+- link "Skip to events":
+  - /url: "#lineup"
+- banner:
+  - link "AFTERHOURS home":
+    - /url: "#"
+    - text: afterhours
+  - navigation "Main navigation":
+    - button "Discover" [pressed]
+    - button "My weekend 0":
+      - img
+      - text: My weekend 0
+  - 'button "Choose city: All cities"':
+    - img
+    - text: All cities
+    - img
+- main:
+  - region "Less scrolling. More feeling.":
+    - text: THE WEEKEND EDIT NO. 018
+    - heading "Less scrolling. More feeling." [level=1]
+    - paragraph: For the nights that turn into stories. Find your sound. Make a little room for the unexpected.
+    - link "Find your night":
+      - /url: "#lineup"
+      - text: Find your night
+      - img
+    - text: 18—20 JUNE 3 CITIES. 8 REASONS TO GO OUT. SOUND GOOD?
+    - img
+    - text: GO OUT. TUNE IN. A LITTLE LOUDER. A LITTLE LATER.
+  - region "On the radar. 8":
+    - text: YOUR NEXT “YOU HAD TO BE THERE”
+    - heading "On the radar. 8" [level=2]
+    - button "All sounds" [pressed]
+    - button "Electronic"
+    - button "Indie"
+    - button "Jazz"
+    - button "Global"
+    - img
+    - textbox "Search artists or events":
+      - /placeholder: An artist, a night, a feeling…
+    - text: 8 events to get out for
+    - img
+    - text: 18—20 JUN
+    - article:
+      - button "View Midnight Orbit details":
+        - text: Meet your night
+        - img
+      - text: Electronic
+      - button "Save Midnight Orbit":
+        - img
+      - text: Fri 18 Jun 23:00
+      - button "Midnight Orbit":
+        - text: Midnight Orbit
+        - img
+      - paragraph: After the satellites
+      - img
+      - text: Armazém 8 Lisbon €28
+    - article:
+      - button "View Velvet Static details":
+        - text: Meet your night
+        - img
+      - text: Indie
+      - button "Save Velvet Static":
+        - img
+      - text: Fri 18 Jun 21:30
+      - button "Velvet Static":
+        - text: Velvet Static
+        - img
+      - paragraph: Beautiful noise
+      - img
+      - text: Maus Hábitos Porto €18
+    - article:
+      - button "View Nina Sol details":
+        - text: Meet your night
+        - img
+      - text: Jazz
+      - button "Save Nina Sol":
+        - img
+      - text: Sat 19 Jun 19:00
+      - button "Nina Sol":
+        - text: Nina Sol
+        - img
+      - paragraph: Golden hour sessions
+      - img
+      - text: Miradouro Social Lisbon €22
+    - article:
+      - button "View Concrete Garden details":
+        - text: Meet your night
+        - img
+      - text: Electronic
+      - button "Save Concrete Garden":
+        - img
+      - text: Sat 19 Jun 23:30
+      - button "Concrete Garden":
+        - text: Concrete Garden
+        - img
+      - paragraph: Nothing stays still
+      - img
+      - text: Kraftwerk Annex Berlin €32
+    - article:
+      - button "View The Small Hours details":
+        - text: Meet your night
+        - img
+      - text: Indie
+      - button "Save The Small Hours":
+        - img
+      - text: Sat 19 Jun 20:00
+      - button "The Small Hours":
+        - text: The Small Hours
+        - img
+      - paragraph: Songs for strangers
+      - img
+      - text: Casa da Música Studio Porto €20
+    - article:
+      - button "View Blue Room Collective details":
+        - text: Meet your night
+        - img
+      - text: Jazz
+      - button "Save Blue Room Collective":
+        - img
+      - text: Sun 20 Jun 17:00
+      - button "Blue Room Collective":
+        - text: Blue Room Collective
+        - img
+      - paragraph: The Sunday stretch
+      - img
+      - text: Silent Green Berlin €24
+    - article:
+      - button "View Casa Ritmo details":
+        - text: Meet your night
+        - img
+      - text: Global
+      - button "Save Casa Ritmo":
+        - img
+      - text: Sun 20 Jun 18:30
+      - button "Casa Ritmo":
+        - text: Casa Ritmo
+        - img
+      - paragraph: Everybody moves
+      - img
+      - text: Doca Club Lisbon €16
+    - article:
+      - button "View Terra Nova details":
+        - text: Meet your night
+        - img
+      - text: Global
+      - button "Save Terra Nova":
+        - img
+      - text: Sun 20 Jun 16:00
+      - button "Terra Nova":
+        - text: Terra Nova
+        - img
+      - paragraph: New roots
+      - img
+      - text: Jardim Sessions Porto €14
+    - text: YOU BRING THE PEOPLE. WE’LL BRING THE POSSIBILITIES.
+  - text: YOUR WEEKEND IS CALLING
+  - heading "Be there. Feel something." [level=2]
+  - paragraph: No endless feeds. No algorithmic rabbit holes. Just good music, in good rooms, with good people.
+- contentinfo:
+  - link "afterhours":
+    - /url: "#"
+  - text: A GOOD REASON TO GO OUT.
+- status

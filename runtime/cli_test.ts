@@ -58,7 +58,7 @@ Deno.test("the runtime image's tree holds everything its entry points import", a
   const image = await Deno.makeTempDir({ prefix: "omnishell image " });
   try {
     for (const glob of globs) {
-      for await (const file of expandGlob(glob, { root: terminal, includeDirs: false })) {
+      for await (const file of expandGlob(glob, { root: terminal, includeDirs: false, exclude: ["**/node_modules/**", "**/node_modules"] })) {
         const rel = file.path.slice(terminal.length);
         await Deno.mkdir(join(image, dirname(rel)), { recursive: true });
         await Deno.copyFile(file.path, join(image, rel));

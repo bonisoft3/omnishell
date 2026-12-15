@@ -1,0 +1,1 @@
+({ row, html }) => html`<div class="player-summary"><strong class="player-name">${row.name.toUpperCase()}</strong><span class="goal-count">${row.goals} ${row.goals === 1 ? 'goal' : 'goals'}</span>${row.goals >= 2 ? html`<em class="leader-badge">Leader</em>` : ''}</div>`

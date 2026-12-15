@@ -1,0 +1,1 @@
+import{ef as o}from"./chunk-ZHHXVHV4.js";var a=e=>()=>o(e.parentElement?.closest("ui-toolbar"))?.api.internal.scopeIn(!!e.parentElement?.closest('ui-toolbar-group[disabled]:not([disabled="false"])'));export{a};

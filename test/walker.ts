@@ -29,6 +29,7 @@ export type Arrow = { state: string; key: string; index: number; to?: string };
 type TraceEntry = Arrow & { region?: unknown; field?: string };
 
 export type WalkHarness = {
+  explore?(): Promise<void>;
   /** Deliver one event: dispatch `type` (bubbling) on the element `from`
    * names, on the machine's region when `from` is absent — or synthesize,
    * for keys the DOM never dispatches (`refused`). `init` carries the leaves
@@ -586,6 +587,7 @@ export async function walkMachine(
   };
   (globalThis as Record<string, unknown>).__prontoMachineTrace = trace;
   try {
+    await harness.explore?.();
     // `written`, where given, is the attempt driving guarded arrows by the
     // row their guards name: each write is recorded with what it replaced.
     const deliver = async (s: Stimulus, written?: Record<string, unknown>[]) => {

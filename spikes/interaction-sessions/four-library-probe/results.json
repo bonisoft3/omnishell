@@ -1,0 +1,44 @@
+{
+  "browser": "149.0.7827.55",
+  "results": [
+    {
+      "name": "lion",
+      "reactModules": [],
+      "checks": {
+        "plain browser selection": "pass",
+        "OmniShell mount": "Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy \"lit-html\" disallowed."
+      }
+    },
+    {
+      "name": "spectrum",
+      "reactModules": [],
+      "checks": {
+        "plain browser selection": "pass",
+        "OmniShell mount": "Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy \"lit-html\" disallowed."
+      }
+    },
+    {
+      "name": "elix",
+      "reactModules": [],
+      "checks": {
+        "plain browser selection": "pass",
+        "OmniShell mount": "This document requires 'TrustedHTML' assignment and no 'default' policy for 'TrustedHTML' has been defined. The action has been blocked."
+      }
+    },
+    {
+      "name": "basecoat",
+      "reactModules": [],
+      "checks": {
+        "plain browser selection": "pass",
+        "OmniShell mount": "pass",
+        "draft and keyboard commit": "pass",
+        "external admission without echo": "pass",
+        "live rename and reorder": "pass",
+        "new live option and disabled selection": "pass",
+        "active removal": "pass",
+        "navigation and single remount commit": "pass",
+        "host page errors": "pass"
+      }
+    }
+  ]
+}

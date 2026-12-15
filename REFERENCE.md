@@ -261,6 +261,12 @@ bucket first, and the row carries only the resulting key. Validation is the
 platform's: the native constraint attributes the compiler derived from the same
 CEL that became the SQL check, with the message as markup beside the field.
 
+A `<button type="button" data-file-choose="photo">` opens the same form's
+`<input type="file" name="photo">` on trusted activation. The input must
+declare `data-upload` or `data-image-file`. A selection, preview or cancellation
+is transient. Only submission contributes a value to the mutation. Replaying a
+row needs neither the picker nor the original file.
+
 A file input carrying `data-image-file` contributes a JPEG data URL to its
 named field. The form provides an image with `data-file-preview`, a button
 with `data-file-remove`, and a localized `data-file-error` element. The

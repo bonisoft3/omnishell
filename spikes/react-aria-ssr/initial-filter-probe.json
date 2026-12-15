@@ -1,0 +1,88 @@
+{
+  "versions": {
+    "react": "19.3.1",
+    "reactAria": "1.22.1"
+  },
+  "bundle": {
+    "bytes": 878659,
+    "gzip": 277065
+  },
+  "checks": {
+    "serverAccessible": {
+      "pass": true
+    },
+    "earlyType": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "Cir",
+        "caret": [
+          0,
+          3
+        ],
+        "writes": 0
+      }
+    },
+    "earlyClear": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "",
+        "caret": [
+          0,
+          0
+        ],
+        "writes": 0
+      }
+    },
+    "earlyFilter": {
+      "pass": false,
+      "error": "expect(locator).toHaveCount(expected) failed\n\nLocator:  getByRole('option')\nExpected: 1\nReceived: 3\nTimeout:  5000ms\n\nCall log:\n  - Expect \"to.have.count\" with timeout 5000ms\n  - waiting for getByRole('option')\n    14 × locator resolved to 3 elements\n       - unexpected value \"3\"\n",
+      "errors": []
+    },
+    "selection": {
+      "pass": true
+    },
+    "refuse-revision": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR revision mismatch",
+        "  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:107:59941)\n  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:51278/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:51278/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:51278/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-snapshot": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR snapshot mismatch",
+        "  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:107:60041)\n  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:51278/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:51278/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:51278/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-markup": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR markup mismatch",
+        "  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:107:60167)\n  at Object.admit (http://127.0.0.1:51278/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:51278/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:51278/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:51278/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    }
+  }
+}

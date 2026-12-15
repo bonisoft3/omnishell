@@ -1,0 +1,718 @@
+[
+  {
+    "name": "destination:casa-brisa:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "casa-brisa",
+      "owner": "filters",
+      "label": "Comporta",
+      "order": 0,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:casa-brisa:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "casa-brisa",
+      "owner": "filters",
+      "label": "Comporta",
+      "order": 0,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:maison-sel:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "maison-sel",
+      "owner": "filters",
+      "label": "Cap Corse",
+      "order": 1,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:maison-sel:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "maison-sel",
+      "owner": "filters",
+      "label": "Cap Corse",
+      "order": 1,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:corte-oliva:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "corte-oliva",
+      "owner": "filters",
+      "label": "Crete",
+      "order": 2,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:corte-oliva:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "corte-oliva",
+      "owner": "filters",
+      "label": "Crete",
+      "order": 2,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:finca-luz:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "finca-luz",
+      "owner": "filters",
+      "label": "Costa Brava",
+      "order": 3,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:finca-luz:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "finca-luz",
+      "owner": "filters",
+      "label": "Costa Brava",
+      "order": 3,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:aera-house:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "aera-house",
+      "owner": "filters",
+      "label": "Mykonos",
+      "order": 4,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:aera-house:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "aera-house",
+      "owner": "filters",
+      "label": "Mykonos",
+      "order": 4,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:masseria-nova:remove-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "masseria-nova",
+      "owner": "filters",
+      "label": "Puglia",
+      "order": 5,
+      "disabled": false
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "destination:masseria-nova:disable-before-commit",
+    "kind": "combobox",
+    "spec": {
+      "name": "destination",
+      "kind": "combobox",
+      "label": "Destination",
+      "messages": {
+        "label": "destination_label",
+        "open": "destination_open",
+        "empty": "destination_empty"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_destination_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "places"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "destination"
+      },
+      "optionPrefix": "destination-option-",
+      "views": {
+        "options": "interaction_destination_options"
+      }
+    },
+    "target": {
+      "id": "masseria-nova",
+      "owner": "filters",
+      "label": "Puglia",
+      "order": 5,
+      "disabled": false
+    },
+    "mutation": "disable",
+    "arrows": 0,
+    "expected": ""
+  },
+  {
+    "name": "amenities:pool:remove-anchor-before-range",
+    "kind": "multiselect",
+    "spec": {
+      "groups": [
+        "Outdoors",
+        "Comfort"
+      ],
+      "name": "amenities",
+      "kind": "multiselect",
+      "label": "Amenities",
+      "messages": {
+        "groups": {
+          "Outdoors": "outdoors_label",
+          "Comfort": "comfort_label"
+        },
+        "label": "amenities_label"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_amenities_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "features"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "amenities"
+      },
+      "optionPrefix": "amenities-option-",
+      "views": {
+        "groups": {
+          "interaction_amenities_group0": "Outdoors",
+          "interaction_amenities_group1": "Comfort"
+        },
+        "chips": "interaction_amenities_chips"
+      }
+    },
+    "target": {
+      "id": "pool",
+      "owner": "filters",
+      "label": "Pool",
+      "order": 0,
+      "disabled": false,
+      "group": "Outdoors",
+      "groupOrder": 0
+    },
+    "mutation": "remove",
+    "arrows": 0,
+    "rangeKey": "ArrowDown",
+    "expected": [
+      "pool"
+    ]
+  },
+  {
+    "name": "amenities:ocean-view:remove-anchor-before-range",
+    "kind": "multiselect",
+    "spec": {
+      "groups": [
+        "Outdoors",
+        "Comfort"
+      ],
+      "name": "amenities",
+      "kind": "multiselect",
+      "label": "Amenities",
+      "messages": {
+        "groups": {
+          "Outdoors": "outdoors_label",
+          "Comfort": "comfort_label"
+        },
+        "label": "amenities_label"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_amenities_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "features"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "amenities"
+      },
+      "optionPrefix": "amenities-option-",
+      "views": {
+        "groups": {
+          "interaction_amenities_group0": "Outdoors",
+          "interaction_amenities_group1": "Comfort"
+        },
+        "chips": "interaction_amenities_chips"
+      }
+    },
+    "target": {
+      "id": "ocean-view",
+      "owner": "filters",
+      "label": "Ocean view",
+      "order": 1,
+      "disabled": false,
+      "group": "Outdoors",
+      "groupOrder": 0
+    },
+    "mutation": "remove",
+    "arrows": 1,
+    "rangeKey": "ArrowUp",
+    "expected": [
+      "ocean-view"
+    ]
+  },
+  {
+    "name": "amenities:breakfast:remove-anchor-before-range",
+    "kind": "multiselect",
+    "spec": {
+      "groups": [
+        "Outdoors",
+        "Comfort"
+      ],
+      "name": "amenities",
+      "kind": "multiselect",
+      "label": "Amenities",
+      "messages": {
+        "groups": {
+          "Outdoors": "outdoors_label",
+          "Comfort": "comfort_label"
+        },
+        "label": "amenities_label"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_amenities_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "features"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "amenities"
+      },
+      "optionPrefix": "amenities-option-",
+      "views": {
+        "groups": {
+          "interaction_amenities_group0": "Outdoors",
+          "interaction_amenities_group1": "Comfort"
+        },
+        "chips": "interaction_amenities_chips"
+      }
+    },
+    "target": {
+      "id": "breakfast",
+      "owner": "filters",
+      "label": "Breakfast",
+      "order": 2,
+      "disabled": false,
+      "group": "Comfort",
+      "groupOrder": 1
+    },
+    "mutation": "remove",
+    "arrows": 2,
+    "rangeKey": "ArrowUp",
+    "expected": [
+      "breakfast"
+    ]
+  },
+  {
+    "name": "amenities:spa:remove-anchor-before-range",
+    "kind": "multiselect",
+    "spec": {
+      "groups": [
+        "Outdoors",
+        "Comfort"
+      ],
+      "name": "amenities",
+      "kind": "multiselect",
+      "label": "Amenities",
+      "messages": {
+        "groups": {
+          "Outdoors": "outdoors_label",
+          "Comfort": "comfort_label"
+        },
+        "label": "amenities_label"
+      },
+      "screen": "discover",
+      "state": {
+        "table": "interaction_amenities_state",
+        "id": "filters"
+      },
+      "options": {
+        "table": "features"
+      },
+      "output": {
+        "table": "search",
+        "id": "filters",
+        "field": "amenities"
+      },
+      "optionPrefix": "amenities-option-",
+      "views": {
+        "groups": {
+          "interaction_amenities_group0": "Outdoors",
+          "interaction_amenities_group1": "Comfort"
+        },
+        "chips": "interaction_amenities_chips"
+      }
+    },
+    "target": {
+      "id": "spa",
+      "owner": "filters",
+      "label": "Spa",
+      "order": 3,
+      "disabled": false,
+      "group": "Comfort",
+      "groupOrder": 1
+    },
+    "mutation": "remove",
+    "arrows": 3,
+    "rangeKey": "ArrowUp",
+    "expected": [
+      "spa"
+    ]
+  }
+]

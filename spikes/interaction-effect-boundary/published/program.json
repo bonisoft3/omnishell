@@ -1,0 +1,317 @@
+{
+    "label": "Framework",
+    "options": [
+        {
+            "id": "item-0",
+            "label": "Next.js",
+            "disabled": false,
+            "order": 0
+        },
+        {
+            "id": "item-1",
+            "label": "SvelteKit",
+            "disabled": false,
+            "order": 1
+        },
+        {
+            "id": "item-2",
+            "label": "Nuxt",
+            "disabled": false,
+            "order": 2
+        },
+        {
+            "id": "item-3",
+            "label": "Remix",
+            "disabled": false,
+            "order": 3
+        },
+        {
+            "id": "item-4",
+            "label": "Astro",
+            "disabled": false,
+            "order": 4
+        }
+    ],
+    "value": "item-0",
+    "output": {
+        "entity": "combobox_demo",
+        "id": "the",
+        "field": "choice"
+    },
+    "machine": {
+        "field": "phase",
+        "initial": "closed",
+        "on": {
+            "outside": {
+                "target": "closed",
+                "assign": {
+                    "draft": "choice",
+                    "active": ""
+                }
+            },
+            "compositionstart": {
+                "target": "composing",
+                "assign": {
+                    "active": ""
+                }
+            }
+        },
+        "states": {
+            "closed": {
+                "on": {
+                    "input@picker-input": {
+                        "target": "open",
+                        "assign": {
+                            "draft": {
+                                "type": "event",
+                                "params": {
+                                    "field": "value"
+                                }
+                            },
+                            "active": ""
+                        }
+                    },
+                    "click@picker-trigger": {
+                        "target": "open",
+                        "assign": {
+                            "draft": "",
+                            "active": ""
+                        }
+                    },
+                    "keydown@picker-input": [
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "ArrowDown"
+                                }
+                            },
+                            "target": "open",
+                            "assign": {
+                                "draft": "",
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "all",
+                                        "edge": "first"
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "ArrowUp"
+                                }
+                            },
+                            "target": "open",
+                            "assign": {
+                                "draft": "",
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "all",
+                                        "edge": "last"
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "open": {
+                "always": {
+                    "guard": "lostActive",
+                    "assign": {
+                        "active": ""
+                    }
+                },
+                "on": {
+                    "change@picker-input": {
+                        "guard": "typedValid",
+                        "target": "closed",
+                        "assign": {
+                            "draft": {
+                                "type": "event",
+                                "params": {
+                                    "field": "value"
+                                }
+                            },
+                            "active": ""
+                        },
+                        "effect": {
+                            "op": "upsert",
+                            "entity": "combobox_demo",
+                            "values": {
+                                "id": "the",
+                                "choice": "typedKey"
+                            }
+                        }
+                    },
+                    "input@picker-input": {
+                        "assign": {
+                            "draft": {
+                                "type": "event",
+                                "params": {
+                                    "field": "value"
+                                }
+                            },
+                            "active": ""
+                        }
+                    },
+                    "click@picker-trigger": {
+                        "target": "closed",
+                        "assign": {
+                            "draft": "choice",
+                            "active": ""
+                        }
+                    },
+                    "click": {
+                        "guard": "clickedValid",
+                        "target": "closed",
+                        "assign": {
+                            "draft": "clickedLabel",
+                            "active": ""
+                        },
+                        "effect": {
+                            "op": "upsert",
+                            "entity": "combobox_demo",
+                            "values": {
+                                "id": "the",
+                                "choice": "clickedKey"
+                            }
+                        }
+                    },
+                    "keydown@picker-input": [
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "ArrowDown"
+                                }
+                            },
+                            "assign": {
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "enabled",
+                                        "direction": 1
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "ArrowUp"
+                                }
+                            },
+                            "assign": {
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "enabled",
+                                        "direction": -1
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "Home"
+                                }
+                            },
+                            "assign": {
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "enabled",
+                                        "edge": "first"
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "End"
+                                }
+                            },
+                            "assign": {
+                                "active": {
+                                    "type": "move",
+                                    "params": {
+                                        "source": "enabled",
+                                        "edge": "last"
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "guard": "enterValid",
+                            "target": "closed",
+                            "assign": {
+                                "draft": "activeLabel",
+                                "active": ""
+                            },
+                            "effect": {
+                                "op": "upsert",
+                                "entity": "combobox_demo",
+                                "values": {
+                                    "id": "the",
+                                    "choice": "activeKey"
+                                }
+                            }
+                        },
+                        {
+                            "guard": {
+                                "type": "key",
+                                "params": {
+                                    "key": "Escape"
+                                }
+                            },
+                            "target": "closed",
+                            "assign": {
+                                "draft": "choice",
+                                "active": ""
+                            }
+                        }
+                    ]
+                }
+            },
+            "composing": {
+                "on": {
+                    "input@picker-input": {
+                        "assign": {
+                            "draft": {
+                                "type": "event",
+                                "params": {
+                                    "field": "value"
+                                }
+                            },
+                            "active": ""
+                        }
+                    },
+                    "change@picker-input": [],
+                    "compositionend": {
+                        "target": "open",
+                        "assign": {
+                            "draft": {
+                                "type": "event",
+                                "params": {
+                                    "field": "value"
+                                }
+                            },
+                            "active": ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,61 @@
+{
+  "chromium": "149.0.7827.55",
+  "engines": {
+    "basecoat": [
+      {
+        "viewport": {
+          "width": 1280,
+          "height": 900
+        },
+        "checks": [
+          "repeat action by pointer and keyboard",
+          "dismiss without write",
+          "selection and equal-value suppression",
+          "silent external admission",
+          "inactive screen and single remount dispatch"
+        ]
+      },
+      {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "checks": [
+          "repeat action by pointer and keyboard",
+          "dismiss without write",
+          "selection and equal-value suppression",
+          "silent external admission",
+          "inactive screen and single remount dispatch"
+        ]
+      }
+    ],
+    "vercel": [
+      {
+        "viewport": {
+          "width": 1280,
+          "height": 900
+        },
+        "checks": [
+          "repeat action by pointer and keyboard",
+          "dismiss without write",
+          "selection and equal-value suppression",
+          "silent external admission",
+          "inactive screen and single remount dispatch"
+        ]
+      },
+      {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "checks": [
+          "repeat action by pointer and keyboard",
+          "dismiss without write",
+          "selection and equal-value suppression",
+          "silent external admission",
+          "inactive screen and single remount dispatch"
+        ]
+      }
+    ]
+  }
+}

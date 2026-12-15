@@ -1,0 +1,13 @@
+{
+  "name": "omnishell-tabster-session-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node build.mjs && node run.mjs"
+  },
+  "dependencies": {
+    "tabster": "8.8.1",
+    "esbuild": "0.28.2",
+    "@playwright/test": "1.61.1"
+  }
+}

@@ -1,0 +1,661 @@
+{
+  "generatedCases": 16,
+  "results": [
+    {
+      "name": "destination:casa-brisa:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:casa-brisa:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:maison-sel:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:maison-sel:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:corte-oliva:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:corte-oliva:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:finca-luz:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:finca-luz:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:aera-house:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:aera-house:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:masseria-nova:remove-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:masseria-nova:disable-before-commit",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:pool:remove-anchor-before-range",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "pool"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:ocean-view:remove-anchor-before-range",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "ocean-view"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 3,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:breakfast:remove-anchor-before-range",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "breakfast"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 4,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:spa:remove-anchor-before-range",
+      "viewport": "desktop",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "spa"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 2,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:casa-brisa:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:casa-brisa:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:maison-sel:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:maison-sel:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:corte-oliva:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:corte-oliva:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:finca-luz:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:finca-luz:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:aera-house:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:aera-house:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:masseria-nova:remove-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "destination:masseria-nova:disable-before-commit",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:pool:remove-anchor-before-range",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "pool"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 6,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:ocean-view:remove-anchor-before-range",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "ocean-view"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 3,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:breakfast:remove-anchor-before-range",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "breakfast"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 4,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    },
+    {
+      "name": "amenities:spa:remove-anchor-before-range",
+      "viewport": "mobile",
+      "errors": [],
+      "status": "passed",
+      "output": {
+        "id": "filters",
+        "destination": "",
+        "amenities": [
+          "spa"
+        ],
+        "query": "",
+        "country": "",
+        "price": 600,
+        "collection": "all",
+        "count": 2,
+        "$hasPendingWrites": false,
+        "$origin": "local",
+        "$key": "filters",
+        "$collectionId": "mecha:search"
+      }
+    }
+  ]
+}

@@ -1,0 +1,360 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "zag": "1.49.0",
+    "react": "19.3.1"
+  },
+  "ssr": {
+    "inputPresent": false
+  },
+  "cases": {
+    "admission": {
+      "draft": {
+        "value": "Cir",
+        "caret": [
+          1,
+          2
+        ],
+        "retained": true,
+        "focused": true,
+        "choice": "",
+        "writes": 0,
+        "status": "generating"
+      },
+      "highlighted": "combobox:_r_0_:option:cirrus",
+      "composingWrites": 0,
+      "selected": {
+        "label": "Cirrus updated",
+        "choice": "cirrus",
+        "writes": 1,
+        "status": "generating"
+      },
+      "external": {
+        "label": "Boreal",
+        "focused": true,
+        "choice": "boreal",
+        "writes": 1
+      },
+      "frozen": true,
+      "passes": true,
+      "errors": []
+    },
+    "unmount-queued-input": {
+      "beforeUnmount": {
+        "ready": true,
+        "open": false,
+        "announcers": 0
+      },
+      "immediate": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "afterFrames": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "passes": true,
+      "errors": []
+    },
+    "unmount-queued-open": {
+      "beforeUnmount": {
+        "ready": true,
+        "open": false,
+        "announcers": 0
+      },
+      "immediate": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "afterFrames": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "passes": true,
+      "errors": []
+    },
+    "unmount-entered-open": {
+      "beforeUnmount": {
+        "ready": true,
+        "open": true,
+        "announcers": 2
+      },
+      "immediate": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "afterFrames": {
+        "focused": "before",
+        "inputConnected": false,
+        "inputs": 0,
+        "announcers": 0,
+        "writes": 0,
+        "subscriptions": 0
+      },
+      "passes": true,
+      "errors": []
+    },
+    "delayedAnnouncementAfterUnmount": {
+      "beforeUnmount": {
+        "announcers": 2
+      },
+      "immediate": {
+        "focus": "before",
+        "announcers": 0,
+        "liveRegions": [],
+        "writes": 0,
+        "inputs": 0
+      },
+      "afterFrames": {
+        "focus": "before",
+        "announcers": 0,
+        "liveRegions": [],
+        "writes": 0,
+        "inputs": 0
+      },
+      "afterAnnouncementDeadline": {
+        "focus": "before",
+        "announcers": 0,
+        "liveRegions": [],
+        "writes": 0,
+        "inputs": 0
+      },
+      "passes": true,
+      "errors": []
+    },
+    "sameTaskFocus": {
+      "immediate": {
+        "focus": "before",
+        "open": "false"
+      },
+      "afterFrames": {
+        "focus": "combobox:_r_0_:input",
+        "open": "true",
+        "writes": 0
+      },
+      "passes": false,
+      "errors": []
+    },
+    "recreateRow": {
+      "oldId": "combobox:_r_0_:input",
+      "newId": "combobox:_r_3_:input",
+      "focused": "before",
+      "announcers": 0,
+      "writes": 0,
+      "passes": true,
+      "errors": []
+    },
+    "forms": {
+      "afterSelection": {
+        "submits": 0,
+        "writes": 1
+      },
+      "afterButton": 1,
+      "passes": true,
+      "errors": []
+    }
+  },
+  "fastKeys": {
+    "Tab": {
+      "attempts": 12,
+      "passed": 12,
+      "samples": [
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "after",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        }
+      ]
+    },
+    "Shift+Tab": {
+      "attempts": 12,
+      "passed": 11,
+      "samples": [
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        },
+        {
+          "open": "true",
+          "focused": "combobox:_r_0_:input",
+          "writes": 0,
+          "passes": false,
+          "errors": []
+        },
+        {
+          "open": "false",
+          "focused": "before",
+          "writes": 0,
+          "passes": true,
+          "errors": []
+        }
+      ]
+    }
+  }
+}

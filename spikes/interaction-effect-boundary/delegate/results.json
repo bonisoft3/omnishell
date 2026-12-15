@@ -1,0 +1,1416 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55"
+  },
+  "source": "778998712fb7825d03654a7fc1c866b353bc43e6109c78bc1fb910260980ca06",
+  "cases": {
+    "vertical": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 200,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "vertical-scrolled": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 200,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 55,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "reverse": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 64,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 24,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": -16,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": -56,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": -96,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": -136,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyAbove": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "d",
+          "b": "e",
+          "c": "f",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "getKeyPageBelow": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "reverse-scrolled": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 64,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 24,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": -16,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": -56,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": -96,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": -136,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": -55,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyAbove": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "d",
+          "b": "e",
+          "c": "f",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "getKeyPageBelow": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "grid": {
+      "snapshot": {
+        "options": {
+          "layout": "grid",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 84,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 84,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 84,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 116
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": null,
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": null,
+          "c": "a",
+          "d": null,
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyLeftOf": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyRightOf": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "b",
+          "c": "a",
+          "d": "a",
+          "e": "a",
+          "f": "a"
+        },
+        "getKeyPageBelow": {
+          "a": "e",
+          "b": "f",
+          "c": "f",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "horizontal": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "horizontal",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 84,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 168,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 252,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 336,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 420,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 500,
+          "height": 100
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyRightOf": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "horizontal-rtl": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "horizontal",
+          "direction": "rtl",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 84,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 168,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 252,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 336,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 420,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 500,
+          "height": 100
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyRightOf": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "no-overflow": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 200,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 400
+        },
+        "content": {
+          "width": 180,
+          "height": 400
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "a",
+          "f": "a"
+        },
+        "getKeyPageBelow": {
+          "a": "f",
+          "b": "f",
+          "c": "f",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "overflow-visible": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 200,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": false
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "a",
+          "e": "a",
+          "f": "a"
+        },
+        "getKeyPageBelow": {
+          "a": "f",
+          "b": "f",
+          "c": "f",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "missing-current": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "all"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": null,
+          "d": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 196
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "c",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "a",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": null,
+          "d": "c",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "c",
+          "c": null,
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          null,
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    },
+    "disabled-selection-only": {
+      "snapshot": {
+        "options": {
+          "layout": "stack",
+          "orientation": "vertical",
+          "direction": "ltr",
+          "disabledBehavior": "selection"
+        },
+        "disabledKeys": [
+          "b"
+        ],
+        "rects": {
+          "a": {
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 36
+          },
+          "b": {
+            "x": 0,
+            "y": 40,
+            "width": 80,
+            "height": 36
+          },
+          "c": {
+            "x": 0,
+            "y": 80,
+            "width": 80,
+            "height": 36
+          },
+          "d": {
+            "x": 0,
+            "y": 120,
+            "width": 80,
+            "height": 36
+          },
+          "e": {
+            "x": 0,
+            "y": 160,
+            "width": 80,
+            "height": 36
+          },
+          "f": {
+            "x": 0,
+            "y": 200,
+            "width": 80,
+            "height": 36
+          }
+        },
+        "visible": {
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 100
+        },
+        "content": {
+          "width": 180,
+          "height": 236
+        },
+        "scrollable": true
+      },
+      "decisions": {
+        "getNextKey": {
+          "a": "b",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getPreviousKey": {
+          "a": null,
+          "b": "a",
+          "c": "b",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyBelow": {
+          "a": "b",
+          "b": "c",
+          "c": "d",
+          "d": "e",
+          "e": "f",
+          "f": null
+        },
+        "getKeyAbove": {
+          "a": null,
+          "b": "a",
+          "c": "b",
+          "d": "c",
+          "e": "d",
+          "f": "e"
+        },
+        "getKeyLeftOf": "absent",
+        "getKeyRightOf": "absent",
+        "getKeyPageAbove": {
+          "a": "a",
+          "b": "a",
+          "c": "a",
+          "d": "b",
+          "e": "c",
+          "f": "d"
+        },
+        "getKeyPageBelow": {
+          "a": "c",
+          "b": "d",
+          "c": "e",
+          "d": "f",
+          "e": "f",
+          "f": "f"
+        },
+        "first": "a",
+        "last": "f",
+        "search": [
+          "a",
+          "b",
+          "c",
+          "f",
+          null
+        ]
+      },
+      "matched": true
+    }
+  },
+  "defaultBrowserMatched": 11,
+  "originalRefusal": {
+    "name": "TypeError",
+    "message": "Cannot read properties of undefined (reading 'escape')"
+  },
+  "passed": true
+}

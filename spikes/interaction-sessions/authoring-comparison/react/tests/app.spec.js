@@ -1,0 +1,110 @@
+import { test, expect } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('http://127.0.0.1:4313')
+})
+
+test('all event IDs, artist/title search, explicit empty state and reset', async ({ page }) => {
+  await expect(page.locator('.event-card')).toHaveCount(8)
+  const ids = await page.locator('.event-card').evaluateAll((cards) => cards.map((card) => card.dataset.eventId))
+  expect(new Set(ids).size).toBe(8)
+  await page.getByRole('textbox', { name: 'Search artists or events' }).fill('GOLDEN HOUR')
+  await expect(page.locator('.event-card')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Nina Sol', exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Search artists or events' }).fill('no such artist')
+  await expect(page.getByRole('heading', { name: 'A little too underground.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Reset filters', exact: true }).click()
+  await expect(page.locator('.event-card')).toHaveCount(8)
+  await expect(page.getByRole('textbox', { name: 'Search artists or events' })).toHaveValue('')
+})
+
+test('city search accepts keyboard selection, Escape returns focus', async ({ page }) => {
+  const trigger = page.getByRole('button', { name: 'Choose city: All cities' })
+  await trigger.focus()
+  await page.keyboard.press('ArrowDown')
+  const cityInput = page.getByRole('combobox', { name: 'Search cities' })
+  await expect(cityInput).toBeFocused()
+  await cityInput.fill('ber')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.event-card')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Choose city: Berlin' })).toBeFocused()
+  await page.getByRole('button', { name: 'Choose city: Berlin' }).click()
+  await cityInput.fill('not a city')
+  await expect(page.getByText('No city found.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Choose city: Berlin' })).toBeFocused()
+  await page.getByRole('button', { name: 'Remove Berlin filter' }).click()
+  await expect(page.locator('.event-card')).toHaveCount(8)
+})
+
+test('genre selection is additive and combines with city and search', async ({ page }) => {
+  await page.getByRole('button', { name: 'Jazz', exact: true }).click()
+  await page.getByRole('button', { name: 'Electronic', exact: true }).click()
+  await expect(page.locator('.event-card')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Jazz', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Choose city: All cities' }).click()
+  await page.getByRole('option', { name: /Lisbon/ }).click()
+  await expect(page.locator('.event-card')).toHaveCount(2)
+  await page.getByRole('textbox', { name: 'Search artists or events' }).fill('Midnight')
+  await expect(page.locator('.event-card')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
+  await expect(page.locator('.event-card')).toHaveCount(8)
+  await expect(page.getByRole('button', { name: 'All sounds', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('save count, saved view, detail save and focus after removed trigger', async ({ page }) => {
+  await page.getByRole('button', { name: 'Save Midnight Orbit', exact: true }).click()
+  await page.getByRole('button', { name: 'Save Nina Sol', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'My weekend 2', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'My weekend 2', exact: true }).click()
+  await expect(page.locator('.event-card')).toHaveCount(2)
+  const trigger = page.getByRole('button', { name: 'View Midnight Orbit details' })
+  await trigger.click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await page.getByRole('button', { name: 'Saved to your weekend', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Your weekend.' })).toBeFocused()
+  await expect(page.locator('.event-card')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Unsave Nina Sol', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Your weekend is wide open.' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'My weekend 0', exact: true })).toBeAttached()
+  await page.getByRole('button', { name: 'Explore the lineup' }).click()
+  await expect(page.locator('.event-card')).toHaveCount(8)
+})
+
+test('mobile fits viewport; dialog traps focus, saves and closes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'View Blue Room Collective details' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => Boolean(document.activeElement.closest('[role="dialog"]')))).toBe(true)
+  }
+  await page.getByRole('button', { name: 'Save to my weekend', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Saved to your weekend', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  await page.screenshot({ path: 'artifacts/mobile-dialog.png' })
+  await page.getByRole('button', { name: 'Close event details' }).click()
+  await expect(page.getByRole('button', { name: 'View Blue Room Collective details' })).toBeFocused()
+})
+
+test('app needs no external network and works offline after load', async ({ page }) => {
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
+  )
+  await page.reload()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.event-card')).toHaveCount(8)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.context().setOffline(true)
+  await page.getByRole('button', { name: 'Save Terra Nova', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Unsave Terra Nova', exact: true })).toBeVisible()
+})

@@ -1,0 +1,74 @@
+{
+  "vercel": {
+    "bytes": 2879,
+    "noEndowments": {
+      "ok": true,
+      "result": {
+        "range": [
+          "a",
+          "c",
+          "d"
+        ],
+        "disabled": [
+          "a",
+          "c",
+          "d"
+        ],
+        "resetAnchor": null,
+        "subscriptions": 0,
+        "retainedCommand": [
+          "a"
+        ]
+      }
+    },
+    "withScheduler": {
+      "range": [
+        "a",
+        "c",
+        "d"
+      ],
+      "disabled": [
+        "a",
+        "c",
+        "d"
+      ],
+      "resetAnchor": null,
+      "subscriptions": 0,
+      "retainedCommand": [
+        "a"
+      ]
+    },
+    "flushes": 0
+  },
+  "ariakit": {
+    "bytes": 25519,
+    "noEndowments": {
+      "ok": false,
+      "error": "TypeError: queueMicrotask is not a function"
+    },
+    "withScheduler": {
+      "next": "c",
+      "selected": [
+        "Cherry"
+      ],
+      "closed": false,
+      "retainedCommand": [
+        "Apple"
+      ],
+      "domSetters": [
+        "setContentElement",
+        "setDisclosureElement",
+        "setAnchorElement",
+        "setPopoverElement",
+        "setArrowElement",
+        "setCompositeElement",
+        "setBaseElement",
+        "setInputElement",
+        "setLabelElement",
+        "setSelectElement",
+        "setSelectLabelElement"
+      ]
+    },
+    "flushes": 1
+  }
+}

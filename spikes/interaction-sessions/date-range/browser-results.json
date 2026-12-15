@@ -1,0 +1,38 @@
+[
+  {
+    "name": "range-commit-is-complete",
+    "passed": true
+  },
+  {
+    "name": "reverse-end-is-normalized",
+    "passed": true
+  },
+  {
+    "name": "escape-drops-incomplete-range",
+    "passed": true
+  },
+  {
+    "name": "keyboard-focus-and-max-days",
+    "passed": true
+  },
+  {
+    "name": "locale-and-plain-date-contract",
+    "passed": true
+  },
+  {
+    "name": "impossible-iso-date-is-refused-at-the-bridge",
+    "passed": true
+  },
+  {
+    "name": "upstream-style-and-dom-owner",
+    "passed": true
+  },
+  {
+    "name": "default-calendar-header-is-wrapped-literal-markup",
+    "passed": true
+  },
+  {
+    "name": "admission-and-disposal",
+    "passed": true
+  }
+]

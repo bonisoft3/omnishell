@@ -1,0 +1,18 @@
+{
+  "name": "omnishell-lit-frontend-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "deno test --config deno.json --conditions=browser --no-check --allow-all approval.test.ts runtime.test.ts safety.test.ts attributes.test.ts",
+    "generate": "deno run --config deno.json --no-check --allow-read --allow-write generate.ts"
+  },
+  "dependencies": {
+    "@lit-labs/ssr": "4.1.0",
+    "@lit-labs/ssr-client": "1.1.8",
+    "acorn": "8.14.0",
+    "acorn-walk": "8.3.4",
+    "linkedom": "0.18.4",
+    "lit-html": "3.3.3",
+    "parse5": "7.3.0"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "source": "e39fb8fc06123af9dd28da6309d8db0de675cdfd131145d180e03cc9471fea7c",
+  "templates": [
+    {
+      "strings": [
+        "<div class=\"lit-card\"><strong>",
+        "</strong><span>",
+        " goals</span>",
+        "</div>"
+      ],
+      "nested": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "strings": [
+        "<em>Leader</em>"
+      ],
+      "nested": []
+    }
+  ]
+}

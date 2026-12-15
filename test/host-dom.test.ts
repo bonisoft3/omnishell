@@ -24,3 +24,22 @@ Deno.test("given compiled hatches, one the page does not hold is refused", async
     "host-DOM hatch shell/hatches/press.js is not compiled into this page",
   );
 });
+
+Deno.test("host callbacks compile before mount without ambient browser authority", async () => {
+  let result;
+  const screen = await hostDomScreen(route, APP, declarations, { hostDomModules: {
+    "shell/hatches/press.js": {callbacks: {filter: "value => typeof document === 'undefined' && value === 'ok'"},
+      default: (_screen, environment) => {result = environment.callbacks.filter("ok"); return () => {}; }},
+  }});
+  screen.start({} as HTMLElement, {});
+  assertEquals(result, true);
+  screen.stop();
+});
+
+Deno.test("invalid callback fails acquisition before any mount", async () => {
+  let mounted = false;
+  await assertRejects(() => hostDomScreen(route, APP, declarations, { hostDomModules: {
+    "shell/hatches/press.js": {callbacks: {filter: "42"}, default: () => {mounted = true; return () => {}; }},
+  }}), Error, "callback function");
+  assertEquals(mounted, false);
+});

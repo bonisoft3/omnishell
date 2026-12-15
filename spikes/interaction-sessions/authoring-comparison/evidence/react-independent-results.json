@@ -1,0 +1,30 @@
+[
+  {
+    "name": "initial-events",
+    "passed": true
+  },
+  {
+    "name": "search-empty-reset",
+    "passed": true
+  },
+  {
+    "name": "keyboard-city",
+    "passed": true
+  },
+  {
+    "name": "genre-union-clear",
+    "passed": true
+  },
+  {
+    "name": "saved-count-and-view",
+    "passed": true
+  },
+  {
+    "name": "dialog-save-escape-focus",
+    "passed": true
+  },
+  {
+    "name": "mobile-controls",
+    "passed": true
+  }
+]

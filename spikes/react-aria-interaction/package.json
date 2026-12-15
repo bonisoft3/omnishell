@@ -1,0 +1,24 @@
+{
+  "name": "omnishell-react-aria-island-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4",
+    "react": "19.3.1",
+    "react-aria-components": "1.22.1",
+    "react-dom": "19.3.1"
+  },
+  "scripts": {
+    "test": "node run.mjs --assert",
+    "test:admission": "node --test admission.test.mjs",
+    "test:aria": "node validate-aria.mjs",
+    "test:aria-candidate": "node validate-aria.mjs --lifecycle-candidate",
+    "test:aria-ssr": "node validate-aria.mjs --ssr --lifecycle-candidate",
+    "probe": "node run.mjs",
+    "test:lifecycle-candidate": "node run.mjs --lifecycle-candidate --assert",
+    "test:lifecycle-strict": "node run.mjs --lifecycle-candidate --strict-effects --assert"
+  }
+}

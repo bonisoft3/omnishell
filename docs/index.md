@@ -2,6 +2,8 @@
 
 # Entry points
 
+* [[../../pronto/docs/interaction-components|Tab interaction components]] — packaged combobox and grouped multiselect declarations, normal store ownership, styling and verification.
+
 * [omnishell](../README.md) - concept: Pronto's frontend framework, the virtual terminal that renders a program's screens and owns every effect at the browser boundary.
 * [Writing a screen](../GUIDE.md) - howto: The app author's guide to the interpreter — what a screen is, the reduce contract, time, the rules that bite, and the lineage.
 * [The binding vocabulary](../REFERENCE.md) - reference: Every data-* attribute the terminal answers or stamps, the placeholder grammar every attribute may carry, and the escape.
@@ -9,6 +11,15 @@
 * [Pending](../PENDING.md) - metric: What the terminal argues for and has not built, each argued here or in the document it links, checked against this tree on the date given.
 
 # Subsystems
+
+* [[../spikes/interaction-effect-boundary/multiselect/README|Experimental grouped multi-select]] - prototype: Declarative authoring, native published machine and maintained projections, with an independent React Aria selection oracle.
+
+* [[../spikes/interaction-effect-boundary/published/AUTHORING|Experimental declarative combobox]] - prototype catalog entry: `#Combobox` author examples, published machine, maintained option projections and generated browser conformance. Not a production component.
+
+* [[zag-interaction|Zag interaction boundary]] - experiment: Trusted component-local interaction with interpreter-owned rows and declared writes.
+* [[interaction-inner-loop|Tab-local interaction owners]] - comparison: Official Zag React, React Aria and remote React authoring, with explicit lifecycle and SSR qualification limits.
+* [[react-aria-adoption|Direct React Aria interaction owner]] - prototype: Scoped lifecycle corrections, bounded admissions, accessible SSR handoff and reusable validation; production gates remain explicit.
+* [[../spikes/react-aria-ssr/README|React Aria SSR handoff]] - experiment: Accessible SSR, admission pairing and early-input hydration with explicit lifecycle and scroll limits.
 
 * [[release-preparation-cli|Release preparation file protocol]] - reference: Versioned requests/results and the installed Omnishell CLI used by Cloudflare.
 * [[dev-release-preparation|Development and release preparation]] - proposal: Traced serving paths, tested boundaries, and a staged plan reusing direct synchronization.
@@ -29,6 +40,16 @@
 
 # Harnesses and fixtures
 
+* [[../spikes/interaction-sessions/README|Interaction sessions and familiar drivers]] - parked: SDK integration, familiar framework adapters, capability endowments and the exact resume boundary.
+
+* [[../spikes/remote-dom-interaction/README|Remote React interaction host]] - experiment: Worker-authored approved components, local native interaction, semantic outputs and confinement limits.
+* [[../spikes/zag-react/README|Official Zag React adapter comparison]] - research: Exclusive React interaction ownership, actual SSR/SES mounting, and measured disposal/focus boundaries.
+
+* [[../spikes/lit-frontend/README|Standalone Lit authoring spike]] - research: Caged approved-template tokens, official SSR hydration and interpreter-owned row lifecycle.
+
+* [[../spikes/solid-frontend/README|Solid JSX authoring spike]] - research: Generation-only component composition, existing renderer adoption and the limits of a custom universal host.
+
+* [[2026-11-19-renderer-release-candidate|Renderer release candidate]] - qualification record: Artifact provenance, target checks and remaining production gates.
 * [[renderer-handover|Renderer handover]] - current branch, merge resolutions, validation commands and qualification limits.
 
 * [[../test/engine-confidence/README|Cross-app engine confidence]] - harness: Browser-package A/B journeys, logical request instrumentation and measurement limits.

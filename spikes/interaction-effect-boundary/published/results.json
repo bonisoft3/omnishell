@@ -1,0 +1,335 @@
+{
+  "errors": [],
+  "baseline": {
+    "commits": [
+      {
+        "id": "the",
+        "choice": "Nuxt"
+      }
+    ],
+    "validity": false
+  },
+  "regressions": {
+    "caretEcho": true,
+    "composition": true,
+    "disabled": true,
+    "removal": true,
+    "synchronousCancellation": true
+  },
+  "trace": [
+    {
+      "state": "closed",
+      "key": "input@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "change@picker-input",
+      "index": 0,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "input@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 5,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "click@picker-trigger",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "input@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 3,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 2,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 4,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "click@picker-trigger",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "click",
+      "index": 0,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "click@picker-trigger",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "*",
+      "key": "outside",
+      "index": 0,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "input@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "*",
+      "key": "compositionstart",
+      "index": 0,
+      "to": "composing"
+    },
+    {
+      "state": "composing",
+      "key": "input@picker-input",
+      "index": 0,
+      "to": "composing"
+    },
+    {
+      "state": "composing",
+      "key": "compositionend",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 5,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "keydown@picker-input",
+      "index": 1,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 1,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "always",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 2,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "always",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "click@picker-trigger",
+      "index": 0,
+      "to": "closed"
+    },
+    {
+      "state": "closed",
+      "key": "keydown@picker-input",
+      "index": 0,
+      "to": "open"
+    },
+    {
+      "state": "open",
+      "key": "keydown@picker-input",
+      "index": 0,
+      "to": "open"
+    }
+  ],
+  "coverage": {
+    "declared": 19,
+    "covered": 19,
+    "source": "scripted browser trace checked against emitted chart"
+  },
+  "candidate": {
+    "commits": [
+      {
+        "id": "the",
+        "choice": "item-2"
+      },
+      {
+        "id": "the",
+        "choice": "item-1"
+      },
+      {
+        "id": "the",
+        "choice": "item-4"
+      }
+    ],
+    "localWrites": 27,
+    "regions": 2,
+    "forms": 0,
+    "machines": 1
+  },
+  "teardown": true,
+  "author": {
+    "fixture": "station.cue",
+    "commits": [
+      {
+        "id": "weekend",
+        "arrival_station": "lisbon-oriente"
+      },
+      {
+        "id": "weekend",
+        "arrival_station": "faro-central"
+      }
+    ],
+    "unchangedSource": true
+  },
+  "generated": [
+    {
+      "mode": "candidate",
+      "id": "item-0",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-0",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-1",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-1",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-2",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-2",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-3",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-3",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-4",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "candidate",
+      "id": "item-4",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "porto-campanha",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "porto-campanha",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "coimbra-b",
+      "method": "disabled-pointer",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "coimbra-b",
+      "method": "disabled-typed",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "lisbon-oriente",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "lisbon-oriente",
+      "method": "keyboard",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "faro-central",
+      "method": "pointer",
+      "passed": true
+    },
+    {
+      "mode": "station",
+      "id": "faro-central",
+      "method": "keyboard",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "finalDom": "Arrival station▼\nFaro\nOutside"
+}

@@ -1,0 +1,54 @@
+{
+  "tabster": "8.8.1",
+  "node": "v26.10.0",
+  "browser": "149.0.7827.55",
+  "renderer": "actual interpretScreen",
+  "store": "actual createStore with fixture carriers and tab rows",
+  "disposalCycles": 12,
+  "cases": [
+    {
+      "name": "projection-without-mirror-state",
+      "passed": true
+    },
+    {
+      "name": "arrow-navigation-no-commit",
+      "passed": true
+    },
+    {
+      "name": "enter-edit-commit",
+      "passed": true
+    },
+    {
+      "name": "escape-does-not-commit",
+      "passed": true
+    },
+    {
+      "name": "native-editor-boundary",
+      "passed": true
+    },
+    {
+      "name": "nested-group-entry-exit",
+      "passed": true
+    },
+    {
+      "name": "source-removal-manual-return-and-navigation",
+      "passed": true
+    },
+    {
+      "name": "restorer-on-panel-removal",
+      "passed": true
+    },
+    {
+      "name": "composition-observations-no-commit",
+      "passed": true
+    },
+    {
+      "name": "external-admission-keeps-native-draft",
+      "passed": true
+    },
+    {
+      "name": "repeated-disposal-no-observed-focus-reclaim",
+      "passed": true
+    }
+  ]
+}

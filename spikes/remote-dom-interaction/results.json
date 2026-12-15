@@ -1,0 +1,288 @@
+{
+  "versions": {
+    "react": "18.3.1",
+    "remoteCore": "1.12.1",
+    "remoteReact": "1.2.3",
+    "threads": "4.1.0"
+  },
+  "cases": [
+    {
+      "scenario": "interaction",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "value": "cirrus",
+        "start": 1,
+        "end": 3,
+        "focused": true
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 3,
+        "acknowledged": 1,
+        "writes": [
+          {
+            "row": "host-owned-row",
+            "code": "cirrus"
+          }
+        ],
+        "errors": [],
+        "escaped": false,
+        "focus": "after",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "commit-rejection",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Invalid semantic output"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 0
+      },
+      "pageErrors": [
+        "Invalid semantic output"
+      ],
+      "final": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Invalid semantic output"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 0
+      }
+    },
+    {
+      "scenario": "dispose",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "before",
+        "elements": 0
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "before",
+        "elements": 0
+      }
+    },
+    {
+      "scenario": "forbidden-element",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "No component found for remote element: iframe"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "No component found for remote element: iframe"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "forbidden-property",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "unadmitted-property",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Unadmitted field property: unadmitted"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Unadmitted field property: unadmitted"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "invalid-label",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Invalid label"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      },
+      "pageErrors": [],
+      "final": {
+        "received": 2,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [
+          "Invalid label"
+        ],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "method",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": "Node 0 does not implement the focus() method",
+      "pageErrors": [],
+      "final": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "invalid-output",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": "Invalid semantic output",
+      "pageErrors": [],
+      "final": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    },
+    {
+      "scenario": "network",
+      "realm": {
+        "hostMarker": false,
+        "windowIsSelf": false,
+        "indexedDB": "object"
+      },
+      "extra": "TypeError",
+      "pageErrors": [],
+      "final": {
+        "received": 1,
+        "acknowledged": 0,
+        "writes": [],
+        "errors": [],
+        "escaped": false,
+        "focus": "",
+        "elements": 1
+      }
+    }
+  ],
+  "forbiddenRequests": 0,
+  "browser": "149.0.7827.55",
+  "bundles": {
+    "host": {
+      "bytes": 159436,
+      "gzip": 51651
+    },
+    "worker": {
+      "bytes": 204535,
+      "gzip": 66160
+    }
+  }
+}

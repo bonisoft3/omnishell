@@ -1,0 +1,18 @@
+{
+  "name": "omnishell-template-driving-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "linkedom": "0.18.4",
+    "lit-html": "3.3.3",
+    "@lit-labs/ssr": "4.1.0",
+    "@lit-labs/ssr-client": "1.1.8"
+  },
+  "scripts": {
+    "prepare:site": "node prepare.mjs",
+    "test:browser": "node run-packaged.mjs",
+    "test:lit": "node run-lit.mjs",
+    "prepare:native": "node prepare.mjs --native"
+  }
+}

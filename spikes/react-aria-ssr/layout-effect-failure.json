@@ -1,0 +1,97 @@
+{
+  "versions": {
+    "react": "19.3.1",
+    "reactAria": "1.22.1"
+  },
+  "bundle": {
+    "bytes": 879132,
+    "gzip": 277183
+  },
+  "checks": {
+    "serverAccessible": {
+      "pass": true
+    },
+    "earlyType": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "Cir",
+        "caret": [
+          0,
+          3
+        ],
+        "writes": 0
+      }
+    },
+    "earlyClear": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "",
+        "caret": [
+          0,
+          0
+        ],
+        "writes": 0
+      }
+    },
+    "earlyFilter": {
+      "pass": false,
+      "error": "expect(locator).toHaveAttribute(expected) failed\n\nLocator: locator('[data-id=j1] input')\nExpected pattern: /option-cirrus$/\nReceived string:  \"\"\nTimeout: 5000ms\n\nCall log:\n  - Expect \"to.have.attribute.value\" with timeout 5000ms\n  - waiting for locator('[data-id=j1] input')\n    14 × locator resolved to <input title=\"\" type=\"text\" data-rac=\"\" tabindex=\"0\" value=\"Cirr\" role=\"combobox\" autocorrect=\"off\" autocomplete=\"off\" spellcheck=\"false\" data-focused=\"true\" aria-expanded=\"true\" aria-autocomplete=\"list\" class=\"react-aria-Input\" data-focus-visible=\"true\" id=\"react-aria-_country-j1-R_2H4_\" aria-controls=\"react-aria-_country-j1-R_2H1_\" aria-labelledby=\"react-aria-_country-j1-R_2H5_\"/>\n       - unexpected value \"null\"\n",
+      "errors": []
+    },
+    "newerAdmission-options": {
+      "pass": true
+    },
+    "newerAdmission-atlas": {
+      "pass": true
+    },
+    "selection": {
+      "pass": true
+    },
+    "refuse-revision": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR revision mismatch",
+        "  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:107:60107)\n  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:52478/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:52478/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:52478/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-snapshot": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR snapshot mismatch",
+        "  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:107:60221)\n  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:52478/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:52478/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:52478/browser.bundle.js:96:94161\n",
+        "Error#1 cause: (SyntaxError#2)",
+        "SyntaxError#2: Unexpected token 'w', \"wrong\" is not valid JSON",
+        "  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:107:60159)\n  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:52478/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:52478/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:52478/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-markup": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR markup mismatch",
+        "  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:107:60419)\n  at Object.admit (http://127.0.0.1:52478/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:52478/browser.bundle.js:96:89766)\n  at async Vi (http://127.0.0.1:52478/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:52478/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    }
+  }
+}

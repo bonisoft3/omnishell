@@ -1,0 +1,17 @@
+{
+  "name": "omnishell-stately-session-machine-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test:machine": "node --test machine.test.mjs",
+    "test": "node build.mjs && npm run test:machine && node run.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-stately": "3.51.0"
+  }
+}

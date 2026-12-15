@@ -1,0 +1,56 @@
+[
+  {
+    "mode": "ariakit",
+    "name": "keyboard-selection",
+    "passed": true,
+    "error": "Error: page.screenshot: Clipped area is either empty or outside the resulting image\nCall log:\n\u001b[2m  - taking page screenshot\u001b[22m\n\u001b[2m  - waiting for fonts to load...\u001b[22m\n\u001b[2m  - fonts loaded\u001b[22m\n",
+    "pageErrors": []
+  },
+  {
+    "mode": "ariakit",
+    "name": "pointer-selection",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "disabled-option",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "active-removal",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "external-reset",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "composition-no-commit",
+    "passed": false,
+    "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"\"\nReceived: \"corte-oliva\"",
+    "pageErrors": []
+  },
+  {
+    "mode": "ariakit",
+    "name": "cursor-preserved",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "disposal-remount",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "outside-dismissal",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "declared-write-only",
+    "passed": true
+  }
+]

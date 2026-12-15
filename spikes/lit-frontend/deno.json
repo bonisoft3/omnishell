@@ -1,0 +1,1 @@
+{"extends":"../../test/deno.json","nodeModulesDir":"manual","imports":{"lit-html":"npm:lit-html@3.3.3","@lit-labs/ssr":"npm:@lit-labs/ssr@4.1.0","@lit-labs/ssr/lib/render-result.js":"npm:@lit-labs/ssr@4.1.0/lib/render-result.js","@lit-labs/ssr-client":"npm:@lit-labs/ssr-client@1.1.8"}}

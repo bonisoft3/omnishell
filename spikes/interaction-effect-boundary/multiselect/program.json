@@ -1,0 +1,125 @@
+{
+    "label": "Tools",
+    "options": [
+        {
+            "id": "draw",
+            "label": "Draw",
+            "group": "Create",
+            "disabled": false,
+            "order": 10
+        },
+        {
+            "id": "paint",
+            "label": "Paint",
+            "group": "Create",
+            "disabled": true,
+            "order": 20
+        },
+        {
+            "id": "write",
+            "label": "Write",
+            "group": "Create",
+            "disabled": false,
+            "order": 30
+        },
+        {
+            "id": "share",
+            "label": "Share",
+            "group": "Publish",
+            "disabled": false,
+            "order": 40
+        },
+        {
+            "id": "print",
+            "label": "Print",
+            "group": "Publish",
+            "disabled": false,
+            "order": 50
+        }
+    ],
+    "selected": [],
+    "selectionMode": "multiple",
+    "selectionBehavior": "toggle",
+    "output": {
+        "entity": "preferences",
+        "id": "local",
+        "field": "tools"
+    },
+    "machine": {
+        "field": "phase",
+        "initial": "ready",
+        "states": {
+            "ready": {
+                "always": {
+                    "guard": "lostActive",
+                    "assign": {
+                        "active": ""
+                    }
+                },
+                "on": {
+                    "click": {
+                        "guard": "validClick",
+                        "assign": {
+                            "active": "clicked",
+                            "anchor": "toggleAnchor",
+                            "current": "toggleCurrent"
+                        },
+                        "effect": {
+                            "op": "upsert",
+                            "entity": "preferences",
+                            "values": {
+                                "id": "local",
+                                "tools": "toggle"
+                            }
+                        }
+                    },
+                    "keydown@list": [
+                        {
+                            "guard": "rangeChanged",
+                            "assign": {
+                                "active": "destination",
+                                "anchor": "rangeAnchor",
+                                "current": "destination"
+                            },
+                            "effect": {
+                                "op": "upsert",
+                                "entity": "preferences",
+                                "values": {
+                                    "id": "local",
+                                    "tools": "range"
+                                }
+                            }
+                        },
+                        {
+                            "guard": "rangeKey",
+                            "assign": {
+                                "active": "destination"
+                            }
+                        },
+                        {
+                            "guard": "navKey",
+                            "assign": {
+                                "active": "destination"
+                            }
+                        },
+                        {
+                            "guard": "spaceKey",
+                            "assign": {
+                                "anchor": "toggleAnchor",
+                                "current": "toggleCurrent"
+                            },
+                            "effect": {
+                                "op": "upsert",
+                                "entity": "preferences",
+                                "values": {
+                                    "id": "local",
+                                    "tools": "toggle"
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

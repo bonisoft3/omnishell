@@ -1,0 +1,31 @@
+{
+  "name": "omnishell-interaction-effect-boundary-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs",
+    "test:stately": "node stately/build.mjs && node stately/run.mjs",
+    "test:delegate": "node delegate/run.mjs",
+    "test:keyboard": "node keyboard/run.mjs",
+    "test:combobox": "node combobox/build.mjs && node combobox/run.mjs",
+    "test:native": "node native/build.mjs && node native/test.mjs && node native/browser-test.mjs",
+    "test:published": "node published/build.mjs && node published/generate.mjs && node published/store-test.mjs && node published/run.mjs && node published/metrics.mjs",
+    "test:multiselect": "node multiselect/build.mjs && node multiselect/store-test.mjs && node multiselect/run.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "@tanstack/db": "1.0.0-rc.1.4",
+    "@zag-js/combobox": "1.49.0",
+    "@zag-js/core": "1.49.0",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4",
+    "react": "19.3.1",
+    "react-aria": "3.53.1",
+    "react-aria-components": "1.22.1",
+    "react-dom": "19.3.1",
+    "react-stately": "3.51.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

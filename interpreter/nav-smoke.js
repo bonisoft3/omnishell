@@ -1226,3 +1226,33 @@ Deno.test({
     void starting;
   },
 });
+
+Deno.test({
+  name: "a retained screen paints inert until its first resumed interaction can be routed",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const app = await start();
+    await app.goto('/other');
+    Object.defineProperty(app.document, 'visibilityState', {value:'visible',configurable:true});
+    const frame = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const before = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = callback => {frame.resolve();release.promise.then(()=>callback(0));return 1;};
+    try {
+      const returning = app.goto('/');
+      await frame.promise;
+      const home = app.mount.querySelector('[data-screen="home"]').parentElement;
+      assert(!home.hidden, 'the cached screen is painted before refresh');
+      assert(home.inert === true, 'paused machine routing cannot expose an interactive screen');
+      assert(home.getAttribute('aria-busy') === 'true', 'the painted screen declares pending interaction readiness');
+      release.resolve();
+      await returning;
+      assert(home.inert === false, 'routing readiness releases inertness');
+      assert(!home.hasAttribute('aria-busy'), 'the resumed screen is no longer busy');
+    } finally {
+      release.resolve();
+      globalThis.requestAnimationFrame = before;
+    }
+  },
+});

@@ -1,0 +1,272 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "chromium": "149.0.7827.55",
+    "combobox": "1.49.0",
+    "vanilla": "1.49.0"
+  },
+  "sameTaskFocus": {
+    "immediate": {
+      "input": "At",
+      "selectedLabels": [
+        "Boreal"
+      ],
+      "expanded": "false",
+      "focus": "before"
+    },
+    "afterFrames": {
+      "input": "At",
+      "selectedLabels": [
+        "Boreal"
+      ],
+      "expanded": "true",
+      "focus": "combobox:isolated:input"
+    }
+  },
+  "fastKeys": {
+    "Tab": {
+      "attempts": 20,
+      "outcomes": [
+        {
+          "count": 11,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "after"
+            },
+            "afterFrames": {
+              "input": "Boreal",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "false",
+              "focus": "after"
+            }
+          }
+        },
+        {
+          "count": 5,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "after"
+            },
+            "afterFrames": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            }
+          }
+        },
+        {
+          "count": 4,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            },
+            "afterFrames": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            }
+          }
+        }
+      ]
+    },
+    "Shift+Tab": {
+      "attempts": 20,
+      "outcomes": [
+        {
+          "count": 7,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "before"
+            },
+            "afterFrames": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            }
+          }
+        },
+        {
+          "count": 11,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "before"
+            },
+            "afterFrames": {
+              "input": "Boreal",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "false",
+              "focus": "before"
+            }
+          }
+        },
+        {
+          "count": 2,
+          "result": {
+            "immediate": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            },
+            "afterFrames": {
+              "input": "At",
+              "selectedLabels": [
+                "Boreal"
+              ],
+              "expanded": "true",
+              "focus": "combobox:isolated:input"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "labels": {
+    "all-options": {
+      "focused": {
+        "input": "Cir",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "true",
+        "focus": "combobox:isolated:input"
+      },
+      "blurred": {
+        "input": "Boreal updated",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      },
+      "restored": {
+        "input": "Boreal updated",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      }
+    },
+    "filtered-restore-after-blur": {
+      "focused": {
+        "input": "Cir",
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "true",
+        "focus": "combobox:isolated:input"
+      },
+      "blurred": {
+        "input": "Boreal",
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      },
+      "restored": {
+        "input": "Boreal",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      }
+    },
+    "filtered-restore-before-blur": {
+      "focused": {
+        "input": "Cir",
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "true",
+        "focus": "combobox:isolated:input"
+      },
+      "blurred": {
+        "input": "Boreal updated",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      },
+      "restored": {
+        "input": "Boreal updated",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      }
+    },
+    "filtered-restore-and-sync-after-blur": {
+      "focused": {
+        "input": "Cir",
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "true",
+        "focus": "combobox:isolated:input"
+      },
+      "blurred": {
+        "input": "Boreal",
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      },
+      "restored": {
+        "input": "Boreal updated",
+        "selectedLabels": [
+          "Boreal updated"
+        ],
+        "expanded": "false",
+        "focus": "before"
+      }
+    }
+  }
+}

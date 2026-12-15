@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "browser": "149.0.7827.55",
+  "nodePreserved": true,
+  "derivedClassUpdated": true,
+  "hostileValueEscaped": true,
+  "scope": "SES approved template and official Lit SSR hydration; isolated leaf, not whole Omnishell browser integration",
+  "errors": []
+}

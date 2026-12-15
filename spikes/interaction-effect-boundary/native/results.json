@@ -1,0 +1,55 @@
+{
+  "pins": {
+    "db": "1.0.0-rc.1.4",
+    "dbIvm": "1.0.0-rc.1.2",
+    "xstate": "5.32.6"
+  },
+  "checks": {
+    "maintainedProjection": true,
+    "publications": 50,
+    "reorderPreserved": true,
+    "disabledReconciled": true,
+    "staleCommitRejected": true,
+    "selectedRemovalNoWrite": true,
+    "compositionGuard": true,
+    "externalAdmissionNoEcho": true,
+    "ownerRevoked": true
+  },
+  "chart": {
+    "states": 53,
+    "covered": [
+      "closed/ADMIT",
+      "closed/COMPOSITION_START",
+      "closed/DISPOSE",
+      "closed/FOCUS",
+      "closed/INPUT",
+      "closed/NEXT",
+      "closed/OPTIONS",
+      "closed/PREVIOUS",
+      "closed/REVERT",
+      "composing/ADMIT",
+      "composing/COMPOSITION_END",
+      "composing/DISPOSE",
+      "composing/FOCUS",
+      "composing/INPUT",
+      "composing/OPTIONS",
+      "composing/REVERT",
+      "open/ADMIT",
+      "open/COMMIT",
+      "open/COMPOSITION_START",
+      "open/DISPOSE",
+      "open/FOCUS",
+      "open/INPUT",
+      "open/NEXT",
+      "open/OPTIONS",
+      "open/PREVIOUS",
+      "open/REVERT",
+      "open/SELECT"
+    ],
+    "guardRefusals": [
+      "open/COMMIT"
+    ],
+    "declared": 27
+  },
+  "passed": true
+}

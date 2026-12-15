@@ -1,0 +1,1 @@
+({ row, html }) => html`<div class="lit-card"><strong>${row.name.toUpperCase()}</strong><span>${row.goals * 2} goals</span>${row.goals > 1 ? html`<em>Leader</em>` : ''}</div>`

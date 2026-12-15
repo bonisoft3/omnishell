@@ -1,0 +1,66 @@
+{
+  "node": "v26.10.0",
+  "sources": {
+    "react-stately/dist/private/combobox/useComboBoxState.mjs": "7efeba2b62b0fa8b4ed689dffd22e4307ea846d12d9fcc986ac6ec02c37f557f",
+    "react-stately/dist/private/selection/SelectionManager.mjs": "1e506c354cb54cf5d5e21e13889b623d06f7c0587247b3e3a1ffc199f968f2e6",
+    "react-aria/dist/private/combobox/useComboBox.mjs": "584fffe7c3f5ee6cba85017368786186d16d157628e633a208ab7655ca6fd4df",
+    "react-aria/dist/private/selection/ListKeyboardDelegate.mjs": "778998712fb7825d03654a7fc1c866b353bc43e6109c78bc1fb910260980ca06",
+    "@zag-js/combobox/dist/combobox.machine.mjs": "febcc09a030e1efc12e9cb42916d8f2d6fbc3068125385af0c39c238445e61aa",
+    "@zag-js/combobox/dist/combobox.connect.mjs": "b4b5a5e0e382c3f4e120d60a98f02f49b315073560588095f975e1a159441b31",
+    "@zag-js/core/dist/scope.mjs": "907780e58568827a9fad35b7e2057ea408dfedf6c3df9777c70b519917568ee2"
+  },
+  "environment": {
+    "document": "undefined",
+    "window": "undefined",
+    "fetch": "undefined",
+    "requestAnimationFrame": "undefined",
+    "setTimeout": "undefined"
+  },
+  "reactPure": {
+    "rejectedDisabled": [],
+    "selected": [
+      "c"
+    ],
+    "next": "c",
+    "previous": "a",
+    "first": "a",
+    "last": "c"
+  },
+  "zagPure": {
+    "highlighted": "c",
+    "value": [
+      "c"
+    ],
+    "input": "C",
+    "emitted": [
+      {
+        "value": [
+          "c"
+        ],
+        "itemValue": "c",
+        "modifiers": {
+          "metaKey": false,
+          "ctrlKey": false,
+          "shiftKey": false,
+          "altKey": false
+        }
+      }
+    ],
+    "transitionFound": true
+  },
+  "rootAuthority": {
+    "sameDocument": true,
+    "sameWindow": true
+  },
+  "rootWithoutDOM": "undefined",
+  "expectedFailures": {
+    "zagFocus": {
+      "name": "TypeError",
+      "message": "globalThis.requestAnimationFrame is not a function"
+    },
+    "reactLayout": {
+      "name": "TypeError",
+      "message": "Cannot read properties of undefined (reading 'escape')"
+    }
+  }
+}

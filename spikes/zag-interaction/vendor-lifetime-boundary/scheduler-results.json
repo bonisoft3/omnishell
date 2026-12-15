@@ -1,0 +1,34 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "sourceHash": "2b0a41b066065181514cfe71df06a129ffdf6d38adf90e0d4c59d27326dae19c"
+  },
+  "variants": {
+    "baseline": {
+      "schedulerChecks": {
+        "sameLifetime": [
+          "latest"
+        ],
+        "restarted": [
+          "latest",
+          "stale",
+          "fresh"
+        ]
+      }
+    },
+    "tracker-boundary": {
+      "schedulerChecks": {
+        "sameLifetime": [
+          "latest"
+        ],
+        "restarted": [
+          "latest",
+          "fresh"
+        ]
+      }
+    }
+  }
+}

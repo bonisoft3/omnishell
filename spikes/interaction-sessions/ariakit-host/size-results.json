@@ -1,0 +1,7 @@
+{
+  "hostSourceBytes": 2830,
+  "vendorBundleBytes": 363154,
+  "vendorGzipBytes": 117550,
+  "removedHandlerModules": 14,
+  "note": "React and Ariakit included; shared native multiselect remains. No production tree-shaking or runtime performance claim."
+}

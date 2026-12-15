@@ -1,0 +1,125 @@
+{
+  "lifecycleCandidate": false,
+  "versions": {
+    "react": "19.3.1",
+    "reactAria": "1.22.1"
+  },
+  "bundle": {
+    "bytes": 880187,
+    "gzip": 277468
+  },
+  "checks": {
+    "serverAccessible": {
+      "pass": true,
+      "described": [
+        {
+          "ids": [
+            "react-aria-_country-j1-R_2H7_",
+            "react-aria-_country-j1-R_2H8_",
+            "react-aria-_country-j1-R_2H3_"
+          ],
+          "missing": []
+        },
+        {
+          "ids": [
+            "react-aria-_country-j2-R_2H7_",
+            "react-aria-_country-j2-R_2H8_",
+            "react-aria-_country-j2-R_2H3_"
+          ],
+          "missing": []
+        },
+        {
+          "ids": [
+            "react-aria-_country-j3-R_2H7_",
+            "react-aria-_country-j3-R_2H8_",
+            "react-aria-_country-j3-R_2H3_"
+          ],
+          "missing": []
+        }
+      ]
+    },
+    "earlyType": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "Cir",
+        "caret": [
+          0,
+          3
+        ],
+        "writes": 0
+      }
+    },
+    "earlyClear": {
+      "pass": true,
+      "state": {
+        "same": true,
+        "focus": true,
+        "value": "",
+        "caret": [
+          0,
+          0
+        ],
+        "writes": 0
+      }
+    },
+    "earlyFilter": {
+      "pass": true
+    },
+    "newerAdmission-options": {
+      "pass": true
+    },
+    "newerAdmission-atlas": {
+      "pass": true
+    },
+    "selection": {
+      "pass": true
+    },
+    "invalidLiveAdmission": {
+      "pass": true
+    },
+    "refuse-revision": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR revision mismatch",
+        "  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:107:61001)\n  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:53977/browser.bundle.js:96:89766)\n  at async Gi (http://127.0.0.1:53977/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:53977/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-snapshot": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR snapshot mismatch",
+        "  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:107:61115)\n  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:53977/browser.bundle.js:96:89766)\n  at async Gi (http://127.0.0.1:53977/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:53977/browser.bundle.js:96:94161\n",
+        "Error#1 cause: (SyntaxError#2)",
+        "SyntaxError#2: Unexpected token 'w', \"wrong\" is not valid JSON",
+        "  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:107:61053)\n  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:53977/browser.bundle.js:96:89766)\n  at async Gi (http://127.0.0.1:53977/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:53977/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    },
+    "refuse-markup": {
+      "pass": true,
+      "errors": [
+        "SES_UNCAUGHT_EXCEPTION: (Error#1)",
+        "Error#1: SSR markup mismatch",
+        "  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:107:61313)\n  at Object.admit (http://127.0.0.1:53977/browser.bundle.js:96:89688)\n  at fe (http://127.0.0.1:53977/browser.bundle.js:96:89766)\n  at async Gi (http://127.0.0.1:53977/browser.bundle.js:96:93776)\n  at async http://127.0.0.1:53977/browser.bundle.js:96:94161\n"
+      ],
+      "state": {
+        "ready": false,
+        "subscriptions": 0,
+        "writes": 0
+      }
+    }
+  }
+}

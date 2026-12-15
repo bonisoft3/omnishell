@@ -1,0 +1,16 @@
+<section class="screen" data-screen="players">
+<!-- This unrelated author comment must not be served. -->
+<h1>Players</h1><div data-presentation-leaf="other"><!-- Unregistered marker comment. --></div>
+<div class="players" data-live="player" data-order="position.asc" data-filter="limit=41">
+<template data-item><article class="player">
+<h2 data-text="{name}"></h2>
+<div data-presentation-leaf="lit"></div>
+<input class="draft">
+<ul data-live="goal" data-filter="player_id=eq.{id}&game_id=eq.{game_id}&limit=40" data-order="id.asc">
+<template data-item><li class="goal" data-text="{minute}"></li></template>
+</ul>
+<button data-live="selection" data-filter="id=eq.{id}" data-machine='{"field":"state","initial":"off","states":{"off":{"on":{"click":"on"}},"on":{"on":{"click":"off"}}}}'>Select</button>
+</article></template>
+</div>
+<div data-live="spotlight"><template data-item><article class="spotlight"><div data-presentation-leaf="lit"></div></article></template></div>
+</section>

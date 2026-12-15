@@ -64,6 +64,8 @@ import {
   type Write,
   writeLint,
 } from "./interpreter/lint.ts";
+import { nativeButtonCommand, resolveCommands } from "./interpreter/action-binding.js";
+import { lintCommandMachine } from "./interpreter/command-lint.js";
 import { parseFilterSpec } from "./interpreter/fragment.js";
 
 type Finding = { severity: string; path: string; message: string };
@@ -98,7 +100,8 @@ type SchemaEntity = {
   fields: SchemaField[];
   uniques?: { name: string; cols: string[]; where?: string }[];
 };
-type Shell = { auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; files?: { html?: string } })[]; hostDom?: Record<string, unknown>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
+type ComponentCommand = { name: string; target: string; completion?: { success: string; failure: string } };
+type Shell = { auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; commands?: Record<string, {source: string; target: string; completion?: ComponentCommand["completion"]}>; files?: { html?: string } })[]; hostDom?: Record<string, { dom?: { effects?: { commands?: ComponentCommand[] } } }>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
 
 
 /** The schema entry as the rules take it: they are written against a whole
@@ -138,6 +141,8 @@ export function screenFindings(
   selectedHostDom: Set<string> = new Set(),
   actors: NonNullable<Shell["actors"]> = {},
   serverRoutes: ReadonlySet<string> = new Set(),
+  commands: (ComponentCommand & { hatch: string })[] = [],
+  screenCommandMaps: NonNullable<Shell["routes"]>[number]["commands"][] = [],
 ): Finding[] {
   const out: Finding[] = [];
   const report = (message: string) => out.push({ severity: "error", path, message });
@@ -165,7 +170,31 @@ export function screenFindings(
     }
   };
 
-  read(() => parseMarkup(new DOMParser().parseFromString("<html></html>", "text/html"), html));
+  const markup = read(() => parseMarkup(new DOMParser().parseFromString("<html></html>", "text/html"), html));
+  let commandSources: Set<string> | undefined;
+  for (const declarations of screenCommandMaps) {
+    const sources = new Set<string>();
+    if (markup && declarations) read(() => {
+      const screen = markup.querySelector("section.screen");
+      if (!screen) throw Error("Screen commands require a screen section");
+      for (const {source, target, event, completion} of resolveCommands(screen, screen, declarations, nativeButtonCommand)) {
+        lintCommandMachine(JSON.parse(target.getAttribute("data-machine")), event, completion);
+        sources.add(source.id);
+      }
+    });
+    commandSources = commandSources === undefined ? sources : new Set([...commandSources].filter(id => sources.has(id)));
+  }
+  if (markup && commands.length) {
+    for (const { hatch, name, target, completion } of commands) {
+      const machine = markup.getElementById(target)?.getAttribute("data-machine");
+      try {
+        if (!machine) throw new Error("target has no machine on this screen");
+        lintCommandMachine(JSON.parse(machine), "command-" + name, completion);
+      } catch (err) {
+        report(`${hatch}.commands.${name} targeting #${target}: ${said(err)}`);
+      }
+    }
+  }
   const scanned = read(() => scanScreen(html));
   for (const { table, filter } of scanned?.filters ?? []) {
     const e = declared(table);
@@ -237,7 +266,7 @@ export function screenFindings(
   for (const why of read(() => behaviorControls(html, schema)) ?? []) report(why);
   for (const why of read(() => templateArity(html)) ?? []) report(why);
   for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
-  for (const why of read(() => unwitnessedControls(html, selectedHostDom)) ?? []) report(why);
+  for (const why of read(() => unwitnessedControls(html, selectedHostDom, commandSources)) ?? []) report(why);
   for (const why of read(() => linkLint(html, routes, serverRoutes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];
   sites.push(...mounts);
@@ -387,6 +416,9 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     const screenRoutes = routes.filter(route => route.screen === name);
     const selectedHostDom = new Set(Object.keys(shell.hostDom ?? {}).filter(hatch =>
       screenRoutes.length > 0 && screenRoutes.every(route => route.hatches?.includes(hatch))));
+    const hatches = new Set(screenRoutes.flatMap(route => route.hatches ?? []));
+    const commands = [...hatches].flatMap(hatch =>
+      (shell.hostDom?.[hatch]?.dom?.effects?.commands ?? []).map(command => ({ ...command, hatch })));
     const html = await Deno.readTextFile(new URL(path, appDir));
     const conversion = conversionLinkLint(html, links);
     for (const why of conversion.findings) findings.push({ severity: "error", path, message: why });
@@ -403,6 +435,8 @@ export async function checkApp(appDir: URL): Promise<Checked> {
         selectedHostDom,
         shell.actors,
         serverRoutes,
+        commands,
+        [...new Map(screenRoutes.map(route => [JSON.stringify(route.commands), route.commands])).values()],
       ),
     );
   }

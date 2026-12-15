@@ -307,3 +307,17 @@ the HTML is the contract the reader touches, run the same however it was made.
 ## Keyboard observations
 
 A keyboard event supplies `key`, the compatibility flag `modified`, and explicit boolean `shiftKey`, `altKey`, `ctrlKey` and `metaKey` fields to machine leaves and `data-on-keydown` handlers. `modified` is the OR of those four flags. These are copied scalar observations; the native event, DOM target and cancellation methods are not endowed. A component can distinguish Shift range selection from platform shortcuts while the terminal keeps synchronous cancellation ownership.
+
+
+## Component walk inputs
+
+The machine gate mounts declared interaction components with the production
+store over local fixture rows. Maintained projections therefore read the option
+and output sources; empty derived seed arrays are not duplicated state. A bounded
+component exploration sends real option and keyboard events, then removes and
+restores a highlighted source row. Composition events originate on the input so
+the interpreter receives the control value. The ordinary walker still checks
+arrow coverage and replays the captured transitions through XState. This checks
+those exercised paths, not all reachable component states. Other screen fixtures
+retain their existing fake store unless they explicitly request a production
+store mount.

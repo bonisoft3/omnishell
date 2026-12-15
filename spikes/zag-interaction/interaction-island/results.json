@@ -1,0 +1,449 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "zag": "1.49.0"
+  },
+  "variants": {
+    "baseline": {
+      "kineticOwnership": {
+        "beforeStop": {
+          "tick": 2,
+          "pending": 1,
+          "lifted": 1
+        },
+        "afterStop": {
+          "tick": 2,
+          "pending": 0,
+          "lifted": 1,
+          "cancelled": [
+            3
+          ]
+        },
+        "lifted": [
+          {
+            "frame": 2,
+            "kind": "checkpoint"
+          }
+        ]
+      },
+      "admissionAndDraft": {
+        "local": {
+          "retained": true,
+          "draft": "Cir",
+          "caret": [
+            1,
+            2
+          ],
+          "choice": "",
+          "status": "generating",
+          "writes": 0
+        },
+        "composingEnterWrites": 0,
+        "committed": {
+          "choice": "cirrus",
+          "status": "generating",
+          "writes": 1
+        },
+        "externallyAdmitted": {
+          "choice": "boreal",
+          "writes": 1
+        },
+        "remountedDraft": ""
+      },
+      "queuedDisposal": {
+        "immediate": {
+          "focus": "before",
+          "announcers": 0,
+          "writes": 0,
+          "subscriptions": 0
+        },
+        "afterFrames": {
+          "focus": "combobox:omnishell-zag-1-j1:input",
+          "announcers": 2,
+          "writes": 0,
+          "subscriptions": 0
+        },
+        "passes": false
+      },
+      "fastKeys": {
+        "Tab": {
+          "attempts": 12,
+          "passed": 12,
+          "samples": [
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            }
+          ]
+        },
+        "Shift+Tab": {
+          "attempts": 12,
+          "passed": 12,
+          "samples": [
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            }
+          ]
+        }
+      }
+    },
+    "isolated-owned-lifetime": {
+      "kineticOwnership": {
+        "beforeStop": {
+          "tick": 2,
+          "pending": 1,
+          "lifted": 1
+        },
+        "afterStop": {
+          "tick": 2,
+          "pending": 0,
+          "lifted": 1,
+          "cancelled": [
+            3
+          ]
+        },
+        "lifted": [
+          {
+            "frame": 2,
+            "kind": "checkpoint"
+          }
+        ]
+      },
+      "admissionAndDraft": {
+        "local": {
+          "retained": true,
+          "draft": "Cir",
+          "caret": [
+            1,
+            2
+          ],
+          "choice": "",
+          "status": "generating",
+          "writes": 0
+        },
+        "composingEnterWrites": 0,
+        "committed": {
+          "choice": "cirrus",
+          "status": "generating",
+          "writes": 1
+        },
+        "externallyAdmitted": {
+          "choice": "boreal",
+          "writes": 1
+        },
+        "remountedDraft": ""
+      },
+      "queuedDisposal": {
+        "immediate": {
+          "focus": "before",
+          "announcers": 0,
+          "writes": 0,
+          "subscriptions": 0
+        },
+        "afterFrames": {
+          "focus": "before",
+          "announcers": 0,
+          "writes": 0,
+          "subscriptions": 0
+        },
+        "passes": true
+      },
+      "fastKeys": {
+        "Tab": {
+          "attempts": 12,
+          "passed": 12,
+          "samples": [
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "after",
+              "writes": 0,
+              "passes": true
+            }
+          ]
+        },
+        "Shift+Tab": {
+          "attempts": 12,
+          "passed": 11,
+          "samples": [
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "true",
+              "focus": "before",
+              "writes": 0,
+              "passes": false
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            },
+            {
+              "expanded": "false",
+              "focus": "before",
+              "writes": 0,
+              "passes": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}

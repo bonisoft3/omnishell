@@ -153,6 +153,18 @@ describe("unwitnessedControls stays silent on wired controls", () => {
     expect(unwitnessedControls(form(picker) + form(remove))).toHaveLength(1)
   })
 
+  it("file chooser buttons only open declared uploads in their own form", () => {
+    const trigger = '<button type="button" data-file-choose="photo">Pick</button>'
+    const picker = '<input name="photo" type="file" data-image-file>'
+    const form = (body: string) => '<form data-action="create">' + body + '</form>'
+    expect(unwitnessedControls(form(trigger + picker))).toEqual([])
+    expect(unwitnessedControls(form(trigger + picker.replace("data-image-file", "data-upload")))).toEqual([])
+    expect(unwitnessedControls(form(trigger + picker + picker))).toHaveLength(1)
+    expect(unwitnessedControls(form(trigger) + form(picker))).toHaveLength(1)
+    expect(unwitnessedControls(form(trigger + picker.replace("data-image-file", "")))).toHaveLength(1)
+    expect(unwitnessedControls(form(trigger.replace("photo", "other") + picker))).toHaveLength(1)
+  })
+
   it("a native invoker", () => {
     expect(unwitnessedControls('<button popovertarget="pop">open</button>')).toEqual([])
     expect(unwitnessedControls('<button commandfor="pop" command="toggle-popover">open</button>')).toEqual([])
@@ -267,5 +279,16 @@ describe("explicit host-DOM control ownership", () => {
       expect(unwitnessedControls(html, new Set(["print-checkout"]))[0]).toContain("data-host-dom must name")
     }
     expect(unwitnessedControls('<button data-host-dom="print-checkout">Pay</button>')[0]).toContain("data-host-dom must name")
+  })
+})
+
+
+describe("explicit host modal ownership", () => {
+  it("requires the modal owner to be a selected hatch without exempting its buttons", () => {
+    const selected = new Set(["picker"])
+    expect(unwitnessedControls('<ui-dialog-content data-host-modal="picker"></ui-dialog-content>', selected)).toEqual([])
+    expect(unwitnessedControls('<div data-host-modal="missing"></div>', selected)[0]).toContain("data-host-modal must name")
+    expect(unwitnessedControls('<div data-host-modal=""></div>', selected)[0]).toContain("data-host-modal must name")
+    expect(unwitnessedControls('<div data-host-modal="picker"><button>Unwired</button></div>', selected)[0]).toContain("wired to nothing")
   })
 })

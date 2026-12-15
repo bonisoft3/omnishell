@@ -755,3 +755,34 @@ export function describe(doc, cfg, { route, params, locale, written, el, origin 
   // crawler is told to send a reader whose language matches no alternate.
   link("alternate", routeHref(cfg, route.screen, params, cfg.i18n.default), "x-default");
 }
+
+
+export async function bindDocumentPreferences(root, store, preferences = {}) {
+  const cleanups = [];
+  const release = () => {
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  };
+  try {
+    for (const [attribute, {table, id, field, values}] of Object.entries(preferences)) {
+      if (!/^data-(view|color-scheme|pref-[a-z][a-z0-9-]*)$/.test(attribute)) throw Error("Invalid document preference attribute: " + attribute);
+      await store.query(table);
+      const previous = root.getAttribute(attribute);
+      const apply = () => {
+        const row = store.answer(table)?.find(row => row.id === id);
+        if (!row || !values.includes(row[field])) throw Error("Invalid preference row for " + attribute);
+        root.setAttribute(attribute, row[field]);
+      };
+      const stop = store.subscribe(table, apply);
+      cleanups.push(() => {
+        stop();
+        if (previous === null) root.removeAttribute(attribute);
+        else root.setAttribute(attribute, previous);
+      });
+      apply();
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
+}

@@ -260,6 +260,13 @@ export function buildEndowments(names = []) {
 }
 
 const ROLES = {
+  callback: {
+    defaultEndowments: [],
+    endow: (req = []) => buildEndowments(req),
+    wrap: (s) => s,
+    ok: (v) => typeof v === "function",
+    want: "its callback function",
+  },
   // reduce({context, event}) -> {updates}.
   handler: {
     defaultEndowments: [],

@@ -1,0 +1,1 @@
+({row,html}) => html`<span class="${row.goals > 1 ? 'selected' : 'idle'}" title="${row.name}">${row.name}</span>`

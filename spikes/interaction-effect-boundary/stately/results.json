@@ -1,0 +1,40 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "react": "19.3.1",
+    "reactStately": "3.51.0"
+  },
+  "checks": {
+    "authority": {
+      "document": "undefined",
+      "window": "undefined",
+      "fetch": "undefined",
+      "setTimeout": "undefined",
+      "requestAnimationFrame": "undefined"
+    },
+    "draft": {
+      "same": true,
+      "value": "Cir",
+      "caret": [
+        1,
+        2
+      ],
+      "writes": 0
+    },
+    "selection": {
+      "choice": "cirrus",
+      "writes": 1
+    },
+    "external": true,
+    "disabled": true,
+    "dispose": {
+      "stopped": true,
+      "unchanged": true,
+      "message": "Disposed Stately owner",
+      "writes": 1
+    }
+  },
+  "passed": true,
+  "errors": []
+}

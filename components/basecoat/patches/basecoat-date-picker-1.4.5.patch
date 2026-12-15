@@ -1,0 +1,54 @@
+--- a/date-picker.js
++++ b/date-picker.js
+@@ -32,18 +32,29 @@
+         numericFormat = format.replace(token, "n");
+       }
+       if (!/\d/.test(numericText)) return void 0;
+-      const date = window.flatpickr.parseDate(numericText, numericFormat);
++      const date = flatpickr.parseDate(numericText, numericFormat);
+       if (!date) return void 0;
+       const normalize = (value) => value.trim().toLocaleLowerCase().replace(/\b0(?=\d\b)/g, "");
+-      return normalize(window.flatpickr.formatDate(date, format, locale)) === normalize(text) ? date : void 0;
++      return normalize(flatpickr.formatDate(date, format, locale)) === normalize(text) ? date : void 0;
+     }
+     function mount(container, input, options) {
+       container.querySelector(":scope > .flatpickr-calendar")?.remove();
+-      const vendor = window.flatpickr;
++      const vendor = flatpickr;
+       const language = container.closest("[lang]")?.lang.toLowerCase().split("-")[0] || "en";
+       const english = vendor.l10ns.en;
+       const locale = language === "en" ? { ...english, weekdays: { ...english.weekdays, shorthand: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] } } : vendor.l10ns[language];
+-      const arrow = (label, path) => `<button type="button" aria-label="${label}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${path}"/></svg></button>`;
++      const arrow = (label, path) => {
++        const button = document.createElement("button");
++        button.type = "button";
++        button.setAttribute("aria-label", label);
++        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
++        for (const [name, value] of Object.entries({"aria-hidden":"true", viewBox:"0 0 24 24", fill:"none", stroke:"currentColor", "stroke-width":"2"})) svg.setAttribute(name, value);
++        const line = document.createElementNS(svg.namespaceURI, "path");
++        line.setAttribute("d", path);
++        svg.appendChild(line);
++        button.appendChild(svg);
++        return button;
++      };
+       const override = input.dataset.locale || options?.locale;
+       const fieldLocale = { ...vendor.l10ns.default, ...typeof override === "string" ? vendor.l10ns[override] : override || locale };
+       const arabic = language === "ar";
+@@ -226,7 +237,7 @@
+       return instance;
+     }
+     function initCalendar(root) {
+-      if (root.dataset.calendarInitialized || !window.flatpickr) return;
++      if (root.dataset.calendarInitialized || !flatpickr) return;
+       const input = root.querySelector("input");
+       if (!input) return;
+       const instance = mount(root, input, calendarOptions.get(root));
+@@ -241,7 +252,7 @@
+     }
+     function initDatePicker(root) {
+       var _a;
+-      if (root.dataset.datePickerInitialized || !window.flatpickr) return;
++      if (root.dataset.datePickerInitialized || !flatpickr) return;
+       const container = root.querySelector(".calendar");
+       const trigger = root.querySelector(".popover > button");
+       const fields = Array.from(root.querySelectorAll('input[type="date"]'));

@@ -26,6 +26,23 @@ const reserved = (key) => key === "" || key === "*" || key.endsWith(".*") || key
 
 const matched = Symbol("matched");
 
+export function machineTarget(chart, active, origin, key, target) {
+  const name = target.replace(/^\./, "");
+  const inherited = !eventless(key) && (origin === "*" || active.startsWith(`${origin}.`));
+  const parts = (inherited ? active : origin === "*" ? "" : origin).split(".").filter(Boolean);
+  if (target.startsWith(".")) {
+    const parent = key === "onDone" && origin !== "*" ? parts : parts.slice(0, -1);
+    return [...parent, name].join(".");
+  }
+  if (name.includes(".")) return name;
+  const source = parts.reduce((node, part) => node?.states?.[part], chart);
+  if (!inherited && source?.states?.[name]) return origin + "." + name;
+  const parent = parts.slice(0, -1);
+  const parentNode = parent.reduce((node, part) => node?.states?.[part], chart);
+  const path = parent.length && parentNode?.states?.[name] ? [...parent, name].join(".") : name;
+  return path;
+}
+
 /** The chart as an XState config. Guards and actions report to `run()`, the
  * call in progress. `active` is the state targets are read against when
  * `rules.targets` is on. */
@@ -49,23 +66,6 @@ export function machineConfig(chart, run, hooks, rules = KEPT, active = chart.in
     hooks.trace?.(origin, key, index, target, r, context);
     return context;
   });
-  const targetId = (target, origin, key) => {
-    if (!rules.targets) return target;
-    const name = target.replace(/^\./, "");
-    const inherited = !eventless(key) && (origin === "*" || active.startsWith(`${origin}.`));
-    const parts = (inherited ? active : origin === "*" ? "" : origin).split(".").filter(Boolean);
-    if (target.startsWith(".")) {
-      const parent = key === "onDone" && origin !== "*" ? parts : parts.slice(0, -1);
-      return `#pronto.${[...parent, name].join(".")}`;
-    }
-    if (name.includes(".")) return `#pronto.${name}`;
-    const source = parts.reduce((node, part) => node?.states?.[part], chart);
-    if (!inherited && source?.states?.[name]) return `#pronto.${origin}.${name}`;
-    const parent = parts.slice(0, -1);
-    const parentNode = parent.reduce((node, part) => node?.states?.[part], chart);
-    const path = parent.length && parentNode?.states?.[name] ? [...parent, name].join(".") : name;
-    return `#pronto.${path}`;
-  };
   // `kind` is the construct the arrows hang from; `key` names them, and an
   // event may be called `always`.
   const arrows = (value, origin, key, kind) => {
@@ -79,7 +79,7 @@ export function machineConfig(chart, run, hooks, rules = KEPT, active = chart.in
         !(key === "always" && c.target === undefined && run().targetlessAlways.has(`${origin}:${index}`)) &&
         (c.guard === undefined || hooks.guard(c.guard, run(), context));
       if (c.target !== undefined) {
-        out.target = targetId(c.target, origin, key);
+        out.target = rules.targets ? "#pronto." + machineTarget(chart, active, origin, key, c.target) : c.target;
         if (rules.reenter ? c.reenter !== false : c.reenter === true) out.reenter = true;
       }
       return out;
@@ -154,5 +154,45 @@ export function machineEngine(chart, hooks, rules = KEPT) {
     run.state = statePath(snapshot.value);
     run.actions = run.taken ? actions : [];
     return run;
+  };
+}
+
+// A receipt belongs to one live dispatch. Only its own committed turns can
+// settle it; adopting a row never synthesizes a command or completes one.
+export function commandReceipt(completion) {
+  let settle;
+  const result = new Promise(resolve => { settle = resolve; });
+  let work = 0, continuations = 0, status, state;
+  const finish = (outcome, reason) => {
+    settle?.({status:outcome, ...(reason ? {reason:String(reason)} : {})});
+    settle = null;
+  };
+  const check = () => {
+    if (!settle || work) return;
+    if (status) finish(status, status === 'failed' ? 'Machine entered ' + state : undefined);
+    else if (!continuations) finish('failed', 'Command ended without reaching its completion state: ' + state);
+  };
+  return {
+    completion, result, finish,
+    get active() { return !!settle; },
+    hold() {
+      work++;
+      return () => { work--; check(); };
+    },
+    expectContinuation() {
+      continuations++;
+      let waiting = true;
+      return () => {
+        if (!waiting) return;
+        waiting = false;
+        continuations--;
+        check();
+      };
+    },
+    reached(next) {
+      state = next;
+      status = !completion || state === completion.success ? 'succeeded' : state === completion.failure ? 'failed' : undefined;
+      check();
+    },
   };
 }

@@ -1,0 +1,894 @@
+{
+  "app": "afterhours",
+  "nav": "none",
+  "local": {
+    "events": "tab",
+    "ui": "tab",
+    "cities": "tab"
+  },
+  "seed": {
+    "events": [
+      {
+        "id": "midnight-orbit",
+        "artist": "Midnight Orbit",
+        "title": "After the satellites",
+        "city": "Lisbon",
+        "genre": "Electronic",
+        "venue": "Armaz\u00e9m 8",
+        "date": "Fri 18 Jun",
+        "time": "23:00",
+        "price": 28,
+        "color": "#e5ff52",
+        "description": "A warehouse transformed into a solar system of analogue synths and late-night rhythm.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "01"
+      },
+      {
+        "id": "velvet-static",
+        "artist": "Velvet Static",
+        "title": "Beautiful noise",
+        "city": "Porto",
+        "genre": "Indie",
+        "venue": "Maus H\u00e1bitos",
+        "date": "Fri 18 Jun",
+        "time": "21:30",
+        "price": 18,
+        "color": "#e8a0cf",
+        "description": "Jagged guitars, tender songs, and a room small enough to feel every note.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "02"
+      },
+      {
+        "id": "nina-sol",
+        "artist": "Nina Sol",
+        "title": "Golden hour sessions",
+        "city": "Lisbon",
+        "genre": "Jazz",
+        "venue": "Miradouro Social",
+        "date": "Sat 19 Jun",
+        "time": "19:00",
+        "price": 22,
+        "color": "#ff995c",
+        "description": "A brass-led quartet chasing the last light above the river.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "03"
+      },
+      {
+        "id": "concrete-garden",
+        "artist": "Concrete Garden",
+        "title": "Nothing stays still",
+        "city": "Berlin",
+        "genre": "Electronic",
+        "venue": "Kraftwerk Annex",
+        "date": "Sat 19 Jun",
+        "time": "23:30",
+        "price": 32,
+        "color": "#8cafff",
+        "description": "Industrial textures and a relentless live set built for the dance floor.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "04"
+      },
+      {
+        "id": "small-hours",
+        "artist": "The Small Hours",
+        "title": "Songs for strangers",
+        "city": "Porto",
+        "genre": "Indie",
+        "venue": "Casa da M\u00fasica Studio",
+        "date": "Sat 19 Jun",
+        "time": "20:00",
+        "price": 20,
+        "color": "#f4d359",
+        "description": "Close harmonies and big choruses from a band making every room feel like home.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "05"
+      },
+      {
+        "id": "blue-room",
+        "artist": "Blue Room Collective",
+        "title": "The Sunday stretch",
+        "city": "Berlin",
+        "genre": "Jazz",
+        "venue": "Silent Green",
+        "date": "Sun 20 Jun",
+        "time": "17:00",
+        "price": 24,
+        "color": "#86cdb6",
+        "description": "An unhurried afternoon of improvisation, deep grooves, and unexpected guests.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "06"
+      },
+      {
+        "id": "casa-ritmo",
+        "artist": "Casa Ritmo",
+        "title": "Everybody moves",
+        "city": "Lisbon",
+        "genre": "Global",
+        "venue": "Doca Club",
+        "date": "Sun 20 Jun",
+        "time": "18:30",
+        "price": 16,
+        "color": "#ff765e",
+        "description": "A joyful collision of percussion, broken beats, and voices from across the Atlantic.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "07"
+      },
+      {
+        "id": "terra-nova",
+        "artist": "Terra Nova",
+        "title": "New roots",
+        "city": "Porto",
+        "genre": "Global",
+        "venue": "Jardim Sessions",
+        "date": "Sun 20 Jun",
+        "time": "16:00",
+        "price": 14,
+        "color": "#b2be81",
+        "description": "Open-air rhythms for a long afternoon, rooted in tradition and looking forward.",
+        "saved": false,
+        "visible": true,
+        "saveLabel": "Save event",
+        "saveIcon": "+",
+        "number": "08"
+      }
+    ],
+    "ui": [
+      {
+        "id": "filters",
+        "phase": "ready",
+        "query": "",
+        "city": "",
+        "cityquery": "",
+        "citylabel": "All cities",
+        "Electronic": false,
+        "Indie": false,
+        "Jazz": false,
+        "Global": false,
+        "savedonly": false,
+        "savedcount": 0,
+        "resultcount": 8,
+        "heading": "Find your next late night",
+        "active": false,
+        "hasresults": true
+      }
+    ],
+    "cities": [
+      {
+        "id": "all cities",
+        "label": "All cities",
+        "value": ""
+      },
+      {
+        "id": "lisbon",
+        "label": "Lisbon",
+        "value": "Lisbon"
+      },
+      {
+        "id": "porto",
+        "label": "Porto",
+        "value": "Porto"
+      },
+      {
+        "id": "berlin",
+        "label": "Berlin",
+        "value": "Berlin"
+      }
+    ]
+  },
+  "schema": {
+    "events": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "pk": true
+        },
+        {
+          "name": "artist",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "city",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "genre",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "venue",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "date",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "time",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "price",
+          "type": "int32",
+          "required": true
+        },
+        {
+          "name": "color",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "saved",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "visible",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "saveLabel",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "saveIcon",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "number",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "ui": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "pk": true
+        },
+        {
+          "name": "phase",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "city",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "cityquery",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "citylabel",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "Electronic",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "Indie",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "Jazz",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "Global",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "savedonly",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "savedcount",
+          "type": "int32",
+          "required": true
+        },
+        {
+          "name": "resultcount",
+          "type": "int32",
+          "required": true
+        },
+        {
+          "name": "heading",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "active",
+          "type": "bool",
+          "required": true
+        },
+        {
+          "name": "hasresults",
+          "type": "bool",
+          "required": true
+        }
+      ]
+    },
+    "cities": {
+      "durability": "tab",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "pk": true
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  },
+  "tables": [],
+  "migrations": [],
+  "pipelines": [],
+  "hostDom": {
+    "focus": {
+      "src": "shell/hatches/focus.js",
+      "note": "Only native popup keyboard focus and dialog return focus."
+    }
+  },
+  "routes": [
+    {
+      "path": "/",
+      "screen": "discover",
+      "nav": {
+        "label": "AFTERHOURS"
+      },
+      "files": {
+        "html": "shell/screens/discover.html",
+        "css": "shell/screens/discover.css",
+        "handlers": [
+          "shell/handlers/derive.js",
+          "shell/handlers/save.js",
+          "shell/handlers/flip.js",
+          "shell/handlers/city.js"
+        ]
+      },
+      "hatches": [
+        "focus"
+      ],
+      "ssr": "spa",
+      "states": [
+        "populated"
+      ]
+    }
+  ],
+  "types": {
+    "types": {
+      "string": {
+        "pg": "text",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "text",
+          "varchar",
+          "bpchar",
+          "tsvector"
+        ],
+        "json": "string",
+        "refuse": "\\x00",
+        "order": "text",
+        "beyond": [
+          "scalar-values"
+        ]
+      },
+      "bool": {
+        "pg": "boolean",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "bool",
+          "boolean"
+        ],
+        "json": "boolean",
+        "order": "boolean",
+        "beyond": []
+      },
+      "int32": {
+        "pg": "integer",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "int2",
+          "int4",
+          "integer",
+          "smallint"
+        ],
+        "json": "number",
+        "min": -2147483648,
+        "max": 2147483647,
+        "order": "number",
+        "beyond": []
+      },
+      "int64": {
+        "pg": "bigint",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_int64",
+        "base": [
+          "int8",
+          "bigint"
+        ],
+        "json": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "order": "integer",
+        "beyond": [
+          "int64-range"
+        ]
+      },
+      "double": {
+        "pg": "double precision",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "float4",
+          "float8",
+          "double precision",
+          "real"
+        ],
+        "json": "number",
+        "order": "number",
+        "beyond": []
+      },
+      "bytes": {
+        "pg": "bytea",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_bytes",
+        "base": [
+          "bytea"
+        ],
+        "json": "string",
+        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+        "order": "none",
+        "beyond": []
+      },
+      "uuid": {
+        "pg": "uuid",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "uuid"
+        ],
+        "json": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "order": "text",
+        "beyond": []
+      },
+      "timestamp": {
+        "pg": "timestamptz",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_timestamp",
+        "base": [
+          "timestamptz",
+          "timestamp with time zone"
+        ],
+        "json": "string",
+        "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{6}Z$",
+        "order": "text",
+        "beyond": [
+          "calendar"
+        ]
+      },
+      "duration": {
+        "pg": "interval",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_duration",
+        "base": [
+          "interval"
+        ],
+        "json": "string",
+        "pattern": "^PT(0|[1-9][0-9]*)(\\.[0-9]{0,5}[1-9])?S$",
+        "order": "duration",
+        "beyond": [
+          "duration-range"
+        ]
+      },
+      "decimal": {
+        "pg": "numeric",
+        "column": "domain",
+        "subset": false,
+        "base": [
+          "numeric",
+          "decimal"
+        ],
+        "json": "string",
+        "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$",
+        "order": "decimal",
+        "beyond": [
+          "decimal-profile"
+        ]
+      },
+      "date": {
+        "pg": "date",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "date"
+        ],
+        "json": "string",
+        "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+        "order": "text",
+        "beyond": [
+          "calendar"
+        ]
+      },
+      "time": {
+        "pg": "time(6)",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_time",
+        "base": [
+          "time",
+          "time without time zone"
+        ],
+        "json": "string",
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{6}$",
+        "order": "text",
+        "beyond": []
+      },
+      "timezone": {
+        "pg": "text",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "text"
+        ],
+        "json": "string",
+        "pattern": "^[A-Za-z0-9+_/-]+$",
+        "order": "none",
+        "beyond": [
+          "tzdb"
+        ]
+      },
+      "json": {
+        "pg": "json",
+        "column": "checked",
+        "subset": false,
+        "base": [
+          "json",
+          "jsonb"
+        ],
+        "json": "value",
+        "order": "none",
+        "beyond": [
+          "scalar-values",
+          "finite-numbers"
+        ]
+      },
+      "geojson": {
+        "pg": "json",
+        "column": "checked",
+        "subset": false,
+        "base": [
+          "json",
+          "jsonb",
+          "geometry",
+          "geography"
+        ],
+        "json": "value",
+        "order": "none",
+        "beyond": [
+          "scalar-values",
+          "finite-numbers",
+          "ring-closure"
+        ]
+      }
+    },
+    "aliases": {
+      "text": "string",
+      "int": "int32",
+      "bigint": "int64",
+      "timestamptz": "timestamp",
+      "tsvector": "string"
+    }
+  },
+  "carriers": {
+    "types": {
+      "string": {
+        "pg": "text",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "text",
+          "varchar",
+          "bpchar",
+          "tsvector"
+        ],
+        "json": "string",
+        "refuse": "\\x00",
+        "order": "text",
+        "beyond": [
+          "scalar-values"
+        ]
+      },
+      "bool": {
+        "pg": "boolean",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "bool",
+          "boolean"
+        ],
+        "json": "boolean",
+        "order": "boolean",
+        "beyond": []
+      },
+      "int32": {
+        "pg": "integer",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "int2",
+          "int4",
+          "integer",
+          "smallint"
+        ],
+        "json": "number",
+        "min": -2147483648,
+        "max": 2147483647,
+        "order": "number",
+        "beyond": []
+      },
+      "int64": {
+        "pg": "bigint",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_int64",
+        "base": [
+          "int8",
+          "bigint"
+        ],
+        "json": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "order": "integer",
+        "beyond": [
+          "int64-range"
+        ]
+      },
+      "double": {
+        "pg": "double precision",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "float4",
+          "float8",
+          "double precision",
+          "real"
+        ],
+        "json": "number",
+        "order": "number",
+        "beyond": []
+      },
+      "bytes": {
+        "pg": "bytea",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_bytes",
+        "base": [
+          "bytea"
+        ],
+        "json": "string",
+        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+        "order": "none",
+        "beyond": []
+      },
+      "uuid": {
+        "pg": "uuid",
+        "column": "plain",
+        "subset": true,
+        "base": [
+          "uuid"
+        ],
+        "json": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "order": "text",
+        "beyond": []
+      },
+      "timestamp": {
+        "pg": "timestamptz",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_timestamp",
+        "base": [
+          "timestamptz",
+          "timestamp with time zone"
+        ],
+        "json": "string",
+        "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{6}Z$",
+        "order": "text",
+        "beyond": [
+          "calendar"
+        ]
+      },
+      "duration": {
+        "pg": "interval",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_duration",
+        "base": [
+          "interval"
+        ],
+        "json": "string",
+        "pattern": "^PT(0|[1-9][0-9]*)(\\.[0-9]{0,5}[1-9])?S$",
+        "order": "duration",
+        "beyond": [
+          "duration-range"
+        ]
+      },
+      "decimal": {
+        "pg": "numeric",
+        "column": "domain",
+        "subset": false,
+        "base": [
+          "numeric",
+          "decimal"
+        ],
+        "json": "string",
+        "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$",
+        "order": "decimal",
+        "beyond": [
+          "decimal-profile"
+        ]
+      },
+      "date": {
+        "pg": "date",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "date"
+        ],
+        "json": "string",
+        "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+        "order": "text",
+        "beyond": [
+          "calendar"
+        ]
+      },
+      "time": {
+        "pg": "time(6)",
+        "column": "domain",
+        "subset": false,
+        "sql": "portable_time",
+        "base": [
+          "time",
+          "time without time zone"
+        ],
+        "json": "string",
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{6}$",
+        "order": "text",
+        "beyond": []
+      },
+      "timezone": {
+        "pg": "text",
+        "column": "checked",
+        "subset": true,
+        "base": [
+          "text"
+        ],
+        "json": "string",
+        "pattern": "^[A-Za-z0-9+_/-]+$",
+        "order": "none",
+        "beyond": [
+          "tzdb"
+        ]
+      },
+      "json": {
+        "pg": "json",
+        "column": "checked",
+        "subset": false,
+        "base": [
+          "json",
+          "jsonb"
+        ],
+        "json": "value",
+        "order": "none",
+        "beyond": [
+          "scalar-values",
+          "finite-numbers"
+        ]
+      },
+      "geojson": {
+        "pg": "json",
+        "column": "checked",
+        "subset": false,
+        "base": [
+          "json",
+          "jsonb",
+          "geometry",
+          "geography"
+        ],
+        "json": "value",
+        "order": "none",
+        "beyond": [
+          "scalar-values",
+          "finite-numbers",
+          "ring-closure"
+        ]
+      }
+    },
+    "aliases": {
+      "text": "string",
+      "int": "int32",
+      "bigint": "int64",
+      "timestamptz": "timestamp",
+      "tsvector": "string"
+    }
+  },
+  "server": false
+}

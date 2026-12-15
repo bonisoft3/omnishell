@@ -1,0 +1,19 @@
+{
+  "name": "omnishell-zag-react-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "@zag-js/combobox": "1.49.0",
+    "@zag-js/react": "1.49.0",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node run.mjs --assert",
+    "probe": "node build.mjs && node run.mjs"
+  }
+}

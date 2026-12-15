@@ -1,0 +1,352 @@
+[
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-0",
+      "label": "Next.js",
+      "disabled": false,
+      "order": 0
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-0"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-0",
+      "label": "Next.js",
+      "disabled": false,
+      "order": 0
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-0"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-1",
+      "label": "SvelteKit",
+      "disabled": false,
+      "order": 1
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-1"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-1",
+      "label": "SvelteKit",
+      "disabled": false,
+      "order": 1
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-1"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-2",
+      "label": "Nuxt",
+      "disabled": false,
+      "order": 2
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-2"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-2",
+      "label": "Nuxt",
+      "disabled": false,
+      "order": 2
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-2"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-3",
+      "label": "Remix",
+      "disabled": false,
+      "order": 3
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-3"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-3",
+      "label": "Remix",
+      "disabled": false,
+      "order": 3
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-3"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-4",
+      "label": "Astro",
+      "disabled": false,
+      "order": 4
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-4"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "candidate",
+    "option": {
+      "id": "item-4",
+      "label": "Astro",
+      "disabled": false,
+      "order": 4
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "the",
+        "choice": "item-4"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "porto-campanha",
+      "label": "Porto Campanhã",
+      "disabled": false,
+      "order": 10
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "porto-campanha"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "porto-campanha",
+      "label": "Porto Campanhã",
+      "disabled": false,
+      "order": 10
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "porto-campanha"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "coimbra-b",
+      "label": "Coimbra B",
+      "disabled": true,
+      "order": 20
+    },
+    "method": "disabled-pointer",
+    "expected": [],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "coimbra-b",
+      "label": "Coimbra B",
+      "disabled": true,
+      "order": 20
+    },
+    "method": "disabled-typed",
+    "expected": [],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "lisbon-oriente",
+      "label": "Lisboa Oriente",
+      "disabled": false,
+      "order": 30
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "lisbon-oriente"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "lisbon-oriente",
+      "label": "Lisboa Oriente",
+      "disabled": false,
+      "order": 30
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "lisbon-oriente"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "faro-central",
+      "label": "Faro",
+      "disabled": false,
+      "order": 40
+    },
+    "method": "pointer",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "faro-central"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  },
+  {
+    "mode": "station",
+    "option": {
+      "id": "faro-central",
+      "label": "Faro",
+      "disabled": false,
+      "order": 40
+    },
+    "method": "keyboard",
+    "expected": [
+      {
+        "id": "weekend",
+        "arrival_station": "faro-central"
+      }
+    ],
+    "keys": [
+      "Home",
+      "Enter"
+    ]
+  }
+]

@@ -1,0 +1,38 @@
+{
+  "label": "template-slots",
+  "url": "http://127.0.0.1:4217",
+  "fixture": "shared/options.json",
+  "cases": [
+    {
+      "name": "initial-and-simultaneous-controls",
+      "viewport": "desktop",
+      "status": "failed",
+      "errors": [],
+      "failedRequests": [],
+      "failure": "TimeoutError: locator.click: Timeout 7000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Reset discovery', exact: true })\u001b[22m\n"
+    },
+    {
+      "name": "destination-home-end",
+      "viewport": "desktop",
+      "status": "failed",
+      "errors": [],
+      "failedRequests": [],
+      "failure": "TimeoutError: locator.click: Timeout 7000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Reset discovery', exact: true })\u001b[22m\n"
+    },
+    {
+      "name": "destination-filter-commit-and-noop",
+      "viewport": "desktop",
+      "status": "failed",
+      "errors": [],
+      "failedRequests": [],
+      "failure": "TimeoutError: locator.click: Timeout 7000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Reset discovery', exact: true })\u001b[22m\n"
+    }
+  ],
+  "startedAt": "2026-11-29T00:45:38.193Z",
+  "finishedAt": "2026-11-29T00:46:10.998Z",
+  "summary": {
+    "passed": 0,
+    "failed": 3,
+    "total": 3
+  }
+}

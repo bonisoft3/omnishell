@@ -1,0 +1,118 @@
+- main:
+  - link "Afterhours home":
+    - /url: "#"
+    - text: AFTERHOURS ✳
+  - text: GOOD MUSIC. GREAT COMPANY. LATE NIGHTS.
+  - button "♡ Your saved 0"
+  - text: THE WEEKEND EDIT · 18—20 JUNE VOL. 001
+  - heading "Go out. Feel something." [level=1]:
+    - text: Go out.
+    - emphasis: Feel something.
+  - paragraph: Small rooms. Big feelings. Your next unforgettable night starts here.
+  - link "Find your frequency ↙":
+    - /url: "#lineup"
+  - heading "Your weekend, amplified." [level=2]
+  - text: HANDPICKED. NEVER ORDINARY.
+  - searchbox "Search artists or events"
+  - button "◎ All cities ⌄"
+  - button "Electronic"
+  - button "Indie"
+  - button "Jazz"
+  - button "Global"
+  - button "All events"
+  - button "Saved 0"
+  - paragraph:
+    - strong: "8"
+    - text: nights to make your own · All cities
+  - article:
+    - text: Electronic / AFTERHOURS LIVE 01 Midnight Orbit
+    - 'button "Save event: Midnight Orbit"': +
+    - text: Lisbon
+    - paragraph: Fri 18 Jun · 23:00
+    - button "Midnight Orbit ↗":
+      - heading "Midnight Orbit" [level=3]
+      - text: ↗
+    - paragraph: After the satellites
+    - text: Armazém 8 · Lisbon
+    - strong: €28
+  - article:
+    - text: Indie / AFTERHOURS LIVE 02 Velvet Static
+    - 'button "Save event: Velvet Static"': +
+    - text: Porto
+    - paragraph: Fri 18 Jun · 21:30
+    - button "Velvet Static ↗":
+      - heading "Velvet Static" [level=3]
+      - text: ↗
+    - paragraph: Beautiful noise
+    - text: Maus Hábitos · Porto
+    - strong: €18
+  - article:
+    - text: Jazz / AFTERHOURS LIVE 03 Nina Sol
+    - 'button "Save event: Nina Sol"': +
+    - text: Lisbon
+    - paragraph: Sat 19 Jun · 19:00
+    - button "Nina Sol ↗":
+      - heading "Nina Sol" [level=3]
+      - text: ↗
+    - paragraph: Golden hour sessions
+    - text: Miradouro Social · Lisbon
+    - strong: €22
+  - article:
+    - text: Electronic / AFTERHOURS LIVE 04 Concrete Garden
+    - 'button "Save event: Concrete Garden"': +
+    - text: Berlin
+    - paragraph: Sat 19 Jun · 23:30
+    - button "Concrete Garden ↗":
+      - heading "Concrete Garden" [level=3]
+      - text: ↗
+    - paragraph: Nothing stays still
+    - text: Kraftwerk Annex · Berlin
+    - strong: €32
+  - article:
+    - text: Indie / AFTERHOURS LIVE 05 The Small Hours
+    - 'button "Save event: The Small Hours"': +
+    - text: Porto
+    - paragraph: Sat 19 Jun · 20:00
+    - button "The Small Hours ↗":
+      - heading "The Small Hours" [level=3]
+      - text: ↗
+    - paragraph: Songs for strangers
+    - text: Casa da Música Studio · Porto
+    - strong: €20
+  - article:
+    - text: Jazz / AFTERHOURS LIVE 06 Blue Room Collective
+    - 'button "Save event: Blue Room Collective"': +
+    - text: Berlin
+    - paragraph: Sun 20 Jun · 17:00
+    - button "Blue Room Collective ↗":
+      - heading "Blue Room Collective" [level=3]
+      - text: ↗
+    - paragraph: The Sunday stretch
+    - text: Silent Green · Berlin
+    - strong: €24
+  - article:
+    - text: Global / AFTERHOURS LIVE 07 Casa Ritmo
+    - 'button "Save event: Casa Ritmo"': +
+    - text: Lisbon
+    - paragraph: Sun 20 Jun · 18:30
+    - button "Casa Ritmo ↗":
+      - heading "Casa Ritmo" [level=3]
+      - text: ↗
+    - paragraph: Everybody moves
+    - text: Doca Club · Lisbon
+    - strong: €16
+  - article:
+    - text: Global / AFTERHOURS LIVE 08 Terra Nova
+    - 'button "Save event: Terra Nova"': +
+    - text: Porto
+    - paragraph: Sun 20 Jun · 16:00
+    - button "Terra Nova ↗":
+      - heading "Terra Nova" [level=3]
+      - text: ↗
+    - paragraph: New roots
+    - text: Jardim Sessions · Porto
+    - strong: €14
+  - link "AFTERHOURS ✳":
+    - /url: "#"
+  - paragraph: Less scrolling. More being there.
+  - text: MADE FOR THE MUSIC.

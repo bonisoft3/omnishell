@@ -11,6 +11,7 @@
 // Nothing here knows an app. The app dir is an argument, and what a screen
 // means is the caller's.
 
+import { productionStore } from "./production-store.ts";
 import { parseHTML } from "npm:linkedom@0.18.15";
 import "npm:fake-indexeddb@6.2.8/auto";
 import { screenEnv } from "../interpreter/fragment.js";
@@ -149,7 +150,7 @@ export type Cluster = {
 
 const shellCache = new Map<string, Promise<Record<string, unknown>>>();
 
-function appShell(appDir: URL): Promise<Record<string, unknown>> {
+export function appShell(appDir: URL): Promise<Record<string, unknown>> {
   const url = appDir.href;
   const hit = shellCache.get(url);
   if (hit !== undefined) return hit;
@@ -338,6 +339,7 @@ export type Mounted = {
 };
 
 export type MountSpec = {
+  productionStore?: Record<string, unknown>;
   route: Route;
   files: Record<string, string>;
   tables: Record<string, Row[]>;
@@ -618,13 +620,14 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
     (globalThis as unknown as EventTarget).removeEventListener("unhandledrejection", onEscape as EventListener);
   };
 
-  const store = fakeDataSync(spec.tables, spec.cluster ?? {});
+  let store: FakeDataSync | undefined;
   const mount = document.getElementById("shell");
   // A mount that never resolves hands back no stop(), so it disarms here: a
   // seam left collecting into it would swallow every later report, and the
   // listener would go on cancelling every later rejection.
   let handle: Awaited<ReturnType<typeof interpretScreen>>;
   try {
+    store = spec.productionStore ? await productionStore(spec.productionStore, spec.tables) : fakeDataSync(spec.tables, spec.cluster ?? {});
     if (mount === null) throw new Error("the harness document has no mount");
     handle = await interpretScreen(mount, base, spec.route, store, spec.params ?? {}, screenEnv(spec, {
       mountUnits: spec.mountUnits ?? true,
@@ -637,7 +640,8 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
       preferredLocales: spec.preferredLocales ?? [],
     }));
   } catch (err) {
-    disarm();
+    try { if (spec.productionStore && store) await (store as FakeDataSync & { close(): Promise<void> }).close(); }
+    finally { disarm(); }
     throw err;
   }
 
@@ -798,7 +802,8 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
         // Detached even when the drain throws: the console seam is one slot for
         // the process, and a mount that kept it holds every report until the
         // next mount takes the slot back.
-        disarm();
+        try { if (spec.productionStore) await (store as FakeDataSync & { close(): Promise<void> }).close(); }
+        finally { disarm(); }
       }
     },
   };

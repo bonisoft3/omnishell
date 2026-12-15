@@ -1,0 +1,18 @@
+{
+  "name": "omnishell-tanstack-table-session-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test:core": "node --test core.test.mjs",
+    "test:browser": "node build.mjs && node --test browser.test.mjs",
+    "test": "npm run build && npm run test:core && node --test browser.test.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "@tanstack/store": "0.11.2",
+    "@tanstack/table-core": "9.3.1",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4"
+  }
+}

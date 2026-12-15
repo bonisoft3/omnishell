@@ -1,0 +1,1 @@
+body{font:16px system-ui;margin:24px}.job{padding:12px;margin:12px;border:1px solid #aaa;max-width:600px}input,button{font:inherit;padding:6px}[data-part=content]{list-style:none;background:white;border:1px solid #777;padding:4px;min-width:240px}[data-part=item]{padding:6px}[data-highlighted]{background:#cde}[data-part=content][hidden]{display:none}

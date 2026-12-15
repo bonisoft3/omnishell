@@ -1,0 +1,15 @@
+
+> afterhours-react-comparison@1.0.0 test
+> playwright test
+
+
+Running 6 tests using 1 worker
+
+  ✓  1 tests/app.spec.js:7:1 › all event IDs, artist/title search, explicit empty state and reset (693ms)
+  ✓  2 tests/app.spec.js:21:1 › city search accepts keyboard selection, Escape returns focus (450ms)
+  ✓  3 tests/app.spec.js:41:1 › genre selection is additive and combines with city and search (710ms)
+  ✓  4 tests/app.spec.js:56:1 › save count, saved view, detail save and focus after removed trigger (2.2s)
+  ✓  5 tests/app.spec.js:79:1 › mobile fits viewport; dialog traps focus, saves and closes (508ms)
+  ✓  6 tests/app.spec.js:99:1 › app needs no external network and works offline after load (289ms)
+
+  6 passed (5.8s)

@@ -1,0 +1,17 @@
+{
+  "immediate": {
+    "focus": "before",
+    "expanded": "false",
+    "announcers": 0,
+    "subscriptions": 0,
+    "writes": 0
+  },
+  "afterFrames": {
+    "focus": "combobox:omnishell-zag-1-j1:input",
+    "expanded": "false",
+    "announcers": 2,
+    "subscriptions": 0,
+    "writes": 0
+  },
+  "errors": []
+}

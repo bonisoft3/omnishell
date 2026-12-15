@@ -1,0 +1,76 @@
+diff --git a/dist/define-element.js b/dist/define-element.js
+index 2ae57c6..fc9c16d 100644
+--- a/dist/define-element.js
++++ b/dist/define-element.js
+@@ -1302,6 +1302,10 @@
+           cleanup?.();
+         };
+         cleanup = bind(record, part.el);
++        if (part.deferValue) {
++          part.deferValue = false;
++          if (!unbound) this.#sync(part);
++        }
+         if (unbound) {
+           cleanup();
+         }
+@@ -1348,6 +1352,11 @@
+       // An attribute the owner writes on itself is state, not an option, like a
+       // grouped checkbox's `disabled` from its group, so it never disables it for good.
+       #apply(part, attrs) {
++        // Let the input binding adopt a pre-upgrade edit before rendering its model value.
++        if (!part.unbind && attrs.value !== void 0 && part.el.localName === "input" && part.el.value !== part.el.defaultValue) {
++          part.deferValue = true;
++        }
++        if (part.deferValue) attrs = { ...attrs, value: void 0 };
+         const inner = innerPart(part, this);
+         if (inner?.dataSlot) {
+           attrs = { ...attrs, "data-slot": inner.dataSlot };
+diff --git a/dist/overlays.js b/dist/overlays.js
+index 137b837..e63c102 100644
+--- a/dist/overlays.js
++++ b/dist/overlays.js
+@@ -93,6 +93,10 @@
+       connectedCallback() {
+         const host = this;
+         const overlays2 = host.overlays ?? sharedOverlays;
++        if (overlays2 === sharedOverlays) {
++          this.#teardown();
++          return;
++        }
+         if (this.#stop && overlays2 === this.#attached) {
+           return;
+         }
+@@ -141,6 +145,7 @@
+       #teardown() {
+         this.#stop?.();
+         this.#stop = void 0;
++        this.#attached = void 0;
+         for (const remove of this.#rendered.values()) {
+           remove();
+         }
+diff --git a/dist/toast.js b/dist/toast.js
+index 2819cad..07237f6 100644
+--- a/dist/toast.js
++++ b/dist/toast.js
+@@ -5,6 +5,8 @@ import {
+   toastRegion
+ } from "@ui-sdk/core/toast";
+ import { toastProgress } from "@ui-sdk/core/renderer";
++import { createOverlays } from "@ui-sdk/core/overlays";
++var localToasters = new WeakMap();
+ import { actionOf } from "./action.js";
+ import { createParts, wrappedButton } from "./define-element.js";
+ var rendered = /* @__PURE__ */ new WeakMap();
+@@ -127,7 +129,12 @@ function defineToastElements() {
+         if (!authorLabels.has(el)) {
+           authorLabels.set(el, el.getAttribute("aria-label") ?? void 0);
+         }
++        if (!el.toaster && !localToasters.has(el)) {
++          localToasters.set(el, createCoreToaster({ overlays: createOverlays() }));
++        }
+         return {
++          toaster: el.toaster ?? localToasters.get(el),
++          shortcut: null,
+           placed: !el.hosted,
+           label: authorLabels.get(el)
+         };

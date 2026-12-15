@@ -117,3 +117,13 @@ Deno.test("a comparison in braces is refused, naming the projection that answers
   assertEquals(found(`aria-pressed="{mines}"`), []);
   assertEquals(found(`data-machine='{"field":"mines","initial":"a","states":{"a":{}}}'`).filter((m) => m.includes("expression")), []);
 });
+
+Deno.test("native screen command needs an owned button and a matching machine event", () => {
+  const machine = JSON.stringify({field:"phase", initial:"draft", states:{draft:{on:{"command-archive":"done"}}, done:{}}});
+  const html = (source: string) => `<section class="screen"><dialog id="question"><button id="confirm" type="button" ${source}>Archive</button></dialog><div data-live="book" data-filter="id=eq.main" id="machine" data-machine='${machine}'></div></section>`;
+  const schema = {book:{durability:"tab", fields:[{name:"id", type:"string", pk:true},{name:"phase", type:"string"}]}};
+  const findings = (source: string, command: string) => screenFindings("book.html", html(source), schema, new Set(), [], {}, [], new Set(), {}, new Set(), [], [{[command]:{source:"confirm",target:"machine"}}]);
+  assertEquals(findings('command="close" commandfor="question"', "archive"), []);
+  assertEquals(findings('command="close" commandfor="another"', "archive").some(f => f.message.includes("distinct static source")), true);
+  assertEquals(findings("", "other").some(f => f.message.includes("command-other")), true);
+});

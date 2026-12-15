@@ -1,0 +1,14 @@
+{
+  "checks": [
+    "closed popup hidden without author CSS; empty selection query",
+    "empty search shows localized empty message",
+    "keyboard commit closes popup and drives nested hotel query",
+    "pointer commit drives nested hotel query",
+    "external admission clears the query result",
+    "Escape dismisses without committing",
+    "composition state and outside dismissal use declared visibility",
+    "visibility flags are view-only and all author CSS remains disabled"
+  ],
+  "passed": true,
+  "errors": []
+}

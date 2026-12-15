@@ -1,3 +1,4 @@
+import { interactionCollections } from "./interaction-collections.js";
 import { withSignal } from "./abort.js";
 // Cluster store adapter: the shell as virtual terminal against the real
 // virtual cluster, riding mecha's published data plane (vendor/mecha-client):
@@ -1216,6 +1217,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     }
     return p;
   };
+  const interactions = interactionCollections(cfg.interactions, client.collections, local, ensurePrepared);
+
   // The steps of a table's preparation it has finished, counted, so a retry
   // after a failure resumes rather than seeding rows the collection holds.
   const preparedSteps = new Map();
@@ -1955,6 +1958,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   const query = async (table, order, opts = {}, signal) => {
     signal?.throwIfAborted();
+    if (interactions.has(table)) return withSignal(interactions.query(table, order, opts), signal);
     if (cfg.flags && table === "flags") {
       await waitForFlags(signal);
       return flagRows(opts);
@@ -2397,6 +2401,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // its own writes included before the server has accepted them; undefined
   // where only a trip could answer it.
   function answer(table, order, opts = {}) {
+    if (interactions.has(table)) return interactions.answer(table, order, opts);
     if (cfg.flags && table === "flags") {
       return flagRows(opts);
     }
@@ -2414,6 +2419,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // read only from the server, nor a read the server computes (a text search,
   // a join the tab cannot make).
   function answers(table, opts = {}) {
+    if (interactions.has(table)) return true;
     if (cfg.flags && table === "flags") return true;
     if (requestOnly(table) || client.collections[table] === undefined) return false;
     if (routeOf(parseFilterSpec(opts.filter), parseSelect(opts.select), parseLimit(opts.filter)) === "server") return false;
@@ -2571,6 +2577,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   function subscribe(table, fn, opts = {}) {
+    if (interactions.has(table)) return interactions.subscribe(table, fn, opts.onError);
     if (cfg.flags && (table === "flags" || opts.reads?.includes("flags"))) {
       const wake = () => fn();
       const stops = [];
@@ -2992,11 +2999,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // Stringified for the lookup and kept in its own type for the write: a key
     // the collection holds as a number is still that number when patched.
     const byKey = new Map(collection.toArray.map((r) => [String(r[key]), r]));
+    const judged = rows.map((row, i) => {
+      const have = byKey.get(String(row[key]));
+      return have === undefined ? blank(table, subjected(table, behaved(table, inserted(row, i)))) : behaved(table, row, have);
+    });
+    await interactions.admit(table, judged);
     const edgeIndex = new Map();
     for (const [i, row] of rows.entries()) {
       const have = byKey.get(String(row[key]));
-      if (have === undefined) await validate(table, "insert", blank(table, subjected(table, behaved(table, inserted(row, i)))), undefined, edgeIndex);
-      else await validate(table, "update", behaved(table, row, have), have, edgeIndex);
+      await validate(table, have === undefined ? "insert" : "update", judged[i], have, edgeIndex);
     }
     // Judging awaits, so the collection may have moved under the snapshot the
     // verdicts were read from; the partition the client calls carry is the one
@@ -3033,6 +3044,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const key = keyOf(table);
     const as = userId();
     const judged = rows.map((r) => blank(table, subjected(table, behaved(table, r))));
+    await interactions.admit(table, judged);
     const edgeIndex = new Map();
     for (const row of judged) await validate(table, "insert", row, undefined, edgeIndex);
     if (requestOnly(table)) return serverCommand(table, "POST", judged);
@@ -3160,6 +3172,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       return;
     }
     await holding(table, edits.map((e) => e.key), async () => {
+      await interactions.admit(table, edits.map(e => ({ ...e.changes, [key]: e.key })));
       for (const e of edits) behaved(table, e.changes, client.collections[table].get(e.key));
       // The key last: a `changes` naming the key cannot redirect the judgement
       // onto a row other than the one this edit identifies.
@@ -3218,6 +3231,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   async function drop(table, keys, onRefused, { reconcile = false } = {}) {
     if (keys.length === 0) return;
     await ensurePrepared(table);
+    await interactions.admit(table, [], keys);
     const edgeIndex = new Map();
     for (const key of keys) {
       if (key === undefined) throw new Error(`drop ${table}: a key is undefined`);
@@ -3441,6 +3455,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }
 
   const writing = (fn) => async (table, ...rest) => {
+    interactions.assertWritable(table);
     if (cfg.flags && ["flags", "pronto_client_flags"].includes(table)) throw new ProgramError(`${table} is read-only`);
     if (local[table] === undefined) {
       clearAllServed();
@@ -3549,6 +3564,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       activeSeed = null;
       notifyAllSeedWaiters();
       await client.ready;
+      await interactions.close();
       await Promise.all([...views.values()].map(entry => entry.dispose()));
       mutatilazys.clear();
       client.dispose?.();

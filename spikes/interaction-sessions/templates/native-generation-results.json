@@ -1,0 +1,7 @@
+{
+  "generator": "materializeInteractions",
+  "machinesPreserved": 2,
+  "idempotent": true,
+  "externalSymlinkRefused": true,
+  "runtimeAdditions": 0
+}

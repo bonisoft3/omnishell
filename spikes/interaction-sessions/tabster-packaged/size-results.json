@@ -1,0 +1,6 @@
+{
+  "baselineHostBytes": 1622,
+  "replacementHostBytes": 2054,
+  "candidateWithVendorBytes": 152584,
+  "note": "Host source only; replacement additionally bundles Tabster. Hybrid retains the original host and adds Tabster focus annotations."
+}

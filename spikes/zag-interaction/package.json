@@ -1,0 +1,17 @@
+{
+  "name": "omnishell-zag-interaction-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@zag-js/combobox": "1.49.0",
+    "@zag-js/vanilla": "1.49.0",
+    "@playwright/test": "1.61.1",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test:disposal": "node build.mjs && node probe-disposal.mjs --assert",
+    "test": "node build.mjs && node --test boundary.test.mjs output.test.mjs browser.test.mjs"
+  }
+}

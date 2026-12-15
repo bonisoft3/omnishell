@@ -49,12 +49,90 @@ messages, params and an abort signal and returns cleanup. Pause, stop and morph
 abort and clean up; resume and a visible morph mount again. See the
 [[../../pronto/SPEC|artifact contract]] for declarations and obligations.
 
+A retained screen paints before its reads revalidate. It stays inert through
+that paint handoff, then resumes existing machine routing against local rows
+before exposing controls or mounting host modules. Revalidation continues
+without holding interaction readiness; disposal and row-attachment gates still
+bound each machine's lifetime.
+
 A button wired by that module declares `data-host-dom="hatch-name"` on the
 control itself. Markup lint admits it only when the manifest declares the hatch
 and every route rendering that screen selects it. This witnesses ownership,
 not correct behavior: the hatch's tests must exercise the listener. An ancestor
 marker does not cover child controls, and unmarked controls still require the
 ordinary terminal wiring.
+
+A host-managed modal declares `data-host-modal="hatch-name"` on its dialog
+content. The same selected-hatch validation applies. The shell leaves its
+modal inert management to that host, avoiding competing ownership of focus
+restrictions. This does not witness child controls or replace their wiring.
+Unmarked ARIA modals retain the shell’s normal inert management.
+
+### Declared host DOM ownership
+
+A trusted host module can declare a `dom` contract in the manifest. Pronto's
+packaged SDK controls instantiate this contract from a maintained vendor
+profile and the component's existing element IDs. Authored markup alone
+cannot grant structural ownership.
+
+An opaque root delegates its **descendants**, not its placement or lifetime.
+Omnishell preserves those descendants during adoption and screen updates;
+the host may create, remove or reconcile them. The surrounding screen and
+ordinary IVM regions remain Omnishell-owned. Competing owners and declarative
+bindings inside an opaque subtree, or ancestor bindings that replace it, are
+refused. Explicit template rendering
+requested by the adapter remains a separate entry point: a token template can
+bind a token without admitting general traversal into the editing surface.
+
+Component roots must be unique and static, outside repeated templates and
+`data-live` regions. An opaque part may declare `optional: true` to permit no matching part; its
+static component root remains required and every matching part retains all
+ownership checks. `many: true` allows repeated
+static leaves; at least one must exist unless the part is optional. A `templates: "static"` grant admits
+native vendor templates inside an opaque subtree, but still refuses Omnishell
+bindings within their contents. Neither grant admits dynamically repeated
+component roots. Generic draft restoration excludes host-owned editing
+targets; the adapter admits their values through its declared input/output
+contract instead of having the shell replace their DOM or search text.
+Removing a declaration releases its ownership. Component roots may nest when
+concrete attribute, editing and scroll claims are disjoint. Claiming the same
+operation for two owners is refused before any existing metadata is replaced.
+A parent cannot claim writes inside a child's opaque descendants.
+
+A part target may declare a `scope` selector matching its component root. Only
+parts whose nearest matching ancestor is that root belong to the target. This
+models vendor context boundaries, including nested dialogs of the same family;
+unscoped targets can still claim disjoint effects on a nested component's nodes.
+The same scope applies during validation, ownership lookup and morph retention.
+
+Presentation profiles may enumerate `styles` as inline CSS properties separately
+from whole attributes. Their footprint must include affected longhands for a
+shorthand. Authored inline values for those properties are refused; unrelated
+inline geometry remains editable. Morphing merges the owned properties into
+the new template, including their priority, instead of replacing the whole style
+attribute. Declared `scroll` targets retain their position when their nodes
+survive a morph; browser clamping still applies if content shrinks.
+
+Presentation profiles enumerate
+vendor-maintained attributes separately: a screen update preserves their live
+values while the authored template value remains unchanged. An authored edit
+or removal takes precedence and becomes the baseline for subsequent updates.
+Dynamic bindings to those attributes are refused.
+
+Structural ownership and effects are separate facts. Presentation writes,
+focus, caret/selection, output-row commits and named document effects belong
+in the profile. Focus changes the document's active element, may scroll, and
+can legitimately restore a previously focused element outside the content
+root. It does not grant permission to move or replace that element. Modal
+isolation and shared SDK document services must be declared rather than
+hidden behind a generic claim of subtree-only mutation.
+
+These are coordination contracts for trusted vendored code, not a DOM
+sandbox. The renderer respects declared ownership; conformance tests check
+vendor behavior. They do not make arbitrary JavaScript safe or prove every
+vendor path obeys its declarations. Airlock provides the precedent of explicit
+effects, but its durable ledger and retry machinery do not apply to these
+transient browser sessions.
 
 Pronto emits the terminal's CSP at the door and in the entry page; verified
 release caching retains it. The only Trusted Types policies are the inert
@@ -354,3 +432,24 @@ in, run as `pwuser` on port 8091 with a health check.
 - **Endowing an oracle into the reduce** — it would make an operator depend on
   something other than its input rows and forfeit ever maintaining it
   incrementally.
+
+### Trusted-host callback acquisition and content slots
+
+A host-DOM module may export `callbacks`, a map of names to Jessie source strings.
+Acquisition compiles every source with the function-valued callback
+role before any module mounts. Compilation failure refuses acquisition. The
+host receives the frozen function map as `environment.callbacks`; it owns the
+reviewed data projection and output checks. These functions are not registered
+as reduce handlers and receive no host capability merely by being declared.
+
+The host environment also provides `templateBinding(templateElement)`. It
+snapshots a static template and returns `(contentHost, row) => void`, using the
+renderer’s existing binding plan. The first call establishes the content;
+later calls retain its elements. Replacement of the retained root by another
+owner fails. Event bindings, renderers, hatches, forms, nested reads and nested
+templates are excluded; this function does not mount their lifecycles. The
+trusted caller must validate its allowed markup and data before binding.
+
+These capabilities are for trusted package implementations, not app-handler
+endowments. The maintained [[../components/ui-sdk/README|UI SDK package]]
+generates those implementations from a narrower declaration.

@@ -1,0 +1,17 @@
+{
+  "method": "Parsed JavaScript/JSX syntax tokens excluding trivia; embedded markup string is one token and CUE excluded",
+  "sources": {
+    "leaves.js": {
+      "tokens": 832
+    },
+    "store.js": {
+      "tokens": 1363
+    },
+    "browser.jsx": {
+      "tokens": 1006
+    },
+    "screen.js": {
+      "tokens": 145
+    }
+  }
+}

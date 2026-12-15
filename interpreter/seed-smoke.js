@@ -7,7 +7,8 @@
 // read.
 
 import { FIXTURE_CARRIERS } from "./fixture-types.js";
-import { assert, withBrowser } from "./smoke-browser.js";
+import { bindDocumentPreferences } from "./chrome.js";
+import { assert, until, withBrowser } from "./smoke-browser.js";
 
 const PALETTE = {
   local: { command: "tab" },
@@ -119,6 +120,42 @@ Deno.test({
       }
       assert(threw !== null, "the read refuses rather than minting a key the program did not name");
       assert(String(threw.message).includes("id"), `the message names the missing key: ${threw?.message}`);
+    });
+  },
+});
+
+Deno.test({
+  name: "document preferences follow restored tab snapshots and release the previous store",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await withBrowser({}, async createStore => {
+      const cfg = {local: {settings: "tab"}, seed: {settings: [{id: "main", view: "list"}]}, carriers: FIXTURE_CARRIERS};
+      const prefs = {"data-view": {table: "settings", id: "main", field: "view", values: ["list", "grid"]}};
+      const attrs = new Map([["data-view", "before-mount"]]);
+      const root = {
+        getAttribute: key => attrs.get(key) ?? null,
+        setAttribute: (key, value) => attrs.set(key, value),
+        removeAttribute: key => attrs.delete(key),
+      };
+      const first = await createStore("", cfg);
+      const release = await bindDocumentPreferences(root, first, prefs);
+      assert(attrs.get("data-view") === "list", "first mount reads the seed");
+      await first.patch("settings", [{key: "main", changes: {view: "grid"}}]);
+      await until(() => attrs.get("data-view") === "grid", "document reflects the edit");
+      const snapshot = await first.tabSnapshot();
+      await first.patch("settings", [{key: "main", changes: {view: "list"}}]);
+      await until(() => attrs.get("data-view") === "list", "document reflects the later edit");
+      release();
+      assert(attrs.get("data-view") === "before-mount", "release restores the original document attribute");
+      await first.close();
+
+      const restored = await createStore("", cfg);
+      restored.restoreTabs(snapshot);
+      const finish = await bindDocumentPreferences(root, restored, prefs);
+      assert(attrs.get("data-view") === "grid", "document starts from the restored snapshot");
+      finish();
+      await restored.close();
     });
   },
 });

@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "rejected": [
+    "duplicateId",
+    "unknownSelection",
+    "wrongMode",
+    "reservedField"
+  ]
+}

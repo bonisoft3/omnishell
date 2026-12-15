@@ -1,0 +1,10 @@
+import {templateBoundary} from './boundary.ts';
+import {render} from 'lit-html';
+import {hydrate} from '@lit-labs/ssr-client';
+const fixture=await (await fetch('/attributes-fixture.json')).json();
+const boundary=await templateBoundary(fixture.source,fixture.approval);
+const target=document.querySelector('main')!;
+const before=target.querySelector('span');
+hydrate(boundary.evaluate({name:'Ada',goals:2}),target);
+render(boundary.evaluate({name:'Ada',goals:0}),target);
+(globalThis as any).probe={same:target.querySelector('span')===before,html:target.innerHTML,admit:(name:string)=>render(boundary.evaluate({name,goals:0}),target)};

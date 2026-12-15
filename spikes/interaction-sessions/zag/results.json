@@ -1,0 +1,35 @@
+{
+  "status": "completed bounded isolated driver probe; not a production or SansIO result",
+  "command": "npm test",
+  "harness": {
+    "greenAssertions": 6,
+    "positiveInteractionQualifications": 5,
+    "reproducedCandidateBlockers": 1,
+    "actualOmnishellRendererOrStore": false,
+    "uncaughtPageErrors": 0
+  },
+  "environment": {
+    "node": "v26.10.0",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "playwright": "1.61.1",
+    "combobox": "1.49.0",
+    "vanilla": "1.49.0"
+  },
+  "assertions": {
+    "keyboardSelection": "ArrowDown then Enter drives unmodified Zag connector and emits one combobox.commit(cirrus)",
+    "controlledAdmission": "admitting cirrus updates controlled value and emits no echo",
+    "draftCommitBoundary": "typed Cir remains a Zag-local draft until selection",
+    "ime": "isComposing ArrowDown and Enter emit nothing; ordinary keys subsequently select boreal",
+    "optionRemoval": "removing highlighted cirrus clears its active descendant and Enter emits nothing",
+    "lateEvents": "retired native events after dispose emit nothing",
+    "queuedFocus": "after dispose in the same task, a queued Zag focus effect reclaims the input within two animation frames"
+  },
+  "customCode": {
+    "driverLines": 104,
+    "keyboardReducerBranches": 0,
+    "keyboardListeners": 0,
+    "ariaAttributesAuthoredByDriver": 0,
+    "fixtureLines": 18
+  }
+}

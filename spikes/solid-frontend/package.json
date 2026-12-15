@@ -1,0 +1,24 @@
+{
+  "name": "omnishell-solid-frontend-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compile": "node compile.mjs",
+    "test": "node --test compiler.test.mjs",
+    "test:runtime": "deno test --config ../../test/deno.json --no-check --allow-all runtime.test.ts",
+    "test:reactive": "node compile-reactive.mjs && node --conditions=browser --test reactive.test.mjs reactive-ses.test.mjs reactive-rejection.test.mjs",
+    "test:slot": "node compile-reactive.mjs && deno test --config ../../test/deno.json --no-check --allow-all slot-runtime.test.ts"
+  },
+  "dependencies": {
+    "@babel/core": "7.29.16",
+    "@solidjs/babel-plugin": "2.0.3",
+    "@solidjs/universal": "2.0.4",
+    "@tsrx/core": "0.1.63",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.4",
+    "solid-js": "2.0.4"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

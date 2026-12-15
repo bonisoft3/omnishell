@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "source": "d9fb3f25b8b09d6924b15699c0c1a5b2a11acd36012be58031463afb6e526a39",
+  "templates": [
+    {
+      "strings": [
+        "<div class=\"player-summary\"><strong class=\"player-name\">",
+        "</strong><span class=\"goal-count\">",
+        " ",
+        "</span>",
+        "</div>"
+      ],
+      "nested": [
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "strings": [
+        "<em class=\"leader-badge\">Leader</em>"
+      ],
+      "nested": []
+    }
+  ]
+}

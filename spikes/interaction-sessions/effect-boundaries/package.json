@@ -1,0 +1,10 @@
+{
+  "name": "@omnishell/interaction-session-effect-boundaries",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "probe": "node probe.mjs",
+    "test": "node --test effect-boundaries.test.mjs"
+  },
+  "packageManager": "pnpm@10.12.4"
+}

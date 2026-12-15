@@ -1,0 +1,82 @@
+[
+  {
+    "mode": "baseline",
+    "name": "keyboard-selection",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "pointer-selection",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "disabled-navigation",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "active-removal",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "external-reset",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "composition-escape",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "cursor-preserved",
+    "passed": true
+  },
+  {
+    "mode": "baseline",
+    "name": "disposal",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "keyboard-selection",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "pointer-selection",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "disabled-navigation",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "active-removal",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "external-reset",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "composition-escape",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "cursor-preserved",
+    "passed": true
+  },
+  {
+    "mode": "ariakit",
+    "name": "disposal",
+    "passed": true
+  }
+]

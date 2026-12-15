@@ -1,0 +1,1 @@
+{"name":"omnishell-ariakit-host-spike","private":true,"type":"module","scripts":{"test":"node prepare.mjs && node run.mjs"},"dependencies":{"@ariakit/react":"0.4.44","@playwright/test":"1.61.1","esbuild":"0.28.2","react":"19.3.1","react-dom":"19.3.1"}}

@@ -1,0 +1,22 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "keyboardCommit": true,
+    "nestedPointerCommit": true,
+    "derivedAria": true,
+    "errors": []
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "keyboardCommit": true,
+    "nestedPointerCommit": true,
+    "derivedAria": true,
+    "errors": []
+  }
+]

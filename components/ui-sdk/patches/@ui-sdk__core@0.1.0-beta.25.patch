@@ -1,0 +1,621 @@
+diff --git a/dist/components/autocomplete/autocomplete-api.js b/dist/components/autocomplete/autocomplete-api.js
+index 45752a4..8b5412f 100644
+--- a/dist/components/autocomplete/autocomplete-api.js
++++ b/dist/components/autocomplete/autocomplete-api.js
+@@ -186,7 +186,7 @@ function autocompleteApiBody(context) {
+     composing = false
+   } = {}) {
+     const state = store.get();
+-    if ((isDisabled(state) || state.readOnly) && reason !== "reset") {
++    if ((isDisabled(state) || state.readOnly) && reason !== "reset" && reason !== "imperative") {
+       return false;
+     }
+     requested = value;
+diff --git a/dist/components/calendar/calendar-api.d.ts b/dist/components/calendar/calendar-api.d.ts
+index 0588b9f..80ec202 100644
+--- a/dist/components/calendar/calendar-api.d.ts
++++ b/dist/components/calendar/calendar-api.d.ts
+@@ -72,6 +72,7 @@ declare function preferredDate(state: State): string;
+ declare function calendarApi<Options extends Omit<CalendarOptions, "controller" | "onValueChange">, S extends State, ValueReason extends string = CalendarValueChangeReason, MonthReason extends string = CalendarMonthChangeReason>(shared: PrimitiveContext<Options, S, string>, hooks?: {
+     picked?: (event: Event | undefined) => void;
+ }): {
++    resetTransient(): void;
+     getValue: () => CalendarValue;
+     setValue: (value: CalendarValue, { reason, event, }?: CalendarChangeOptions<CalendarValueChangeReason | ValueReason>) => boolean;
+     getMonth: () => string;
+diff --git a/dist/components/calendar/calendar-api.js b/dist/components/calendar/calendar-api.js
+index 0889bfa..89609a5 100644
+--- a/dist/components/calendar/calendar-api.js
++++ b/dist/components/calendar/calendar-api.js
+@@ -372,6 +372,13 @@ function calendarApi(shared, hooks = {}) {
+     }
+   }
+   const api = {
++    resetTransient() {
++      roving.cancelPendingFocus();
++      approved = null;
++      pointer = void 0;
++      refused = null;
++      store.set({ anchor: null, hover: null });
++    },
+     getValue: () => store.get().value,
+     setValue: (value, {
+       reason = "imperative",
+diff --git a/dist/components/calendar/calendar-model.js b/dist/components/calendar/calendar-model.js
+index d2547a5..d15b7fe 100644
+--- a/dist/components/calendar/calendar-model.js
++++ b/dist/components/calendar/calendar-model.js
+@@ -73,6 +73,7 @@ function isAllowedRange(start, end, rules) {
+     if (rules.isUnavailable(date)) {
+       return false;
+     }
++    if (date === end) break;
+   }
+   return true;
+ }
+diff --git a/dist/components/calendar/calendar.d.ts b/dist/components/calendar/calendar.d.ts
+index e2f646e..5e97ded 100644
+--- a/dist/components/calendar/calendar.d.ts
++++ b/dist/components/calendar/calendar.d.ts
+@@ -33,6 +33,7 @@ type CalendarChangeOptions<Reason extends string = string> = ChangeOptions<Reaso
+  * @stable
+  */
+ declare function createCalendarController(): {
++    resetTransient: () => void;
+     /** The selected value: an ISO date, a list of them, or a `[start, end]` range. */
+     getValue: () => CalendarValue;
+     /** Selects a value. Returns false when canceled, unchanged, disabled, read-only, or holding a date people can't pick, like one past `max`. */
+diff --git a/dist/components/date-input/date-input-api.d.ts b/dist/components/date-input/date-input-api.d.ts
+index bf19966..1aa0ca3 100644
+--- a/dist/components/date-input/date-input-api.d.ts
++++ b/dist/components/date-input/date-input-api.d.ts
+@@ -22,6 +22,7 @@
+     max?: string;
+     unavailable?: DateMatchers;
+     locale?: string;
++    referenceDate?: string;
+     disabled?: boolean;
+     readOnly?: boolean;
+     required?: boolean;
+@@ -94,6 +95,7 @@
+     readonly max: "string";
+     readonly unavailable: "list";
+     readonly locale: "string";
++    readonly referenceDate: "string";
+     readonly disabled: "boolean";
+     readonly readOnly: "boolean";
+     readonly required: "boolean";
+diff --git a/dist/components/date-input/date-input-api.js b/dist/components/date-input/date-input-api.js
+index 89acfc7..a33a970 100644
+--- a/dist/components/date-input/date-input-api.js
++++ b/dist/components/date-input/date-input-api.js
+@@ -143,6 +143,7 @@
+   max: "string",
+   unavailable: "list",
+   locale: "string",
++  referenceDate: "string",
+   disabled: "boolean",
+   readOnly: "boolean",
+   required: "boolean",
+@@ -216,6 +217,11 @@
+     return !!target;
+   }
+   function startOf(type, direction, fields) {
++    const reference = context.options().referenceDate;
++    if (store.get().kind === "date" && reference && ["year", "month", "day"].includes(type)) {
++      const seed = fieldsOf(reference, { kind: "date", granularity: "day", hourCycle: 24 })[type];
++      if (seed !== null) return Math.min(seed, boundsOf(type, fields, 24)[1]);
++    }
+     const now = /* @__PURE__ */ new Date();
+     if (type === "year") {
+       return now.getFullYear();
+diff --git a/dist/components/date-input/date-input.d.ts b/dist/components/date-input/date-input.d.ts
+index 12edfe7..4ecebf4 100644
+--- a/dist/components/date-input/date-input.d.ts
++++ b/dist/components/date-input/date-input.d.ts
+@@ -2,7 +2,11 @@
+ import type { DateInputGranularity, HourCycle } from "./date-input-model.js";
+ import type { DateMatchers } from "../calendar/calendar-model.js";
+ import type { ChangeDetails } from "../../foundation/kernel/details.js";
+-import type { Named, PrimitiveOptions } from "../../foundation/kernel/primitive-types.js";
++import type { Named, PrimitiveOptions as KernelOptions } from "../../foundation/kernel/primitive-types.js";
++type PrimitiveOptions = KernelOptions & {
++    /** The date used to start an empty year, month or day segment. */
++    referenceDate?: string;
++};
+ /**
+  * Drives a date or time input from anywhere. Pass it as the `controller` option.
+  * @stable
+diff --git a/dist/components/file-input/file-input-api.js b/dist/components/file-input/file-input-api.js
+index 6d2936b..6bd876e 100644
+--- a/dist/components/file-input/file-input-api.js
++++ b/dist/components/file-input/file-input-api.js
+@@ -102,14 +102,17 @@
+     const root = element("root");
+     return formInternals(root) ? root : input();
+   };
++  let intakeSession;
++  let pickerOpen = false;
+   let echoing = false;
+   function echoChange() {
+     const el = formElement();
+     if (el && writingFromScript(el)) {
+       return;
+     }
++    const session = intakeSession;
+     queueMicrotask(() => {
+-      if (!el?.isConnected) {
++      if (!session || intakeSession !== session || !el?.isConnected) {
+         return;
+       }
+       echoing = true;
+@@ -168,6 +171,7 @@
+     return changed;
+   }
+   function receive(files, reason, event) {
++    if (!intakeSession) return false;
+     const state = store.get();
+     if (isDisabled(state)) {
+       return false;
+@@ -259,6 +263,12 @@
+     },
+     removeFile: (file, { reason = "imperative", event } = {}) => remove(file, reason, event),
+     clear: ({ reason = "imperative", event } = {}) => api.setValue([], { reason, event }),
++    setIntakeActive(active) {
++      intakeSession = active ? Symbol() : void 0;
++      pickerOpen = false;
++      store.set({ value: [], initial: [], activeItem: null, drags: {} });
++      writeInput();
++    },
+     open() {
+       const state = store.get();
+       if (isDisabled(state)) {
+@@ -268,6 +278,8 @@
+       if (!el) {
+         return false;
+       }
++      if (!intakeSession) return false;
++      pickerOpen = true;
+       el.click();
+       return true;
+     },
+@@ -308,6 +320,8 @@
+         let written = store.get();
+         const cleanups = [
+           on(el, "change", (event) => {
++            if (!intakeSession || !pickerOpen) { el.value = ""; return; }
++            pickerOpen = false;
+             if (!echoing) {
+               receive(Array.from(el.files ?? []), "picker", event);
+             }
+diff --git a/dist/components/file-input/file-input-dropzone.js b/dist/components/file-input/file-input-dropzone.js
+index b5901ce..4d40fcf 100644
+--- a/dist/components/file-input/file-input-dropzone.js
++++ b/dist/components/file-input/file-input-dropzone.js
+@@ -15,30 +15,13 @@ import { isDisabled } from "./file-input-api.js";
+ import { dragStatus } from "../../foundation/forms/files.js";
+ import { on } from "../../foundation/kernel/events.js";
+ var zoneOf = (node) => node instanceof Element ? node.closest('[data-slot="file-input-dropzone"]') : null;
+-function resolvePasteTarget(target, doc) {
+-  if (typeof target === "function") {
+-    return target();
+-  }
+-  if (typeof target === "string" && target !== "document") {
+-    return doc.querySelector(target);
+-  }
+-  return target;
+-}
+ function bindDropzone(el, {
+   key,
+   store,
+   api,
+   props
+ }) {
+-  const targetsDocument = () => props().target === "document";
+   const disabled = () => isDisabled(store.get());
+-  function take(files, event) {
+-    if (Array.isArray(files)) {
+-      api.internal.receive(files, "drop", event);
+-    } else {
+-      files.then((read) => api.internal.receive(read, "drop", event));
+-    }
+-  }
+   function onPaste(event) {
+     if (disabled() || isClaimed(event)) {
+       return;
+@@ -79,59 +62,28 @@ function bindDropzone(el, {
+         }
+       }),
+       // A drop anywhere ends the drag, even one another zone took.
+-      on(window, "drop", () => tracker.reset(), { capture: true })
++      on(target, "drop", () => tracker.reset(), { capture: true })
+     ];
+   }
+   const cleanups = [
+-    guardFileDrops(),
+-    ...trackDrags(el, () => !targetsDocument()),
+-    ...trackDrags(window, targetsDocument),
+-    // In the capture phase, so the zone takes the drop before anything inside
+-    // it, and no native drop reaches listeners past the zone. On web
+-    // components, the root's own events are the only ones they hear.
++    ...trackDrags(el, () => true),
+     on(
+       el,
+       "drop",
+       (event) => {
+-        if (targetsDocument() || !event.dataTransfer || !carriesFiles(event) || zoneOf(event.target) !== el) {
++        if (!event.dataTransfer || !carriesFiles(event) || zoneOf(event.target) !== el) {
+           return;
+         }
+         claim(event);
+         event.preventDefault();
+         event.stopImmediatePropagation();
+         if (!disabled()) {
+-          take(droppedFiles(event.dataTransfer), event);
++          api.internal.receive(Array.from(event.dataTransfer.files), "drop", event);
+         }
+       },
+       { capture: true }
+     ),
+-    // A page-wide zone takes what no other zone did, since those stop their drops.
+-    on(window, "drop", (event) => {
+-      if (!targetsDocument() || !event.dataTransfer || !carriesFiles(event)) {
+-        return;
+-      }
+-      if (isClaimed(event) || isFileInput(event.target)) {
+-        return;
+-      }
+-      claim(event);
+-      event.preventDefault();
+-      if (!disabled()) {
+-        take(droppedFiles(event.dataTransfer), event);
+-      }
+-    }),
+     on(el, "paste", onPaste),
+-    // Pastes into `pasteTarget`, read when the paste happens, so the target can render after the zone.
+-    on(
+-      el.ownerDocument,
+-      "paste",
+-      (event) => {
+-        const target = resolvePasteTarget(props().pasteTarget, el.ownerDocument);
+-        if (target === "document" || target instanceof Node && target.contains(event.target)) {
+-          onPaste(event);
+-        }
+-      },
+-      { capture: true }
+-    ),
+     () => api.internal.setDrag(key, null)
+   ];
+   return () => cleanups.forEach((cleanup) => cleanup());
+diff --git a/dist/components/image-cropper/image-cropper-api.js b/dist/components/image-cropper/image-cropper-api.js
+index 055e7c0..c852487 100644
+--- a/dist/components/image-cropper/image-cropper-api.js
++++ b/dist/components/image-cropper/image-cropper-api.js
+@@ -143,6 +143,18 @@ function imageCropperApiBody(context) {
+     };
+   }
+   const api = {
++    resetTransient() {
++      clearTimeout(wheelTimer);
++      drags.cancel();
++      stop?.();
++      start = changed = void 0;
++      const state = store.get();
++      store.set({
++        crop: state.natural ? initialCrop(state.natural, limitsOf(state), state.mode) : null,
++        cropFor: state.src,
++        dragging: null
++      });
++    },
+     /** The crop, or null until the image loads. */
+     getCrop: () => store.get().crop,
+     /** Sets the crop, as a user would. Returns whether it changed. */
+diff --git a/dist/components/label/label.d.ts b/dist/components/label/label.d.ts
+index 21b5f5f..c831981 100644
+--- a/dist/components/label/label.d.ts
++++ b/dist/components/label/label.d.ts
+@@ -1,4 +1,6 @@
+-import type { Named, PrimitiveOptions } from "../../foundation/kernel/primitive-types.js";
++import type { Named, PrimitiveOptions as KernelOptions } from "../../foundation/kernel/primitive-types.js";
++type ScopedLabelTarget = { element: HTMLElement; scope: HTMLElement };
++type PrimitiveOptions = KernelOptions & { target?: ScopedLabelTarget | null };
+ /**
+  * The options `label` takes. A component takes them as props.
+  * @experimental
+@@ -60,4 +62,4 @@
+  * @experimental
+  */
+ declare const label: LabelPrimitive;
+-export { label, type LabelOptions, type LabelPrimitive };
++export { label, type LabelOptions, type ScopedLabelTarget, type LabelPrimitive };
+diff --git a/dist/components/label/label.js b/dist/components/label/label.js
+index 3406306..10f9671 100644
+--- a/dist/components/label/label.js
++++ b/dist/components/label/label.js
+@@ -12,7 +12,11 @@ function forTarget(el, id) {
+   const root = el.getRootNode();
+   return "getElementById" in root ? root.getElementById(id) : null;
+ }
+-function ownControl(el) {
++function ownControl(el, binding) {
++  if (binding !== void 0) {
++    if (!binding || !el.isConnected || !binding.element.isConnected || !binding.scope.contains(el) || !binding.scope.contains(binding.element)) return;
++    return findControl(binding.element) === binding.element ? binding.element : void 0;
++  }
+   const id = el.getAttribute("for");
+   const native = el instanceof HTMLLabelElement;
+   const target = id ? forTarget(el, id) : native && el.control ? null : el;
+@@ -88,7 +92,7 @@ var naming = {
+     "aria-labelledby"
+   ]
+ };
+-function bindLabel(el) {
++function bindLabel(el, store) {
+   let control;
+   let unname;
+   let unwatch;
+@@ -97,7 +101,7 @@ function bindLabel(el) {
+     if (!active) {
+       return;
+     }
+-    const next = ownControl(el);
++    const next = ownControl(el, store.get().target);
+     if (next === control) {
+       if (control) {
+         writeName(control);
+@@ -115,7 +119,7 @@ function bindLabel(el) {
+     const looks = el.hasAttribute("for") || !(el instanceof HTMLLabelElement) || !el.control;
+     if (looks && !unwatch) {
+       unwatch = watchTree(el.getRootNode(), () => {
+-        if (!control?.isConnected) {
++        if (store.get().target !== void 0 || !control?.isConnected) {
+           update();
+         }
+       });
+@@ -127,8 +131,10 @@ function bindLabel(el) {
+   queueMicrotask(update);
+   const changes = new MutationObserver(update);
+   changes.observe(el, naming);
++  const unsubscribe = store.subscribe(update);
+   return () => {
+     active = false;
++    unsubscribe();
+     changes.disconnect();
+     unwatch?.();
+     unname?.();
+@@ -136,27 +142,29 @@ function bindLabel(el) {
+ }
+ var labelPrimitive = /* @__PURE__ */ definePrimitive({
+   name: "label",
+-  state: (_options) => ({}),
++  options: { target: "value" },
++  state: (options) => ({ target: options.target }),
++  sync: (options) => ({ target: options.target }),
+   api: (_context) => ({}),
+   slots: (slot) => ({
+     root: slot({
+       attrs: (_, { id }) => ({ id }),
+       on: {
+         // A double click would select the label's text as it activates the control.
+-        mousedown: (event, { el }) => {
+-          if (event.detail > 1 && !pressesInside(event, el, ownControl(el))) {
++        mousedown: (event, { el, store }) => {
++          if (event.detail > 1 && !pressesInside(event, el, ownControl(el, store.get().target))) {
+             event.preventDefault();
+           }
+         }
+       },
+-      press({ el }, event) {
+-        const control = el && (ownControl(el) ?? unfocusableControl(el));
++      press({ el, store }, event) {
++        const control = el && (ownControl(el, store.get().target) ?? (store.get().target === undefined ? unfocusableControl(el) : undefined));
+         if (!control || isDisabledElement(control) || event && pressesInside(event, el, control)) {
+           return;
+         }
+         activateControl(control, event);
+       },
+-      bind: (el) => bindLabel(el)
++      bind: (el, {store}) => bindLabel(el, store)
+     })
+   }),
+   // Agents never list it: the control it names carries its text.
+diff --git a/dist/components/resizable/resizable-api.d.ts b/dist/components/resizable/resizable-api.d.ts
+index 1cefb31..1f24cd3 100644
+--- a/dist/components/resizable/resizable-api.d.ts
++++ b/dist/components/resizable/resizable-api.d.ts
+@@ -10,6 +10,7 @@
+     layout: number[];
+     controlledLayout: number[] | undefined;
+     ids: string[];
++    reconciledPanelCount?: number;
+     constraints: PanelConstraints[];
+     handles: Record<string, number>;
+     hovering: string | null;
+@@ -32,6 +33,8 @@
+ };
+ declare function resizableApiBody(context: PrimitiveContext<ResizableOptions, State, string>): {
+     getLayout: () => number[];
++    /** Observes reconciled panel count, or null while panel reconciliation is pending. Returns an unsubscribe function. */
++    subscribePanelCount: (listener: (count: number | null) => void) => () => void;
+     setLayout(layout: number[], { reason, event }?: ResizableChangeOptions): boolean;
+     collapse: (panel: string | number, { reason, event }?: ResizableChangeOptions) => boolean;
+     expand: (panel: string | number, { reason, event }?: ResizableChangeOptions) => boolean;
+diff --git a/dist/components/resizable/resizable-api.js b/dist/components/resizable/resizable-api.js
+index b1ca028..5f0b3e0 100644
+--- a/dist/components/resizable/resizable-api.js
++++ b/dist/components/resizable/resizable-api.js
+@@ -314,6 +314,19 @@
+   });
+   const api = {
+     getLayout: () => current().slice(),
++    subscribePanelCount(listener) {
++      const notify = () => listener(store.get().reconciledPanelCount ?? null);
++      const stop = store.subscribe((_live, _delivered, changed) => {
++        if (changed.includes("reconciledPanelCount")) notify();
++      });
++      try {
++        notify();
++      } catch (error) {
++        stop();
++        throw error;
++      }
++      return stop;
++    },
+     setLayout(layout, { reason = "imperative", event } = {}) {
+       refresh();
+       const { constraints } = store.get();
+diff --git a/dist/components/resizable/resizable-dom.js b/dist/components/resizable/resizable-dom.js
+index 22da508..afe65d3 100644
+--- a/dist/components/resizable/resizable-dom.js
++++ b/dist/components/resizable/resizable-dom.js
+@@ -73,7 +73,9 @@
+     queueMicrotask(() => {
+       scheduled = false;
+       reconcile();
++      if (!scheduled) store.set({ reconciledPanelCount: store.get().ids.length || void 0 });
+     });
++    store.set({ reconciledPanelCount: void 0 });
+   }
+   function press(event, key, el, release) {
+     const handle = group().handleIndex(key);
+diff --git a/dist/components/resizable/resizable.d.ts b/dist/components/resizable/resizable.d.ts
+index e953e00..2ae57ca 100644
+--- a/dist/components/resizable/resizable.d.ts
++++ b/dist/components/resizable/resizable.d.ts
+@@ -30,6 +30,8 @@ type ResizableChangeOptions = ChangeOptions<ResizableLayoutChangeReason>;
+ declare function createResizableController(): {
+     /** Each panel's size in percent, in order. */
+     getLayout: () => number[];
++    /** Observes reconciled panel count, or null while panel reconciliation is pending. Returns an unsubscribe function. */
++    subscribePanelCount: (listener: (count: number | null) => void) => () => void;
+     /** Sets every panel's size at once, in percent. It's fitted to the panels' bounds and adds up to 100. Returns whether anything changed. */
+     setLayout: (layout: number[], options?: ResizableChangeOptions) => boolean;
+     /** Collapses a collapsible panel, by its id or its index. Returns whether it collapsed. */
+diff --git a/dist/components/waterfall/waterfall-time.js b/dist/components/waterfall/waterfall-time.js
+index e1aecc6..8cd996d 100644
+--- a/dist/components/waterfall/waterfall-time.js
++++ b/dist/components/waterfall/waterfall-time.js
+@@ -40,9 +40,11 @@ function tickTimes([start, end], max) {
+     return [start];
+   }
+   const step = tickStep(end - start, max);
++  if (!(step > 0) || !Number.isFinite(step)) return [start];
++  const digits = Math.max(0, -Math.floor(Math.log10(step)));
+   const times = [];
+   for (let time = Math.ceil(start / step) * step; time <= end - step + step * 1e-9 && times.length < max; time += step) {
+-    times.push(Number(time.toFixed(Math.max(0, -Math.floor(Math.log10(step))))));
++    times.push(digits > 100 ? time : Number(time.toFixed(digits)));
+   }
+   const first = Math.ceil(start / step) * step;
+   return times.length === 0 && first <= end ? [first] : times;
+diff --git a/dist/foundation/focus/roving-focus.d.ts b/dist/foundation/focus/roving-focus.d.ts
+index 40835c0..d77a1e6 100644
+--- a/dist/foundation/focus/roving-focus.d.ts
++++ b/dist/foundation/focus/roving-focus.d.ts
+@@ -130,6 +130,8 @@ declare function createRovingFocus<State extends object, Props = any>(context: P
+      * isn't rendered or focusable yet takes the stop now and focus once it can.
+      */
+     focus(itemKey?: string): void;
++    /** Cancels focus awaiting an item without moving current focus. */
++    cancelPendingFocus(): void;
+     /**
+      * Moves the stop to an item as if focus had landed on it, for an item
+      * whose focus went elsewhere, like a menubar trigger whose menu took it.
+diff --git a/dist/foundation/focus/roving-focus.js b/dist/foundation/focus/roving-focus.js
+index 31f7742..cdea5ce 100644
+--- a/dist/foundation/focus/roving-focus.js
++++ b/dist/foundation/focus/roving-focus.js
+@@ -94,6 +94,7 @@
+     setStop(itemKey);
+     options.reveal?.(itemKey);
+     setTimeout(() => {
++      if (pending !== move) return;
+       focusPending();
+       if (pending !== move) {
+         return;
+@@ -160,6 +161,7 @@
+     return order.list().filter(({ part }) => isFocusable(part)).map(({ part, el }) => ({ key: part.key, props: part.props, el }));
+   }
+   const roving = {
++    cancelPendingFocus: () => cancelMove?.(),
+     /** Joins a bound part to the group. Call it from the item slot's `bind` and return its cleanup. */
+     bind(el, part) {
+       const leave = order.add({ key: part.key, el, part });
+diff --git a/dist/foundation/lists/async-options.js b/dist/foundation/lists/async-options.js
+index 6771377..67a0e44 100644
+--- a/dist/foundation/lists/async-options.js
++++ b/dist/foundation/lists/async-options.js
+@@ -67,7 +67,7 @@ function createAsyncOptions(load, {
+           return;
+         }
+         controller = void 0;
+-        set({ status: "error", error });
++        set({ items: [], status: "error", error, hasMore: false });
+       }
+     );
+   }
+diff --git a/dist/foundation/popups/create-popup.js b/dist/foundation/popups/create-popup.js
+index fe3dd81..7050711 100644
+--- a/dist/foundation/popups/create-popup.js
++++ b/dist/foundation/popups/create-popup.js
+@@ -230,6 +230,13 @@
+   };
+   const controller = {
+     ...control.api,
++    setOpen(open, options) {
++      if (!open) {
++        hover?.clear();
++        focus?.clear();
++      }
++      return control.api.setOpen(open, options);
++    },
+     getPayload: () => store.get().payload,
+     focus: () => triggerElement()?.focus()
+   };
+diff --git a/dist/foundation/popups/modal.js b/dist/foundation/popups/modal.js
+index c20134d..84bdfb0 100644
+--- a/dist/foundation/popups/modal.js
++++ b/dist/foundation/popups/modal.js
+@@ -310,12 +310,14 @@ function inertOutside(keep) {
+     const movedOut = records.some(
+       (record) => [...record.removedNodes].some(outside)
+     );
+-    if (movedIn || movedOut) {
++    const addedOutside = records.some((record) => [...record.addedNodes].some(outside));
++    if (movedIn || movedOut || addedOutside) {
+       swap(current);
+     }
+   });
+   const observeKept = () => {
+     moves?.disconnect();
++    moves?.observe(keep[0].ownerDocument.body, { childList: true, subtree: true });
+     for (const el of current) {
+       moves?.observe(el, { childList: true, subtree: true });
+     }
+diff --git a/dist/components/trigger-menu/trigger-menu-api.js b/dist/components/trigger-menu/trigger-menu-api.js
+--- a/dist/components/trigger-menu/trigger-menu-api.js
++++ b/dist/components/trigger-menu/trigger-menu-api.js
+@@ -106,6 +106,7 @@
+     onDestroy: context.onDestroy,
+     focus: "virtual",
+     items: () => store.get().items,
++    authoritativeItems: () => isLoader(levelItems()),
+     toKey,
+     filter: () => {
+       const level = levels.current();
+diff --git a/dist/foundation/lists/listbox-engine.js b/dist/foundation/lists/listbox-engine.js
+--- a/dist/foundation/lists/listbox-engine.js
++++ b/dist/foundation/lists/listbox-engine.js
+@@ -214,10 +214,10 @@
+     return visibleMemo;
+   }
+   function matchingKeys() {
+-    const visible = config.query().trim() || config.maxVisible?.() !== void 0 ? visibleData() : void 0;
++    const visible = config.authoritativeItems?.() || config.query().trim() || config.maxVisible?.() !== void 0 ? visibleData() : void 0;
+     return visible && (visible.keys ??= new Set(visible.flat.map(({ key }) => key)));
+   }
+-  const dataShows = (key, keys = matchingKeys()) => !keys || keys.has(key) || !dataEntry(key);
++  const dataShows = (key, keys = matchingKeys()) => !keys || keys.has(key) || !config.authoritativeItems?.() && !dataEntry(key);
+   function warnIfShared(key, el) {
+     const other = registry.get(key)?.el;
+     if (!other || other === el || !other.isConnected) {

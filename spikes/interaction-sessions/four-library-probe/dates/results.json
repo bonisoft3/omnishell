@@ -1,0 +1,13 @@
+{
+  "chromium": "149.0.7827.55",
+  "engines": {
+    "vercel": {
+      "plain": "typed and calendar selection passed",
+      "host": "typed, calendar, invalid draft and external admission passed"
+    },
+    "basecoat": {
+      "plain": "typed and calendar selection passed",
+      "host": "This document requires 'TrustedHTML' assignment and no 'default' policy for 'TrustedHTML' has been defined. The action has been blocked."
+    }
+  }
+}

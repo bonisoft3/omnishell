@@ -1,0 +1,34 @@
+{
+  "arm": "react",
+  "at": "2026-11-29T18:43:02.793Z",
+  "views": [
+    {
+      "name": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "errors": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "viewport": 1440,
+        "buttons": 32,
+        "title": "AFTERHOURS — Find your night"
+      }
+    },
+    {
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "errors": [],
+      "metrics": {
+        "scrollWidth": 390,
+        "viewport": 390,
+        "buttons": 32,
+        "title": "AFTERHOURS — Find your night"
+      }
+    }
+  ]
+}

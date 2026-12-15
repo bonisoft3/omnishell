@@ -1,3 +1,5 @@
+import { prepareHostDomOwnership } from "./dom-ownership.js";
+import { evaluateRole } from "./jessie.js";
 import { scriptURL } from "./script-url.js";
 
 // These modules deliberately share the host's authority, the screen's store
@@ -10,7 +12,7 @@ import { scriptURL } from "./script-url.js";
  * @param {{hatches?: string[]}} route
  * @param {string} appBase
  * @param {Record<string, unknown>} declarations
- * @param {{fixtures?: boolean, mountHostDom?: boolean, hostDomModules?: Record<string, {default: Function}>}} [options]
+ * @param {{fixtures?: boolean, mountHostDom?: boolean, hostDomModules?: Record<string, {default: (screen: HTMLElement, environment: {signal: AbortSignal, callbacks: Record<string, Function>}) => Function, callbacks?: Record<string, string>}>}} [options]
  */
 export async function hostDomScreen(route, appBase, declarations, { fixtures = false, mountHostDom = !fixtures, hostDomModules } = {}) {
   const names = route.hatches ?? [];
@@ -32,6 +34,15 @@ export async function hostDomScreen(route, appBase, declarations, { fixtures = f
   for (const module of modules) {
     if (typeof module.default !== "function") throw new TypeError("host-DOM hatch must export a mount function");
   }
+  const callbacks = await Promise.all(modules.map(async module => {
+    const result = Object.create(null);
+    if (module.callbacks !== undefined && (!module.callbacks || typeof module.callbacks !== "object" || Array.isArray(module.callbacks))) throw new TypeError("host-DOM callbacks must be a source map");
+    for (const [name, source] of Object.entries(module.callbacks ?? {})) {
+      if (typeof source !== "string") throw new TypeError(`host-DOM callback ${name} must be source text`);
+      result[name] = await evaluateRole(source, "callback");
+    }
+    return Object.freeze(result);
+  }));
   let mounted = [];
   const stop = () => {
     const errors = [];
@@ -41,15 +52,17 @@ export async function hostDomScreen(route, appBase, declarations, { fixtures = f
     }
     if (errors.length) throw new AggregateError(errors, "host-DOM cleanup failed");
   };
+  const selected = Object.fromEntries(names.map(name => [name, declarations[name]]));
   return {
+    prepare: (screen, options) => prepareHostDomOwnership(screen, selected, options),
     stop,
     start(screen, environment) {
       if (mounted.length) return;
       try {
-        for (const module of modules) {
+        for (const [index, module] of modules.entries()) {
           const entry = { controller: new AbortController(), cleanup: undefined };
           mounted.push(entry);
-          const cleanup = module.default(screen, { ...environment, signal: entry.controller.signal });
+          const cleanup = module.default(screen, { ...environment, callbacks: callbacks[index], signal: entry.controller.signal });
           if (typeof cleanup !== "function") throw new TypeError("host-DOM mount must return a cleanup function");
           entry.cleanup = cleanup;
         }

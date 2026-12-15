@@ -41,6 +41,7 @@ import { walkMachine, type WalkHarness } from "./test/walker.ts";
 import type { Machine } from "./test/canonical.ts";
 import {
   appActors,
+  appShell,
   appChartBindings,
   appCluster,
   appCollections,
@@ -283,7 +284,7 @@ const CONTROL_FIELDS = new Set(["value", "checked", "valueAsNumber"]);
 /** The walker's harness over one mounted region. The field is read off the
  * store rather than the DOM: the row IS the state, and a binding that had not
  * landed yet would read as an arrow that never fired. */
-function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<string, string>, tables: Record<string, Row[]>, cluster: Cluster, bound?: string): WalkHarness {
+function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<string, string>, tables: Record<string, Row[]>, cluster: Cluster, bound?: string, production = false): WalkHarness {
   const { table } = readsOf(region);
   const filter = bound ?? filled(readsOf(region).filter, params);
   const columns = new Set((cluster.schema?.[table]?.fields ?? []).map((field) => field.name));
@@ -295,7 +296,7 @@ function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<str
         m.refuse(region, table, error);
         return;
       }
-      const el = from === undefined ? region : m.one(`[id="${from}"]`);
+      const el = from === undefined ? (production && type.startsWith("composition") ? region.querySelectorAll("input,textarea")[0] ?? region : region) : m.one(`[id="${from}"]`);
       // The synthetic event carries every leaf a real one could. An assign
       // reading a field the event does not have declines the whole transition —
       // deliberately, so a select firing an arrow written for a checkbox writes
@@ -323,7 +324,7 @@ function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<str
         cluster, table, { filter, select: readsOf(region).select },
       )[0] ?? (region as unknown as { _prontoFallbackRow?: Row })._prontoFallbackRow;
       if (row === undefined) throw new Error(`walk: no row of "${table}" to write on`);
-      await m.store.put(table, { ...row, ...columns });
+      await m.store.put(table, production ? { [cluster.keys?.[table] ?? "id"]: row[cluster.keys?.[table] ?? "id"], ...columns } : { ...row, ...columns });
       await m.quiet();
       return Object.fromEntries(Object.keys(columns).map((column) => [column, row[column]]));
     },
@@ -339,6 +340,45 @@ function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<str
  * screen around it still hydrates. Filter-safe: the grammar takes it as an
  * ordinary value. */
 const UNRESOLVED = "__unresolved__";
+
+function componentExploration(m: Mounted, region: El, declarations: Record<string, any>): (() => Promise<void>) | undefined {
+  const spec = Object.values(declarations).find(spec => spec.state.table === readsOf(region).table);
+  if (!spec) return undefined;
+  return async () => {
+    const fire = async (el: El, type: string, init: Record<string, unknown> = {}) => { m.fire(el, type, init); await m.quiet(); };
+    const within = (selector: string) => { const el = region.querySelectorAll(selector)[0]; if (!el) throw new Error(`component walk has no ${selector}`); return el as El; };
+    const key = (el: El, key: string, shiftKey = false) => fire(el, "keydown", { key, shiftKey, altKey: false, ctrlKey: false, metaKey: false });
+    await m.store.upsertBy(spec.output.table, { id: spec.output.id, [spec.output.field]: spec.kind === "combobox" ? "" : [] });
+    await m.quiet();
+    if (spec.kind === "combobox") {
+      const input = within('[role="combobox"]');
+      m.set(input, "value", ""); await fire(input, "input");
+      await key(input, "ArrowDown"); await key(input, "Enter");
+      m.set(input, "value", ""); await fire(input, "input");
+      await key(input, "ArrowDown"); await key(input, "Enter");
+      m.set(input, "value", ""); await fire(input, "input");
+      await m.store.upsertBy(spec.output.table, { id: spec.output.id, [spec.output.field]: "" }); await m.quiet();
+      await fire(within('[role="option"][aria-disabled="false"]'), "click");
+      m.set(input, "value", ""); await fire(input, "input");
+      await fire(within('[role="option"][aria-disabled="false"]'), "click");
+      m.set(input, "value", ""); await fire(input, "input");
+      await key(input, "ArrowDown");
+    } else {
+      const list = within('[role="listbox"]');
+      await key(list, "Home"); await key(list, "End", true); await key(list, "End", true);
+      await key(list, " ");
+      await fire(within('[role="option"][aria-disabled="false"]'), "click");
+      await key(list, "Home");
+    }
+    const active = m.rows(spec.state.table).find(row => row.id === spec.state.id)?.active;
+    const option = m.rows(spec.options.table).find(row => row.id === active);
+    if (option) {
+      await m.store.remove(spec.options.table, option.id); await m.quiet();
+      await m.store.create(spec.options.table, option); await m.quiet();
+    }
+    if (spec.kind === "combobox") await fire(region, "outside");
+  };
+}
 
 /** A value for every `:param` the route binds. A seeded row of the collection
  * the markup filters by it answers where there is one; every other param takes
@@ -538,6 +578,9 @@ async function walkScreen(
   actors: Record<string, ObserveBinding> = {},
 ): Promise<Walked> {
   const hostDom = await appHostDom(appDir);
+  const shell = await appShell(appDir);
+  const interactions = shell.interactions as Record<string, any> | undefined;
+  const production = interactions && Object.keys(interactions).length > 0 ? shell : undefined;
   const html = route.files.html;
   const chartBindings = await appChartBindings(appDir);
   const markup = resolveMachineMarkup(await Deno.readTextFile(new URL(html, appDir)), chartBindings, route.screen);
@@ -575,6 +618,7 @@ async function walkScreen(
     try {
       m = await mountScreen({
         route,
+        productionStore: production,
         files,
         tables,
         params,
@@ -664,7 +708,7 @@ async function walkScreen(
               html,
               `${table}[${filter ?? "*"}].${machine.field}`,
               machine,
-              harnessFor(m, el, machine, params, tables, cluster, bound),
+              { ...harnessFor(m, el, machine, params, tables, cluster, bound, !!production), ...(production ? { explore: componentExploration(m, el, interactions!) } : {}) },
               { owner: el, sourceEvent: observationEvents(machine, actors) },
             );
           findings.push(...result.findings);

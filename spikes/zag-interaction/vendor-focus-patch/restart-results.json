@@ -1,0 +1,80 @@
+{
+  "environment": {
+    "node": "v26.10.0",
+    "chromium": "149.0.7827.55",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "sourceHash": "febcc09a030e1efc12e9cb42916d8f2d6fbc3068125385af0c39c238445e61aa",
+    "vanillaSourceHash": "2b0a41b066065181514cfe71df06a129ffdf6d38adf90e0d4c59d27326dae19c"
+  },
+  "variants": {
+    "baseline": {
+      "restartBeforeQueuedOpen": {
+        "input": "Boreal",
+        "machineOpen": true,
+        "selections": [],
+        "role": "combobox",
+        "activeDescendant": null,
+        "contentRole": "listbox",
+        "liveRegions": 2,
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "combobox:isolated:input",
+        "passes": false
+      }
+    },
+    "focus-candidate": {
+      "restartBeforeQueuedOpen": {
+        "input": "Boreal",
+        "machineOpen": true,
+        "selections": [],
+        "role": "combobox",
+        "activeDescendant": null,
+        "contentRole": "listbox",
+        "liveRegions": 2,
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "combobox:isolated:input",
+        "passes": false
+      }
+    },
+    "lifecycle-candidate": {
+      "restartBeforeQueuedOpen": {
+        "input": "Boreal",
+        "machineOpen": true,
+        "selections": [],
+        "role": "combobox",
+        "activeDescendant": null,
+        "contentRole": "listbox",
+        "liveRegions": 2,
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "combobox:isolated:input",
+        "passes": false
+      }
+    },
+    "combined": {
+      "restartBeforeQueuedOpen": {
+        "input": "Boreal",
+        "machineOpen": true,
+        "selections": [],
+        "role": "combobox",
+        "activeDescendant": null,
+        "contentRole": "listbox",
+        "liveRegions": 2,
+        "selectedLabels": [
+          "Boreal"
+        ],
+        "expanded": "false",
+        "focus": "combobox:isolated:input",
+        "passes": false
+      }
+    }
+  }
+}

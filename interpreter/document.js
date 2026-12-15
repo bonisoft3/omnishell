@@ -43,6 +43,7 @@ export const servesGuests = (cfg) => !cfg.auth?.required && (cfg.tables?.length 
  *   entry: string, parse: (html: string) => any, cfg: any, appBase: any, route: any,
  *   params?: object, locale?: string, written?: string, store: any, messages: any,
  *   rows: boolean, origin: string, here?: string, preloadBase?: string | URL, signal?: AbortSignal,
+ *   rowPresentation?: { owns?(node: any): boolean, create(node: any, table: string): { admit(row: any): void, dispose(): void } | undefined },
  *   onHead?: (info: { status: number, gone: boolean }) => void,
  *   onChunk?: (chunk: string, meta?: { beforeBodyClose?: boolean }) => void,
  * }} options
@@ -63,6 +64,7 @@ export async function renderDocument({
   here,
   onHead,
   onChunk,
+  rowPresentation,
   preloadBase = appBase,
   signal,
 }) {
@@ -87,6 +89,7 @@ export async function renderDocument({
     deferBoot(doc);
   };
   const uncomment = (node) => {
+    if (rowPresentation?.owns?.(node)) return;
     for (let child = node.firstChild; child !== null;) {
       const next = child.nextSibling;
       if (child.nodeType === 8) child.remove();
@@ -117,6 +120,7 @@ export async function renderDocument({
   try {
     handle = await interpretScreen(slot, appBase, route, store, params, screenEnv(cfg, {
       messages,
+      rowPresentation,
       locale,
       signal,
       settleInitial: true,

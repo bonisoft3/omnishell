@@ -1,0 +1,14 @@
+{
+  "name": "@omnishell/basecoat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "basecoat-css": "1.4.5",
+    "chart.js": "4.5.1",
+    "esbuild": "0.28.2",
+    "flatpickr": "4.6.13"
+  }
+}

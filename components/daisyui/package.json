@@ -1,0 +1,7 @@
+{
+  "name": "@omnishell/daisyui",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "daisyui": "5.8.3" }
+}

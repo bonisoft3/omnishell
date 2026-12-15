@@ -1,0 +1,12 @@
+import {parseHTML,NodeFilter} from 'linkedom';
+const boot=parseHTML('<html><body></body></html>');
+Object.assign(globalThis,{document:boot.document,NodeFilter,HTMLElement:boot.HTMLElement,customElements:boot.customElements,Document:boot.Document,CSSStyleSheet:boot.CSSStyleSheet});
+const {templateBoundary}=await import('./boundary.ts');
+const {generateApproval}=await import('./approval.ts');
+const {render}=await import('@lit-labs/ssr');
+const {collectResultSync}=await import('@lit-labs/ssr/lib/render-result.js');
+const source=await Deno.readTextFile(new URL('./attributes-view.jessie',import.meta.url));
+const approval=await generateApproval(source,{attributes:['class','title']});
+const boundary=await templateBoundary(source,approval);
+await Deno.writeTextFile(new URL('./attributes-fixture.json',import.meta.url),JSON.stringify({source,approval}));
+await Deno.writeTextFile(new URL('./attributes-page.html',import.meta.url),'<!doctype html><main>'+collectResultSync(render(boundary.evaluate({name:'Ada',goals:2})))+'</main><script type="module" src="attributes.bundle.js"></script>');

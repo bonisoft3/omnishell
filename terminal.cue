@@ -101,16 +101,16 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 }
 
 #PreparationRequest: {
-	version: 1
+	version:   1
 	operation: "check" | "finalize"
-	tree: string
-	scripts?: string
+	tree:      string
+	scripts?:  string
 	previous?: string
 	binding: {
 		htmlSuffix?: "" | ".txt"
 		iceServers?: [...{
-			urls: string | [string, ...string]
-			username?: string
+			urls:        string | [string, ...string]
+			username?:   string
 			credential?: string
 		}]
 		frames?: [...string]
@@ -506,9 +506,9 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 
 		modules: [...#Path]
 		modules: [
-			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "time.js", "fragment.js", "data-sync.js", "feature-flags.js", "abort.js", "validate.js", "render.js",
+			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "action-binding.js", "screen-shortcuts.js", "presentation-outputs.js", "time.js", "fragment.js", "data-sync.js", "interaction-collections.js", "feature-flags.js", "abort.js", "validate.js", "render.js",
 			"release-plan.js", "read-contract.js", "early-gestures.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js", "revalidation.js",
-			"host-dom.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
+			"host-dom.js", "dom-ownership.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
 			"storybook.js", "jessie.js", "statechart.js", "kinetic.js", "kinetic-milestones.js", "kinetic-session.js", "kinetic-sound.js", "kinetic-mount.js", "rtc-channel.js", "prng.js",
 			"vendor/mecha-client.js", "vendor/flagd.js", "vendor/openfeature.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",
 			"vendor/messages.js", "vendor/game-inputs.js", "vendor/ggrs/ggrs_wasm.js", "vendor/ggrs/ggrs_wasm_bg.wasm",

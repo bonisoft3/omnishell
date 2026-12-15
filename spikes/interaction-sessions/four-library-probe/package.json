@@ -1,0 +1,20 @@
+{
+	"name": "omnishell-four-library-probe",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node run.mjs",
+		"test:menus": "node menus/run.mjs",
+		"test:dates": "node dates/run.mjs"
+	},
+	"dependencies": {
+		"@lion/ui": "0.28.0",
+		"@playwright/test": "1.61.1",
+		"@spectrum-web-components/combobox": "1.12.6",
+		"@spectrum-web-components/menu": "1.12.6",
+		"basecoat-css": "1.4.5",
+		"elix": "15.0.1",
+		"esbuild": "0.28.2",
+		"flatpickr": "4.6.13"
+	}
+}

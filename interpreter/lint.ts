@@ -156,7 +156,7 @@ export type ScreenControl = {
   step?: number | "any";
 };
 
-const CONTROLS = new Set(["input", "textarea", "select"]);
+const CONTROLS = new Map([["input", "input"], ["textarea", "textarea"], ["select", "select"], ["ui-select", "select"], ["ui-date-picker", "date"]]);
 // Every attribute of a control, not the data- ones alone: `name`, `type` and
 // the native constraints carry no prefix, and a boolean one has no value.
 const EVERY_ATTR = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -301,7 +301,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     const within = stack.findLast((f) => f.form !== undefined)?.form;
     if (within !== undefined && CONTROLS.has(tag)) {
       const every = everyAttr(attrText);
-      if (every.has("name")) controls.push(controlOf(within, tag, every));
+      if (every.has("name")) controls.push(controlOf(within, CONTROLS.get(tag)!, every));
     }
     if (tag !== "template" || !attrsOf(attrText).has("data-item")) return { tag, live, read, form };
     const named = attrs.get("data-name");
@@ -960,7 +960,7 @@ const label = (tag: string, attr: (name: string) => string | undefined) => {
  * `<select>`, a bare checkbox and a native invoker (`popovertarget`,
  * `commandfor`) are the platform's own affordances and reach the interpreter
  * through nothing, so none of them is a control this rule judges. */
-export function unwitnessedControls(html: string, selectedHostDom: Set<string> = new Set()): string[] {
+export function unwitnessedControls(html: string, selectedHostDom: Set<string> = new Set(), commandSources: Set<string> = new Set()): string[] {
   const out: string[] = [];
   type Cover = {
     live: boolean;
@@ -993,6 +993,8 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
   // shape. The named form may come later in the screen, so the judgement waits.
   const actionForms = new Set<string>();
   const imageForms = new Set<Cover>();
+  const uploads = new Map<Cover, string[]>();
+  const choosers: { form: Cover; name: string }[] = [];
   const removeButtons: { form: Cover; why: string }[] = [];
   const deferred: { names: string[]; cover: Cover; own: Own; why: string; attached?: string }[] = [];
   const stack: { tag: string; cover: Cover; names: string[] }[] = [];
@@ -1039,15 +1041,27 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
     const type = attr("type")?.toLowerCase();
     // A control that opens a surface or drives terminal auth is wired by naming
     // it: `commandfor`, `popovertarget`, `data-auth-action`, or `data-auth-provider`.
-    const invoker = has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
+    const invoker = has("data-file-choose") || has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
     const form = stack.findLast(el => el.tag === "form")?.cover;
     if (form?.form && tag === "input" && type === "file" && has("data-image-file")) imageForms.add(form);
+    if (form?.form && tag === "input" && type === "file" && attr("name") && !has("form") && (has("data-image-file") || has("data-upload"))) {
+      uploads.set(form, [...uploads.get(form) ?? [], attr("name")!]);
+    }
+    if (has("data-file-choose")) {
+      if (!form?.form || tag !== "button" || type !== "button" || !attr("data-file-choose") || has("form")) {
+        out.push("data-file-choose needs a type=button in an action form and a file input name");
+      } else choosers.push({ form, name: attr("data-file-choose")! });
+    }
     const control = tag === "button" || (tag === "input" && type !== undefined && CONTROL_INPUT.has(type));
+    const hostModal = attr("data-host-modal");
+    if (has("data-host-modal") && (!hostModal || !selectedHostDom.has(hostModal))) {
+      out.push(`${label(tag, attr)} data-host-modal must name a declared hatch selected on this screen's routes`);
+    }
     const hostDom = attr("data-host-dom");
     if (has("data-host-dom") && (!control || !hostDom || !selectedHostDom.has(hostDom))) {
       out.push(`${label(tag, attr)} data-host-dom must name a declared hatch selected on this screen's routes, on the control itself`);
     }
-    if (!invoker && control && !(hostDom && selectedHostDom.has(hostDom))) {
+    if (!invoker && control && !commandSources.has(attr("id") ?? "") && !(hostDom && selectedHostDom.has(hostDom))) {
       // A button's default type is submit; type="button" and type="reset"
       // reach no submit listener however deep in a form they sit.
       const own: Own = {
@@ -1064,6 +1078,9 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
     }
     if (VOID.has(tag) || /\/\s*$/.test(attrText)) continue;
     stack.push({ tag, cover, names });
+  }
+  for (const { form, name } of choosers) {
+    if (uploads.get(form)?.filter(field => field === name).length !== 1) out.push(`data-file-choose must name one upload input in the same form: ${name}`);
   }
   for (const { form, why } of removeButtons) if (!imageForms.has(form)) out.push(why);
   for (const { names, cover, own, why, attached } of deferred) {

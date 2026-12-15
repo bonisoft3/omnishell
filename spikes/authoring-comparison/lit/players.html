@@ -1,0 +1,14 @@
+<section class="screen" data-screen="players">
+<h1>Players</h1>
+<div class="players" data-exit-motion="none" data-live="player" data-order="position.asc" data-filter="limit=41">
+<template data-item><article class="player">
+<div data-presentation-leaf="lit"></div>
+<a class="player-link" href="/jogador/{id}">Player profile</a>
+<input class="draft">
+<ul data-live="goal" data-filter="player_id=eq.{id}&game_id=eq.{game_id}&limit=40" data-order="id.asc">
+<template data-item><li class="goal" data-text="{minute}"></li></template>
+</ul>
+<button class="select-player" data-live="selection" data-filter="id=eq.{id}" data-machine='{"field":"state","initial":"off","states":{"off":{"on":{"click":"on"}},"on":{"on":{"click":"off"}}}}'>Select</button>
+</article></template>
+</div>
+</section>

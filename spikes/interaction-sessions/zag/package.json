@@ -1,0 +1,15 @@
+{
+  "name": "omnishell-zag-session-driver-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/test": "1.61.1",
+    "@zag-js/combobox": "1.49.0",
+    "@zag-js/vanilla": "1.49.0",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test driver.test.mjs"
+  }
+}

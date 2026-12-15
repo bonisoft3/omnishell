@@ -1,0 +1,2379 @@
+{
+  "environment": {
+    "chromium": "149.0.7827.55",
+    "platform": "Linux x86_64"
+  },
+  "hashes": {
+    "useSelectableCollection.mjs": "8d5b32332fbaa50ed1f158f2efd76088a41a94cfc10e5a52f4829805bacdc6cc",
+    "useKeyboard.mjs": "c265eb252a8e6f4135d2deb1fd71c3c89f929e0fd161dfc61ae2388911eccc19"
+  },
+  "cases": [
+    {
+      "spec": {
+        "key": "ArrowDown"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "ArrowDown",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "repeat": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "ArrowDown",
+          "repeat": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "End"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "End",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "f",
+        "scroll": 140
+      },
+      "actual": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "f"
+          },
+          {
+            "type": "scroll",
+            "key": "f"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "f",
+        "scroll": 140
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "Home"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "Home",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "PageDown"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "PageDown",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "PageUp"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "PageUp",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "ctrlKey": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "ArrowDown",
+          "ctrlKey": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "shiftKey": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "ArrowDown",
+          "shiftKey": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "Escape"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "Escape",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [],
+        "prevented": true,
+        "stopped": true,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "isComposing": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "ArrowDown",
+          "isComposing": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "End",
+        "repeat": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "End",
+          "repeat": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "z"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "z",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "f"
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": false,
+        "event": {
+          "key": "f",
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "effects": [],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      },
+      "matched": true
+    },
+    {
+      "spec": {
+        "key": "ArrowUp",
+        "wrap": true
+      },
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        },
+        "wrap": true,
+        "event": {
+          "key": "ArrowUp",
+          "wrap": true,
+          "within": true
+        }
+      },
+      "expected": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "f",
+        "scroll": 140
+      },
+      "actual": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "f"
+          },
+          {
+            "type": "scroll",
+            "key": "f"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "f",
+        "scroll": 140
+      },
+      "matched": true
+    }
+  ],
+  "defaultBrowserMatched": 14,
+  "sequence": [
+    {
+      "key": "ArrowDown",
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "a",
+          "selected": [
+            "a"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 0,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        }
+      },
+      "expected": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "c"
+          },
+          {
+            "type": "scroll",
+            "key": "c"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "c",
+        "scroll": 20
+      }
+    },
+    {
+      "key": "ArrowDown",
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "c",
+          "selected": [
+            "c"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 20,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        }
+      },
+      "expected": {
+        "focused": "d",
+        "selected": [
+          "d"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "d",
+        "scroll": 60
+      },
+      "actual": {
+        "focused": "d",
+        "selected": [
+          "d"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "d"
+          },
+          {
+            "type": "scroll",
+            "key": "d"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "d",
+        "scroll": 60
+      }
+    },
+    {
+      "key": "End",
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "d",
+          "selected": [
+            "d"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 60,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        }
+      },
+      "expected": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "f",
+        "scroll": 140
+      },
+      "actual": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "f"
+          },
+          {
+            "type": "scroll",
+            "key": "f"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "f",
+        "scroll": 140
+      }
+    },
+    {
+      "key": "PageUp",
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "f",
+          "selected": [
+            "f"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 140,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        }
+      },
+      "expected": {
+        "focused": "d",
+        "selected": [
+          "d"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "d",
+        "scroll": 120
+      },
+      "actual": {
+        "focused": "d",
+        "selected": [
+          "d"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "d"
+          },
+          {
+            "type": "scroll",
+            "key": "d"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "d",
+        "scroll": 120
+      }
+    },
+    {
+      "key": "Home",
+      "input": {
+        "platform": "Linux x86_64",
+        "platformData": null,
+        "before": {
+          "focused": "d",
+          "selected": [
+            "d"
+          ]
+        },
+        "layout": {
+          "rects": {
+            "a": {
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 40
+            },
+            "b": {
+              "x": 0,
+              "y": 40,
+              "width": 180,
+              "height": 40
+            },
+            "c": {
+              "x": 0,
+              "y": 80,
+              "width": 180,
+              "height": 40
+            },
+            "d": {
+              "x": 0,
+              "y": 120,
+              "width": 180,
+              "height": 40
+            },
+            "e": {
+              "x": 0,
+              "y": 160,
+              "width": 180,
+              "height": 40
+            },
+            "f": {
+              "x": 0,
+              "y": 200,
+              "width": 180,
+              "height": 40
+            }
+          },
+          "visible": {
+            "x": 0,
+            "y": 120,
+            "width": 180,
+            "height": 100
+          },
+          "content": {
+            "width": 180,
+            "height": 240
+          },
+          "scrollable": true
+        }
+      },
+      "expected": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "effects": [
+          {
+            "type": "focus",
+            "key": "a"
+          },
+          {
+            "type": "scroll",
+            "key": "a"
+          }
+        ],
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      },
+      "applied": {
+        "active": "a",
+        "scroll": 0
+      }
+    }
+  ],
+  "passiveEffectHost": true,
+  "effectLeaseRevoked": true,
+  "invalidTargetRejected": true,
+  "synchronousCancellationMatched": 14,
+  "browserSynchronous": [
+    {
+      "spec": {
+        "key": "ArrowDown"
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "repeat": true
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "End"
+      },
+      "actual": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "f",
+        "scroll": 140,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "Home"
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "PageDown"
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "PageUp"
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "ctrlKey": true
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "a"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "shiftKey": true
+      },
+      "actual": {
+        "focused": "c",
+        "selected": [
+          "c"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "c",
+        "scroll": 20,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "Escape"
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [],
+        "prevented": true,
+        "stopped": true,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "ArrowDown",
+        "isComposing": true
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "End",
+        "repeat": true
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "z"
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "f"
+      },
+      "actual": {
+        "focused": "a",
+        "selected": [
+          "a"
+        ],
+        "prevented": false,
+        "stopped": false,
+        "active": "a",
+        "scroll": 0,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    },
+    {
+      "spec": {
+        "key": "ArrowUp",
+        "wrap": true
+      },
+      "actual": {
+        "focused": "f",
+        "selected": [
+          "f"
+        ],
+        "prevented": true,
+        "stopped": true,
+        "active": "f",
+        "scroll": 140,
+        "computedInsideDispatch": true,
+        "environment": {
+          "document": "undefined",
+          "window": "undefined",
+          "requestAnimationFrame": "undefined"
+        }
+      }
+    }
+  ],
+  "browserSynchronousSequence": [
+    {
+      "focused": "c",
+      "selected": [
+        "c"
+      ],
+      "prevented": true,
+      "stopped": true,
+      "active": "c",
+      "scroll": 20,
+      "computedInsideDispatch": true,
+      "environment": {
+        "document": "undefined",
+        "window": "undefined",
+        "requestAnimationFrame": "undefined"
+      }
+    },
+    {
+      "focused": "d",
+      "selected": [
+        "d"
+      ],
+      "prevented": true,
+      "stopped": true,
+      "active": "d",
+      "scroll": 60,
+      "computedInsideDispatch": true,
+      "environment": {
+        "document": "undefined",
+        "window": "undefined",
+        "requestAnimationFrame": "undefined"
+      }
+    },
+    {
+      "focused": "f",
+      "selected": [
+        "f"
+      ],
+      "prevented": true,
+      "stopped": true,
+      "active": "f",
+      "scroll": 140,
+      "computedInsideDispatch": true,
+      "environment": {
+        "document": "undefined",
+        "window": "undefined",
+        "requestAnimationFrame": "undefined"
+      }
+    },
+    {
+      "focused": "d",
+      "selected": [
+        "d"
+      ],
+      "prevented": true,
+      "stopped": true,
+      "active": "d",
+      "scroll": 120,
+      "computedInsideDispatch": true,
+      "environment": {
+        "document": "undefined",
+        "window": "undefined",
+        "requestAnimationFrame": "undefined"
+      }
+    },
+    {
+      "focused": "a",
+      "selected": [
+        "a"
+      ],
+      "prevented": true,
+      "stopped": true,
+      "active": "a",
+      "scroll": 0,
+      "computedInsideDispatch": true,
+      "environment": {
+        "document": "undefined",
+        "window": "undefined",
+        "requestAnimationFrame": "undefined"
+      }
+    }
+  ],
+  "browserSynchronousRevoked": true,
+  "passed": true
+}

@@ -1,0 +1,20 @@
+{
+  "name": "omnishell-store-driver-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node probe.mjs && node prepare.mjs && node navigation.test.mjs && node run-browser.mjs",
+    "prepare:site": "node prepare.mjs",
+    "test:navigation": "node navigation.test.mjs",
+    "test:browser": "node run-browser.mjs",
+    "test:model": "node probe.mjs"
+  },
+  "dependencies": {
+    "@ariakit/components": "0.1.16",
+    "@ariakit/store": "0.1.12",
+    "@playwright/test": "1.61.1",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "esbuild": "0.28.2",
+    "ses": "2.3.0"
+  }
+}

@@ -1,0 +1,24 @@
+<section class="screen" data-screen="focus" data-tabster='{"root":{}}'>
+<h1>Interaction sessions: focus belongs to the host</h1>
+<p>Tabster owns arrow navigation and entering/leaving groups. Omnishell owns data, rendering and submission.</p>
+<div data-live="settings" data-filter="id=eq.the"><template data-item><div>
+<h2>Selection</h2><p>Committed value: <output id="value" data-text="{value}"></output></p>
+<div id="choices" role="toolbar" aria-label="View" data-tabster='{"mover":{"direction":2,"memorizeCurrent":true}}' data-live="options" data-order="order.asc" data-project='{"pressed":{"eq":["id","{value}"]}}'>
+<template data-item><button id="choice-{id}" aria-pressed="{pressed}" data-on-click="choose" data-writes="settings" data-text="{label}"></button></template>
+</div>
+<h2>Editing session</h2>
+<div id="edit" tabindex="0" role="group" aria-label="Edit note" data-tabster='{"groupper":{"tabbability":1}}'>
+<form data-entity="settings" data-action="update"><label>Draft note <input id="draft" name="text" value="{text}"></label><button id="commit" type="submit">Commit note</button><button id="inner-last" type="button">Local action</button></form>
+</div>
+<output id="committed-text" data-text="{text}"></output>
+</div></template></div>
+<h2>Uncontrolled native region</h2>
+<div id="native" data-tabster='{"uncontrolled":{}}'><label>Native editor <textarea id="native-text"></textarea></label><button id="native-end">Native end</button></div>
+<h2>Nested groups</h2>
+<div id="outer-group" tabindex="0" data-tabster='{"groupper":{"tabbability":1}}'>
+<button id="outer-first">Outer first</button><div id="inner-group" tabindex="0" data-tabster='{"groupper":{"tabbability":1}}'><button id="nested-first">Nested first</button><button id="nested-last">Nested last</button></div></div>
+<h2>Removal restoration</h2><button id="return" data-tabster='{"restorer":{"type":1,"id":"panel"}}'>Return target</button>
+<div data-live="panel"><template data-item><div id="panel" data-tabster='{"restorer":{"type":0,"id":"panel"}}'><button id="panel-action">Panel action</button></div></template></div>
+<button id="tail">After regions</button>
+<div data-live="settings" data-filter="id=eq.the" data-project='{"isAll":{"eq":["value","all"]}}'><template data-item><button id="literal-all" aria-pressed="{isAll}">All (literal equality projection)</button></template></div>
+</section>

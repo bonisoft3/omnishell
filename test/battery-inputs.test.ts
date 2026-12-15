@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import fc from "npm:fast-check@4.11.0";
 import { sharedInputs } from "../battery-inputs.ts";
+import { machineInputs, machineWitnesses } from "../machine-battery-inputs.ts";
 import { callSites, checkApp, exercise } from "../check-battery.ts";
 
 Deno.test("shared draws preserve seeded coverage and generate each input only once", () => {
@@ -149,14 +150,14 @@ Deno.test("machine effect inputs retain call-site context throughout nested acti
   } } };
   const sites = callSites(`<div data-live="form" data-machine='${JSON.stringify(chart)}'></div>`);
   for (const name of ["entry-input", "exit-input", "submit-input", "action-input", "done-input"]) {
-    assert.deepEqual(sites.get(name), [{ table: "form", leaf: true, params: { column: "topic" } }]);
+    assert.deepEqual(sites.get(name), [{ table: "form", leaf: true, ...(["submit-input", "action-input"].includes(name) ? { event: "submit", guards: [] } : name === "done-input" ? { event: undefined, guards: [] } : {}), params: { column: "topic" } }]);
   }
   assert.equal(sites.has("event"), false);
   const shared = { field: "status", initial: "a", states: { a: {
     on: { go: { guard: "shared", target: "a" } }, after: { shared: "a" },
   } } };
   assert.deepEqual(callSites(`<div data-live="form" data-machine='${JSON.stringify(shared)}'></div>`).get("shared"), [
-    { table: "form", leaf: true }, { table: "form", delay: true },
+    { table: "form", leaf: true, event: "go", guards: [] }, { table: "form", delay: true },
   ]);
 });
 
@@ -208,4 +209,126 @@ Deno.test("named delays receive only the held row and after event", async () => 
     assert.deepEqual(result.findings, []);
     assert.equal(result.exercised[0].delay, true);
   } finally { await Deno.remove(dir, { recursive: true }); }
+});
+
+Deno.test("guarded leaf calls test partial functions only after the chart guard and expose empty coverage", async () => {
+  const inputs = fc.constant({ state: { items: [{ enabled: [{ id: "a", label: "A" }] }] }, event: { type: "click", from: "a" } });
+  const site = { leaf: true, guards: [{ ref: { type: "has" }, accepts: true }] };
+  const guards = new Map([["has", { source: '({context,event}) => context.items[0].enabled.some(item => item.id === event.from)', endowments: [] }]]);
+  const source = '({context,event}) => context.items[0].enabled.find(item => item.id === event.from).label';
+  const run = await exercise("label", "handler", source, inputs, site, { numRuns: 10, guardSources: guards });
+  assert.equal(run.error, undefined);
+  assert.equal(run.admittedCalls, 20);
+  const rejected = fc.constant({ state: { items: [{ enabled: [] }] }, event: { type: "click", from: "a" } });
+  const empty = await exercise("label", "handler", source, rejected, site, { numRuns: 10, guardSources: guards });
+  assert.match(empty.error ?? "", /coverage gap/);
+  const broken = await exercise("label", "handler", '() => { throw new Error("broken action"); }', inputs, site, { numRuns: 10, guardSources: guards });
+  assert.match(broken.error ?? "", /broken action/);
+});
+
+Deno.test("chart call sites retain event selectors, fixed read filters and ordered candidate guards", () => {
+  const chart = { field: "phase", initial: "ready", states: { ready: { on: { "keydown@picker": [
+    { guard: "first", assign: { value: "one" } },
+    { guard: { type: "second", params: { key: "Enter" } }, assign: { value: "two" } },
+  ] } } } };
+  const sites = callSites(`<div data-live="ui" data-filter="id=eq.the" data-machine='${JSON.stringify(chart)}'><input id="picker"></div>`);
+  const second = sites.get("two")![0];
+  assert.equal(second.filter, "id=eq.the");
+  assert.equal(second.event, "keydown@picker");
+  assert.deepEqual(second.guards, [{ ref: { type: "first" }, accepts: false }, { ref: { type: "second", params: { key: "Enter" } }, accepts: true }]);
+});
+
+Deno.test("machine domains preserve fixed singleton reads and derive origins and relational witnesses from markup", () => {
+  const entity = { table: "ui", durability: "tab", fields: [{ name: "id", type: "string" }, { name: "active", type: "string" }, { name: "all", type: "json", bounds: { kind: "array" as const, maxItems: 2, items: { kind: "object" as const, fields: { id: { kind: "string" as const, sizeMax: 8 } } } } }], seed: [{ id: "wrong", active: "", all: [{ id: "chosen" }] }] };
+  const site = { table: "ui", leaf: true, filter: "id=eq.singleton", event: "click", origins: ["pick-{id}"] };
+  const base = fc.constant({ state: { items: [entity.seed[0]] }, event: { type: "input" } });
+  const samples = fc.sample(machineInputs(base, entity, site), { seed: 0, numRuns: 100 });
+  assert.ok(samples.every((sample) => (sample.state as { items: { id: string }[] }).items[0].id === "singleton"));
+  assert.ok(samples.some((sample) => (sample.event as { from: string }).from === "pick-chosen"));
+  const witnesses = machineWitnesses(entity, site);
+  let found = false;
+  for (const sample of witnesses) {
+    const row = (sample.state as { items: { id: string; active: string }[] }).items[0];
+    assert.equal(row.id, "singleton");
+    if (row.active === "chosen" && (sample.event as { from: string }).from === "pick-chosen") { found = true; break; }
+  }
+  assert.ok(found);
+  const keyboard = fc.sample(machineInputs(base, entity, { ...site, event: "keydown@list" }), { seed: 0, numRuns: 100 });
+  assert.ok(keyboard.every((sample) => (sample.event as { from: string }).from === "list"));
+  assert.ok(keyboard.some((sample) => (sample.event as { shiftKey: boolean }).shiftKey));
+});
+
+Deno.test("literal read equality uses numeric values and rejects unsupported or out-of-domain literals and seeds", () => {
+  const entity = { table: "ui", durability: "tab", fields: [{ name: "amount", type: "double", bounds: { intMin: -1, intMax: 2 } }, { name: "enabled", type: "bool" }] };
+  const base = fc.constant({ state: { items: [{ amount: 0, enabled: true }] }, event: { type: "click" } });
+  const input = fc.sample(machineInputs(base, entity, { filter: "amount=eq.1.5&enabled=eq.false" }), 1)[0];
+  assert.deepEqual((input.state as { items: unknown[] }).items, [{ amount: 1.5, enabled: false }]);
+  for (const filter of ["amount=eq.NaN", "amount=eq.1.50", "amount=eq.3", "enabled=eq.maybe", "missing=eq.a", "amount=eq.1&amount=eq.2"]) {
+    assert.throws(() => machineInputs(base, entity, { filter }), /literal|declared/);
+  }
+  assert.throws(() => machineInputs(base, { ...entity, fields: [{ name: "amount", type: "json" }] }, { filter: "amount=eq.1" }), /unsupported/);
+  assert.throws(() => machineWitnesses({ ...entity, seed: [{ amount: 5, enabled: true }] }, {}).next(), /seed\[0\].amount.*outside declared/);
+  const shaped = { table: "ui", durability: "tab", fields: [{ name: "options", type: "json", bounds: { kind: "array" as const, maxItems: 2, items: { kind: "string" as const, sizeMax: 4 } } }], seed: [{ options: [null] }] };
+  assert.throws(() => machineWitnesses(shaped, {}).next(), /seed\[0\].options\[0\].*outside declared/);
+});
+
+Deno.test("guard witness search has a per-call budget and cannot turn exhaustion into coverage", async () => {
+  const input = { state: { items: [{}] }, event: { type: "click" } };
+  const site = { leaf: true, guards: [{ ref: { type: "never" }, accepts: true }] };
+  const guards = new Map([["never", { source: '() => false', endowments: [] }]]);
+  function* witnesses() { while (true) yield input; }
+  const run = await exercise("action", "handler", '() => 1', fc.constant(input), site, { numRuns: 3, witnessLimit: 5, guardSources: guards, witnesses: witnesses() });
+  assert.equal(run.witnessesTried, 5);
+  assert.equal(run.witnessBudgetExhausted, true);
+  assert.equal(run.admittedCalls, 0);
+  assert.match(run.error ?? "", /coverage gap.*witness budget exhausted/);
+  const accepts = new Map([["never", { source: '({event}) => event.type === "accept"', endowments: [] }]]);
+  const accepted = await exercise("action", "handler", '() => 1', fc.constant({ ...input, event: { type: "accept" } }), site, { numRuns: 3, witnessLimit: 5, guardSources: accepts, witnesses: witnesses() });
+  assert.equal(accepted.error, undefined);
+  assert.equal(accepted.witnessBudgetExhausted, true);
+  assert.equal(accepted.admittedCalls, 6);
+});
+
+Deno.test("schema witnesses cover both matching and distinct scalar references and singleton string lists", () => {
+  const entity = { table: "ui", durability: "tab", fields: [
+    { name: "id", type: "string" }, { name: "active", type: "string" }, { name: "choice", type: "string" },
+    { name: "selected", type: "json", bounds: { kind: "array" as const, maxItems: 2, items: { kind: "string" as const, sizeMax: 8 } } },
+    { name: "all", type: "json", bounds: { kind: "array" as const, maxItems: 2, items: { kind: "object" as const, fields: { id: { kind: "string" as const, sizeMax: 8 } } } } },
+  ], seed: [{ id: "the", active: "", choice: "before", selected: [], all: [{ id: "after" }] }] };
+  let same = false, different = false, selected = false;
+  for (const input of machineWitnesses(entity, { filter: "id=eq.the", event: "keydown@list" })) {
+    const row = (input.state as { items: { active: string; choice: string; selected: string[] }[] }).items[0];
+    same ||= row.active === "after" && row.choice === "after";
+    different ||= row.active === "after" && row.choice === "before";
+    selected ||= row.active === "after" && row.selected.includes("after");
+    if (same && different && selected) break;
+  }
+  assert.ok(same && different && selected);
+});
+
+Deno.test("a long projection cannot exhaust witnesses before a sibling projection supplies a matching key", () => {
+  const bounds = { kind: "array" as const, maxItems: 100, items: { kind: "object" as const, fields: { id: { kind: "string" as const, sizeMax: 8 } } } };
+  const entity = { table: "ui", durability: "tab", fields: [{ name: "id", type: "string" }, { name: "choiceKey", type: "string" }, { name: "all", type: "json", bounds }, { name: "enabled", type: "json", bounds }],
+    seed: [{ id: "the", choiceKey: "", all: Array.from({ length: 100 }, (_, i) => ({ id: `item${i}` })), enabled: [{ id: "target" }] }] };
+  let tried = 0, found = false;
+  for (const input of machineWitnesses(entity, { filter: "id=eq.the", event: "click", origins: ["option-{id}"] })) {
+    if (++tried > 4096) break;
+    if ((input.state as { items: { choiceKey: string }[] }).items[0].choiceKey === "target" && (input.event as { from?: string }).from === "option-target") { found = true; break; }
+  }
+  assert.ok(found, `no correlated witness within ${tried} attempts`);
+});
+
+Deno.test("pointer gestures exercise the normalized chart bounds and interior", () => {
+  const entity = { table: "ui", durability: "tab", fields: [{ name: "id", type: "string" }] };
+  const site = { event: "pointermove@chart" };
+  const base = fc.constant({ state: { items: [{ id: "one" }] }, event: {} });
+  const samples = fc.sample(machineInputs(base, entity, site), 32);
+  for (const { event } of samples) {
+    const { pointerX, pointerY } = event as Record<string, number>;
+    for (const value of [pointerX, pointerY]) assert.ok(Number.isInteger(value) && value >= 0 && value <= 1000);
+  }
+  const witnesses = machineWitnesses(entity, site);
+  for (const x of [0, 500, 1000]) {
+    assert.deepEqual(witnesses.next().value?.event, { type: "pointermove", from: "chart", pointerX: x, pointerY: x });
+  }
 });
