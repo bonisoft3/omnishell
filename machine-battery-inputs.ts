@@ -1,5 +1,5 @@
 import fc from "npm:fast-check@4.11.0";
-import { type EntityDef, type FieldBounds, type FieldDef, arbitraryRow, arbitraryShape, boundsOf } from "./arbitrary.ts";
+import { type EntityDef, type FieldBounds, type FieldDef, arbitraryField, arbitraryRow, arbitraryShape, boundsOf } from "./arbitrary.ts";
 import type { CallSite } from "./check-battery.ts";
 import { parseFilterSpec } from "./interpreter/fragment.js";
 
@@ -129,12 +129,16 @@ export function machineInputs(inputs: fc.Arbitrary<Input>, entity: EntityDef, si
   });
 }
 
+function keyGesture(key: string, shiftKey = false) {
+  return { key, shiftKey, altKey: false, ctrlKey: false, metaKey: false, modified: shiftKey };
+}
+
 function* gestureWitnesses(type: string) {
   if (type.startsWith("pointer")) {
     for (const point of [0, 500, 1000]) yield { pointerX: point, pointerY: point };
   } else if (type.startsWith("key")) {
     for (const key of keys) {
-      for (const shiftKey of [false, true]) yield { key, shiftKey, altKey: false, ctrlKey: false, metaKey: false, modified: shiftKey };
+      for (const shiftKey of [false, true]) yield keyGesture(key, shiftKey);
     }
   } else yield {};
 }
@@ -142,14 +146,29 @@ function* gestureWitnesses(type: string) {
 export function* machineWitnesses(entity: EntityDef, site: CallSite): Generator<Input> {
   const fixed = fixedFields(entity, site);
   const [type, selectedFrom] = (site.event ?? "mutation").split("@");
+  const params = site.guards?.find(({ accepts }) => accepts)?.ref.params ?? site.params;
+  const sequence = type === "keydown" && typeof params?.keys === "string" ? [...params.keys] : [];
+  const prefix = entity.fields?.find(field => field.name === "prefix" && field.type === "string" && !(field.name in fixed));
+  const key = sequence.pop();
+  const typed = sequence.join("");
+  const canType = key && prefix && arbitraryField(prefix, boundsOf(prefix)).canShrinkWithoutContext(typed);
   for (const seed of [...entity.seed ?? [], ...fc.sample(arbitraryRow(entity), { seed: 0, numRuns: 8 })]) {
     const row = { ...seed, ...fixed };
     for (const current of [row, ...correlations(entity, row, fixed)]) {
       const origins = selectedFrom !== undefined ? [selectedFrom] : originsOf(site, current);
       for (const from of [undefined, ...new Set(origins)]) {
         if (selectedFrom !== undefined && from === undefined) continue;
+        const base = { type, ...(from === undefined ? {} : { from }) };
+        if (type === "input" && typeof params?.value === "string") {
+          yield { state: { items: [current] }, event: { ...base, value: params.value } };
+        }
+        // The final key of a typeahead sequence only selects its item after the preceding keys.
+        if (key) {
+          const item = canType ? { ...current, prefix: typed } : current;
+          yield { state: { items: [item] }, event: { ...base, ...keyGesture(key) } };
+        }
         for (const gesture of gestureWitnesses(type)) {
-          yield { state: { items: [current] }, event: { type, ...(from === undefined ? {} : { from }), ...gesture } };
+          yield { state: { items: [current] }, event: { ...base, ...gesture } };
         }
       }
     }

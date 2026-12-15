@@ -332,3 +332,22 @@ Deno.test("pointer gestures exercise the normalized chart bounds and interior", 
     assert.deepEqual(witnesses.next().value?.event, { type: "pointermove", from: "chart", pointerX: x, pointerY: x });
   }
 });
+
+Deno.test("typeahead witnesses distinguish matching initials without overriding filters or field bounds", () => {
+  const entity = { table: "menu", durability: "tab", fields: [{ name: "prefix", type: "string", bounds: { sizeMax: 1 } }], seed: [{ prefix: "" }] };
+  const sample = (keys: string, filter?: string) => machineWitnesses(entity, {
+    event: "keydown@item", filter, guards: [{ accepts: true, ref: { type: "starts-with", params: { keys } } }],
+  }).next().value;
+  assert.deepEqual(sample("to"), {
+    state: { items: [{ prefix: "t" }] },
+    event: { type: "keydown", from: "item", key: "o", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, modified: false },
+  });
+  assert.deepEqual(sample("to", "prefix=eq.x")?.state, { items: [{ prefix: "x" }] });
+  assert.deepEqual(sample("too")?.state, { items: [{ prefix: "" }] });
+});
+
+Deno.test("input witnesses include the guard's example value", () => {
+  const site = { event: "input@code", params: { value: "148x" } };
+  const input = machineWitnesses({ table: "otp", durability: "tab", fields: [] }, site).next().value;
+  assert.deepEqual(input?.event, { type: "input", from: "code", value: "148x" });
+});
