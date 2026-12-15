@@ -49,6 +49,7 @@ import {
   appI18n,
   appMessages,
   appRoutes,
+  appRoute,
   appSeed,
   appUnits,
   appHostDom,
@@ -58,6 +59,7 @@ import {
   type I18n,
   type Mounted,
   mountScreen,
+  mountApp,
   type Route,
   type Row,
   type Unit,
@@ -81,7 +83,7 @@ const EPOCH = "2026-09-01T00:00:00.000Z";
 /** What a walk reached of one chart: the arrows it declares, the ones that
  * fired, and the ones nothing here selects, each lot under the reason its
  * advisory gives. A chart whose walk threw has none — its finding is the report. */
-export type Coverage = { path: string; where: string; declared: number; fired: number; unchecked: { arrows: number; why: string }[] };
+export type Coverage = { path: string; where: string; declared: number; fired: number; unchecked: { arrows: number; why: string; ids: string[] }[] };
 
 const UNDRIVEN = "observation sources are not driven";
 const SHADOWED = "an earlier sibling admits their event";
@@ -89,10 +91,14 @@ const STAMPED = "stamped per row of an enclosing region";
 const BLIND = "reads through a route param no seeded row answers";
 const SUNK = "an enclosing region the seed leaves empty";
 
+const edgeIds = (arrows: { state: string; key: string; index: number }[]) =>
+  arrows.map(({ state, key, index }) => JSON.stringify([state, key, index]));
+
 /** A chart nothing here walks, as coverage: every arrow it declares is unchecked. */
 const unwalked = (path: string, table: string, filter: string | undefined, machine: Machine, why: string): Coverage => {
-  const declared = machineShape(machine).arrows.length;
-  return { path, where: `${table}[${filter ?? "*"}].${machine.field}`, declared, fired: 0, unchecked: [{ arrows: declared, why }] };
+  const ids = edgeIds(machineShape(machine).arrows);
+  const declared = ids.length;
+  return { path, where: `${table}[${filter ?? "*"}].${machine.field}`, declared, fired: 0, unchecked: [{ arrows: declared, why, ids }] };
 };
 
 /** What a passing run says it covered, a line per chart and one for the run:
@@ -132,8 +138,8 @@ export async function walkFindings(
     const walk = await walkMachine(machine, harness, opts);
     const findings: Finding[] = [];
     const unchecked = [
-      { arrows: walk.shadowed.length, why: SHADOWED },
-      { arrows: walk.unchecked.length, why: UNDRIVEN },
+      { arrows: walk.shadowed.length, why: SHADOWED, ids: edgeIds(walk.shadowed) },
+      { arrows: walk.unchecked.length, why: UNDRIVEN, ids: edgeIds(walk.unchecked) },
     ].filter((u) => u.arrows > 0);
     const coverage: Coverage = {
       path,
@@ -746,6 +752,168 @@ async function walkScreen(
     });
   }
   return { findings, abandoned, walked, authored: authored.length, charts };
+}
+
+export async function boundedScreenEvents(appDir: URL) {
+  const { parseHTML } = await import("npm:linkedom@0.18.15");
+  const bindings = await appChartBindings(appDir);
+  const cluster = await appCluster(appDir);
+  const seed = await appSeed(appDir);
+  const tables = Object.fromEntries((await appCollections(appDir)).map((t) => [t, seed[t] ?? []]));
+  const found = [];
+  for (const route of await appRoutes(appDir)) {
+    const html = resolveMachineMarkup(
+      await Deno.readTextFile(new URL(route.files.html, appDir)),
+      bindings,
+      route.screen,
+    );
+    const { document } = parseHTML(html);
+    for (const control of document.querySelectorAll("input[id][maxlength],textarea[id][maxlength]")) {
+      const region = control.closest("[data-live][data-machine]");
+      const raw = control.getAttribute("maxlength")!;
+      if (!/^\d+$/.test(raw)) continue;
+      const length = Number(raw);
+      if (!region || !Number.isSafeInteger(length) || length < 1 || length > 4096) continue;
+      if (
+        control.localName === "input" &&
+        !["text", "search", "url", "tel", "email", "password"].includes(
+          (control.getAttribute("type") ?? "text").toLowerCase(),
+        )
+      ) continue;
+      const params = resolveParams(route, html, tables, cluster);
+      for (const encoded of chartsIn(region.getAttribute("data-machine")!)) {
+        const chart: Machine = JSON.parse(encoded);
+        if (!chart.field) continue;
+        const phases = Object.entries(chart.states).flatMap(([phase, state]) =>
+          Object.keys({ ...chart.on, ...state.on }).filter((key) =>
+            key === "input@" + control.id || key === "change@" + control.id
+          ).map((event) => ({ phase, event }))
+        );
+        if (!phases.length) continue;
+        found.push({
+          machine: region.getAttribute("data-live") + "." + chart.field,
+          screen: {
+            name: route.screen,
+            region: "[id=" + JSON.stringify(control.id) + "]",
+            control: true,
+            field: chart.field,
+            params,
+          },
+          phases,
+          length,
+          states: Object.keys(chart.states),
+          bindable: !Object.values(params).includes(UNRESOLVED),
+        });
+      }
+    }
+  }
+  return found;
+}
+
+type GuardScreen = { name: string; region: string; field: string; params?: Record<string, string>; control?: boolean };
+
+export async function openGuardScreen(appDir: URL, screen: GuardScreen) {
+	const session = await mountGuardScreen(appDir, screen, false);
+	if (!session) throw Error("guard chart has no bound row");
+	return session;
+}
+
+export function probeGuardScreen(appDir: URL, screen: GuardScreen) {
+	return mountGuardScreen(appDir, screen, true);
+}
+
+async function mountGuardScreen(appDir: URL, screen: GuardScreen, probe: boolean) {
+	const params = screen.params ?? {};
+	const cluster = await appCluster(appDir);
+	const seeded = await appSeed(appDir);
+	const tables = Object.fromEntries((await appCollections(appDir)).map((t) => [t, seeded[t] ?? []]));
+	const m = await mountApp({
+		appDir,
+		screen: screen.name,
+		params,
+		tables,
+		seed: SEED,
+		epoch: EPOCH,
+		mountUnits: false,
+		mountHostDom: false,
+	});
+	try {
+		await m.quiet();
+		if (probe && !m.all(screen.region).length) { await m.stop(); return null; }
+		const anchor = m.one(screen.region);
+		const region = screen.control ? (anchor as El & {closest(selector: string): El | null}).closest("[data-live][data-machine]") : anchor;
+		if (!region) throw Error("bounded input has no mounted machine");
+		const charts = chartsOn(region).map((s) => JSON.parse(s) as Machine).filter((c) =>
+			c.field === screen.field
+		);
+		if (charts.length !== 1) throw Error(`expected one mounted chart for ${screen.region}.${screen.field}`);
+		const { table, filter, select } = readsOf(region);
+		const bound = rowStamped(filter) ? stampedFilter(m, region, filter!, params) : filled(filter, params);
+		if (rowStamped(filter) && bound === undefined) {
+			if (probe) { await m.stop(); return null; }
+			throw Error("guard chart has no bound row");
+		}
+		const harness = harnessFor(m, region, charts[0], params, tables, cluster, bound);
+		const boundRow = () => {
+			const rows = seedQuery(
+				Object.fromEntries(Object.keys(tables).map((t) => [t, m.rows(t)])),
+				cluster,
+				table,
+				{ filter: bound, select },
+			);
+			const row = rows[0] ?? (region as unknown as { _prontoFallbackRow?: Row })._prontoFallbackRow;
+			if (rows.length > 1) throw Error("guard chart selects multiple rows");
+			return row;
+		};
+		if (probe && !boundRow()) { await m.stop(); return null; }
+		const observe = async () => {
+			const row = boundRow();
+			if (!row || typeof row[screen.field] !== "string") {
+				throw Error("guard chart needs one bound machine row");
+			}
+			return { phase: row[screen.field] as string, state: structuredClone(row), timers: [] };
+		};
+		const route = await appRoute(appDir, screen.name);
+		const files = await appFiles(appDir, route);
+		const bytes = new TextEncoder().encode(
+			JSON.stringify([charts[0], Object.entries(files).sort(([a], [b]) => a.localeCompare(b))]),
+		);
+		const code = Array.from(
+			new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+			(b) => b.toString(16).padStart(2, "0"),
+		).join("");
+		return {
+			observe,
+			code,
+			close: () => m.stop(),
+			async step(input: { kind: string; event: string; payload?: Record<string, unknown> }) {
+				if (input.kind !== "event") throw Error("screen guard prefix requires DOM events");
+				const [type, from] = input.event.split("@");
+				const trace: { region: El; field: string; state: string; key: string; index: number; to: string }[] =
+					[];
+				const globals = globalThis as Record<string, unknown>;
+				const previous = globals.__prontoMachineTrace;
+				globals.__prontoMachineTrace = trace;
+				try {
+					await harness.fire(type, from, input.payload);
+					await m.quiet();
+				} finally {
+					if (previous === undefined) delete globals.__prontoMachineTrace;
+					else globals.__prontoMachineTrace = previous;
+				}
+				const branches = trace.filter((t) => t.region === region && t.field === screen.field)
+					.map(({ state, key, index, to }) => ({ state, key, index, from: state, to }));
+				return {
+					kind: branches.length ? "accepted" : "rejected",
+					trace: branches,
+					observation: await observe(),
+				};
+			},
+		};
+	} catch (error) {
+		await m.stop();
+		throw error;
+	}
 }
 
 export async function checkApp(appDir: URL): Promise<Walked> {

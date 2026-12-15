@@ -1,7 +1,7 @@
 // The machine walk's own claims, run by the test verb rather than by hand:
 // check-machines.ts is a checker, not a suite, so its cases reach CI only
 // through this file.
-import { checkApp, coverageLines, fails, selfTest } from "../check-machines.ts";
+import { boundedScreenEvents, openGuardScreen, checkApp, coverageLines, fails, selfTest } from "../check-machines.ts";
 
 Deno.test({
   name: "check-machines self-test",
@@ -230,4 +230,18 @@ Deno.test({
       await Deno.remove(root, { recursive: true });
     }
   },
+});
+
+
+Deno.test("a control supplies a bounded event without a guard declaration", async () => {
+  const app = new URL("./fixtures/machines/", import.meta.url);
+  const events = await boundedScreenEvents(app);
+  const control = events.find(c => c.screen.name === "plain");
+  if (!control || control.length !== 5 || control.phases.length !== 1 ||
+      control.phases[0].event !== "input@plain-query") throw Error("missing bounded chart input");
+  const session = await openGuardScreen(app, control.screen);
+  try {
+    const outcome = await session.step({kind: "event", event: "input@plain-query", payload: {value: "12345"}});
+    if (outcome.trace[0]?.key !== "input@plain-query") throw Error("input did not reach its chart");
+  } finally { await session.close(); }
 });
