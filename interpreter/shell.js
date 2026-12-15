@@ -38,7 +38,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -718,6 +718,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       signOut: async () => {
         const res = await fetch(`${cfg.auth.service}/signout`, { method: "POST", credentials: "same-origin" });
         if (!res.ok) throw new Error(`${res.status} POST ${cfg.auth.service}/signout`);
+        forgetSession();
+        document.documentElement.setAttribute("data-signing-out", "");
+        try {
+          await revokePush();
+        } catch (error) {
+          const failed = new document.defaultView.Event("omnishell:push-revocation-failed", { cancelable: true });
+          failed.error = error;
+          if (document.dispatchEvent(failed)) reportError(error);
+        }
       },
     });
     const refreshedProof = (next) => {
@@ -1014,8 +1023,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       preview = null;
       sessionStorage.removeItem(recoveryKey);
       recovery = null;
-      forgetSession();
-      if (next !== null) localStorage.setItem("pronto-token", JSON.stringify(next));
+      if (next !== null) {
+        forgetSession();
+        localStorage.setItem("pronto-token", JSON.stringify(next));
+      }
       session = next;
       signedIn = person;
       mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
@@ -1050,7 +1061,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     signOut = async () => {
       const outcome = await sessionLifecycle.signOut();
       if (!outcome || outcome.mode === "busy" || outcome.mode === "stopped") return;
-      if (outcome.mode === "in-place") return await becomeVisitor();
+      if (outcome.mode === "in-place") {
+        try {
+          return await becomeVisitor();
+        } finally {
+          document.documentElement.removeAttribute("data-signing-out");
+        }
+      }
       // An app that admits only a signed-in reader lands on its gate, which
       // the boot draws: the chrome comes down here because the stack appends
       // rather than replaces, so nothing else would take it down.
@@ -1058,8 +1075,6 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       current = null;
       nav?.remove();
       mount.replaceChildren();
-      sessionStorage.removeItem(recoveryKey);
-      forgetSession();
       location.reload();
     };
 

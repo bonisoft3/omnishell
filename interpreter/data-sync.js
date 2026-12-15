@@ -1143,7 +1143,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const collection = whole ? await wholeCollection(table, `validation of ${table}`) : undefined;
     const asked = async () =>
       (lazy(table) ? client.collections[table]?.get(row[key]) : undefined) ??
-        (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}` }))[0];
+        (await readServer(table, null, { filter: `${key}=eq.${encodeURIComponent(row[key])}`, confirmed: true }))[0];
     const held = type === "insert" ? undefined : current ?? (whole
       ? collection.toArray.find((r) => String(r[key]) === String(row[key]))
       : await asked());
@@ -1161,7 +1161,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // The rows an edge reaches are asked of the server where the tab does
       // not hold their table whole: what it holds in part is not all of them.
       if (requestOnly(table) || requestOnly(edge.table) || lazy(edge.table)) {
-        return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}` });
+        return readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}`, confirmed: true });
       }
       await ensurePrepared(edge.table);
       const c = await wholeCollection(edge.table, `validation ${table}.${name}`);

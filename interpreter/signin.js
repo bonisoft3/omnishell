@@ -34,6 +34,36 @@ export const forgetSession = () => {
   localStorage.removeItem(provisionalKey);
   localStorage.removeItem(provisionalWorkKey);
 };
+
+// Subscriptions survive cookie deletion. An opt-in must recheck the stored
+// account under this same lock, including in tabs awaiting a storage event.
+export async function revokePush(nav = globalThis.navigator, timeoutMs = 5000) {
+  if (!nav?.serviceWorker?.getRegistrations) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(new Error("Push revocation timed out")), timeoutMs);
+  const revoke = async () => {
+    const registrations = await nav.serviceWorker.getRegistrations();
+    const results = await Promise.allSettled(registrations.map(async (registration) => {
+      const subscription = await registration.pushManager?.getSubscription();
+      signal.throwIfAborted();
+      if (subscription && !(await subscription.unsubscribe())) throw new Error("Push subscription refused to unsubscribe");
+    }));
+    const failures = results.filter((result) => result.status === "rejected").map((result) => result.reason);
+    if (failures.length) throw new AggregateError(failures, "Could not revoke all push subscriptions");
+  };
+  // A suspended tab holding the lock or a stalled push service must not
+  // keep the previous account on screen indefinitely.
+  const run = () => Promise.race([revoke(), new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  })]);
+  try {
+    await (nav.locks ? nav.locks.request("omnishell:push", { signal }, run) : run());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const storedSessionOwner = () => {
   try {
     return sessionOwner(JSON.parse(localStorage.getItem("pronto-token") ?? "null"));

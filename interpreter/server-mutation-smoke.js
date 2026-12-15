@@ -161,20 +161,21 @@ Deno.test({
 });
 
 Deno.test({
-  name: "server validation judges the standing row and bounded edge through CRUD before any batch update",
+  name: "server validation checks the standing row and a fresh bounded edge before any batch update",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     const fake = server();
-    const edges = [];
-    const source = `const f = ({ context, event }) => event.row.owner_id === "reader" && event.row.title !== "refused" && context.rows.owner[0].id === event.row.owner_id; f;`;
+    const edgeReads = [];
+    let authorized = false;
+    const source = `const f = ({ context, event }) => event.row.owner_id === "reader" && event.row.title !== "refused" && context.rows.owner[0]?.id === event.row.owner_id; f;`;
     await withBrowser({ fetch: async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname === "/validation.js") return new Response(source);
       if (url.pathname === "/crud/owner") {
-        assert(url.searchParams.get("id") === "eq.reader", "a validation reads only the edge rows it names");
-        edges.push(url);
-        return Response.json([{ id: "reader" }]);
+        assert(url.searchParams.get("id") === "eq." + fake.rows[0].owner_id, "the lookup follows the current owner");
+        edgeReads.push(init.cache);
+        return Response.json(authorized && fake.rows[0].owner_id === "reader" ? [{ id: "reader" }] : []);
       }
       return fake.fetch(input, init);
     } }, async createStore => {
@@ -187,8 +188,18 @@ Deno.test({
           owner: { durability: "server", fields: [{ name: "id", type: "string" }] },
         },
       });
-      await store.patch("note", [{ key: "n1", changes: { title: "accepted" } }]);
-      assert(fake.rows[0].title === "accepted" && edges.length === 1, "the judge receives a complete standing row and its edge");
+      const edit = [{ key: "n1", changes: { title: "accepted" } }];
+      const denied = await store.patch("note", edit).then(() => null, error => error);
+      assert(denied?.validation === "editable" && fake.writes === 0, "the missing edge refuses the update before CRUD");
+      // A server machine can grant access without a write in this tab invalidating its cached reads.
+      authorized = true;
+      fake.rows[0].owner_id = "other";
+      const transferred = await store.patch("note", edit).then(() => null, error => error);
+      assert(transferred?.validation === "editable" && fake.writes === 0, "a transfer supersedes the cached owner");
+      fake.rows[0].owner_id = "reader";
+      await store.patch("note", edit);
+      assert(fake.rows[0].title === "accepted", "the retry sees both the new owner and the grant");
+      assert(edgeReads.length === 3 && edgeReads.every(cache => cache === "no-store"), "each validation fetches its edge with no-store");
       const refused = await store.patch("note", [
         { key: "n1", changes: { title: "would change" } },
         { key: "n1", changes: { title: "refused" } },

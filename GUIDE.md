@@ -53,6 +53,19 @@ announced beside the control (`.shell-auth-feedback[role=alert]`). A guest's
 sign-in whose passkey or provider is another account's is not switched to:
 the feedback names that account (`.shell-auth-taken`) and offers
 `.shell-auth-choice` buttons, Switch to it and Stay here.
+
+Sign-out clears the session and then asks every service-worker registration on
+the origin to unsubscribe from push. An app that offers push opt-in should take
+the `omnishell:push` Web Lock, recheck the stored account while holding it, and
+skip opt-in while `html[data-signing-out]` is present. Another tab may still be
+showing the departed account until its storage event arrives.
+
+If cleanup fails or takes longer than five seconds, sign-out continues and
+notifications may still reach the device. Listen for
+`omnishell:push-revocation-failed` on `document` to warn the user. The event
+carries the failure in `event.error`. Call `preventDefault()` after handling it
+to suppress the browser error report.
+
 Where the auth service says passkeys are `enrolled` (`GET /auth/oidc`, its
 deployment's mode, which `auth.passkeys` only declares possible), a passkey is
 added from an account's ways in alone and makes no account: `device` and `passkey-register` sign in with

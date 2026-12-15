@@ -412,6 +412,7 @@ Deno.test({
     assert(asked.includes("POST /auth/signout"), `the device's cookie is cleared, asked ${asked}`);
     assert(!asked.includes("POST /auth/guest"), `signing out mints no guest, asked ${asked}`);
     assert(reloads.length === 0, "nothing reloads");
+    assert(!doc.documentElement.hasAttribute("data-signing-out"), "the visitor can opt in again");
     // The screen the person saw is gone, and the address drawn again.
     const after = mount.querySelector('[data-screen="home"]');
     assert(after && after !== before && !before.isConnected, "the screen is drawn again, not kept");
@@ -420,6 +421,78 @@ Deno.test({
     assert(doc.body.dataset.auth === "anonymous", `the page is a visitor's, got ${doc.body.dataset.auth}`);
     assert(!doc.querySelector("nav .shell-person") && doc.querySelector("nav .shell-signin"), "the nav offers Sign in");
   },
+});
+
+Deno.test({
+  name: "sign-out attempts every push subscription under the opt-in lock, even if one refuses",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const { document: doc, Event, mount, reloads, asked } = boot({ config: PROVIDER_YAML, cookie: "mecha_session_hint=1" });
+    const { createShell } = await import("./shell.js");
+    await createShell({ config: "./shell.yaml", mount });
+    const calls = [];
+    const registration = (name, result) => ({
+      pushManager: {
+        getSubscription: async () => ({
+          unsubscribe: async () => {
+            calls.push(name);
+            return result;
+          },
+        }),
+      },
+    });
+    const serviceWorker = { getRegistrations: async () => [
+      registration("first", false), {}, { pushManager: { getSubscription: async () => null } }, registration("second", true),
+    ] };
+    const locks = { request: async (name, _options, run) => {
+      assert.ok(asked.includes("POST /auth/signout"));
+      assert.equal(localStorage.getItem("pronto-token"), null);
+      assert.ok(doc.documentElement.hasAttribute("data-signing-out"));
+      calls.push(name);
+      await run();
+    } };
+    let failure;
+    doc.addEventListener("omnishell:push-revocation-failed", (event) => {
+      event.preventDefault();
+      failure = event.error;
+    });
+    Object.defineProperty(navigator, "serviceWorker", { value: serviceWorker, configurable: true });
+    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+    try {
+      doc.querySelector(".shell-signout").dispatchEvent(new Event("click", { bubbles: true }));
+      await settle();
+      assert.deepEqual(calls, ["omnishell:push", "first", "second"]);
+      assert.match(failure.errors[0].message, /unsubscribe/);
+      assert.equal(localStorage.getItem("pronto-token"), null);
+      assert.equal(reloads.length, 1);
+    } finally {
+      delete navigator.serviceWorker;
+      delete navigator.locks;
+    }
+  },
+});
+
+Deno.test("push cleanup without Web Locks skips empty registrations and revokes live subscriptions", async () => {
+  const { revokePush } = await import("./signin.js");
+  let count = 0;
+  const subscription = { unsubscribe: async () => { count++; return true; } };
+  await revokePush({ serviceWorker: { getRegistrations: async () => [
+    {}, { pushManager: { getSubscription: async () => null } },
+    { pushManager: { getSubscription: async () => subscription } },
+  ] } });
+  assert.equal(count, 1);
+});
+
+Deno.test("a stalled push lookup times out and cannot unsubscribe the next account when it resumes", async () => {
+  const { revokePush } = await import("./signin.js");
+  const pending = Promise.withResolvers();
+  const serviceWorker = { getRegistrations: async () => [{ pushManager: { getSubscription: () => pending.promise } }] };
+  await assert.rejects(revokePush({ serviceWorker }, 5), /timed out/);
+  let revoked = false;
+  pending.resolve({ unsubscribe: async () => { revoked = true; return true; } });
+  await pending.promise;
+  assert.equal(revoked, false);
 });
 
 Deno.test({
