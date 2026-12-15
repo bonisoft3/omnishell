@@ -4,7 +4,7 @@
 // /regras and /es/reglas from one screen.
 import { describe, expect, it } from "@test/harness"
 import { parseHTML } from "npm:linkedom@0.18.15"
-import { requiredParams, routeAt, routeHref, routePattern } from "../interpreter/fragment.js"
+import { ProgramError, requiredParams, routeAt, routeHref, routePattern, withHome } from "../interpreter/fragment.js"
 import { drawStrip, localizeStrip, stripRoutes } from "../interpreter/chrome.js"
 import { formParams, routeParams } from "../interpreter/screen.js"
 
@@ -180,3 +180,71 @@ describe("a route's strip entries", () => {
     }
   })
 })
+
+// One config behind several entries, each opening on its own screen: the
+// entry's home answers `/` and is linked there, and nothing else moves.
+describe("an entry's home", () => {
+  const NAVVED = {
+    ...CFG,
+    routes: CFG.routes.map((r) => ({ ...r, nav: { label: r.screen } })),
+  }
+
+  it("is the config itself where the entry names none", () => {
+    expect(withHome(CFG, undefined)).toBe(CFG)
+    expect(withHome(CFG, "")).toBe(CFG)
+  })
+
+  it("answers / and every locale's root, and is linked there", () => {
+    const homed = withHome(CFG, "regras")
+    expect(routeAt(homed, "/", "")?.route.screen).toBe("regras")
+    expect(routeAt(homed, "/es", "")?.route.screen).toBe("regras")
+    expect(routeHref(homed, "regras", {}, "pt-BR")).toBe("/")
+    expect(routeHref(homed, "regras", {}, "es")).toBe("/es")
+  })
+
+  it("keeps its own address and leaves the rest of the table as declared", () => {
+    const homed = withHome(CFG, "regras")
+    expect(routeAt(homed, "/es/reglas", "")?.route.screen).toBe("regras")
+    expect(routeAt(homed, "/en/article/porto", "")).toMatchObject({ route: { screen: "article" }, params: { slug: "porto" } })
+    expect(routeHref(homed, "article", { slug: "porto" }, "en")).toBe("/en/article/porto")
+    expect(CFG.routes[0].path).toBe("/")
+  })
+
+  it("is put back under the path the app is mounted at", () => {
+    const homed = withHome({ ...PLAIN_HOME, prefix: "/app" }, "note-list")
+    expect(routeAt(homed, "/app", "")?.route.screen).toBe("note-list")
+    expect(routeHref(homed, "note-list", {}, undefined)).toBe("/app")
+  })
+
+  it("is offered once on the strip, and the screen it displaced from / is not", () => {
+    expect(stripRoutes(withHome(NAVVED, "regras")).map((r: { screen: string, path: string }) => [r.screen, r.path])).toEqual([["regras", "/"]])
+  })
+
+  it("keeps optional home selections at their own addresses", () => {
+    const cfg = withHome({ routes: [{ ...SHELVES.routes[0], path: "/cards/:shelf?" }] }, "cards")
+    expect(routeHref(cfg, "cards", { shelf: "mine" }, undefined)).toBe("/cards/mine")
+    expect(routeAt(cfg, "/", "?shelf=mine")?.params).toEqual({ shelf: "" })
+    expect(routeAt(cfg, "/cards/mine", "")?.params).toEqual({ shelf: "mine" })
+  })
+
+  it("keeps the displaced optional route's addressed strip entries", () => {
+    const cfg = withHome(SHELVES, "about")
+    const { document } = parseHTML("<html></html>")
+    const nav = drawStrip(document, cfg)
+    localizeStrip(nav, cfg, { here: "/" })
+    const links = [...nav.querySelectorAll("a:not([hidden])")]
+    expect(links.map(a => a.getAttribute("href"))).toEqual(["/", "/mine", "/gallery"])
+    expect(links.filter(a => a.hasAttribute("aria-current")).map(a => a.textContent)).toEqual(["About"])
+  })
+
+  it("reports a missing localized home pattern as a program error", () => {
+    expect(() => routeHref(withHome(CFG, "regras"), "regras", {}, "de")).toThrow(ProgramError)
+  })
+
+  it("must name a route with an address of its own", () => {
+    expect(() => withHome(CFG, "nowhere")).toThrow(ProgramError)
+    expect(() => withHome(CFG, "article")).toThrow(ProgramError)
+  })
+})
+
+const PLAIN_HOME = { routes: [{ path: "/", screen: "home" }, { path: "/notes", screen: "note-list" }] }

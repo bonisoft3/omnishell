@@ -1,4 +1,4 @@
-import { purgeEntries, revalidateFirstNavigation } from "./revalidation.js";
+import { browserShapeSnapshots, checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
 import { parseMarkup } from "./markup.js";
 import { renderBudget } from "./render.js";
 // createShell: the omnishell entry for pronto-emitted apps. Reads the file
@@ -25,7 +25,7 @@ import { startConsent } from "./consent.js";
 import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
 import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
 import { startConversions } from "./conversions.js";
-import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered } from "./fragment.js";
+import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered, entryConfig } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
 import { compileCatalog } from "./vendor/messages.js";
 import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
@@ -173,9 +173,9 @@ export function shellPreferredLanguages(served, document, navigator) {
   return served && document.documentElement.lang ? [document.documentElement.lang] : navigator?.languages;
 }
 
-export async function createShell({ config, mount, preload = true, hostDomModules }) {
+export async function createShell({ config, mount, preload = true, hostDomModules, home }) {
   const budget = renderBudget();
-  revalidateFirstNavigation();
+  const handoff = firstNavigationHandoff();
   installModalInert(document);
   const landedClicks = (() => {
     try {
@@ -342,6 +342,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     (typeof err?.message === "string" && err.message.includes("404 fetching")) ||
     (err instanceof TypeError && typeof err?.message === "string" && err.message.includes("dynamically imported module"));
   const canHeal = () => {
+    if (globalThis.navigator?.onLine === false) return false;
     if (typeof sessionStorage?.getItem !== "function" || typeof sessionStorage?.setItem !== "function") return false;
     const last = Number(sessionStorage.getItem(HEAL_KEY) ?? "0");
     return Date.now() - last >= HEAL_COOLDOWN_MS;
@@ -361,9 +362,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     let running = releaseOf(document);
     let initialFields = captureFields(served ?? mount);
     const text = await fetchText(configUrl);
-    const cfg = configUrl.pathname.endsWith(".json")
+    const cfg = entryConfig(configUrl.pathname.endsWith(".json")
       ? JSON.parse(text)
-      : (await import("./vendor/js-yaml.js")).load(text);
+      : (await import("./vendor/js-yaml.js")).load(text), document, home);
     const rowAttachments = createRowAttachments(Object.fromEntries(Object.entries(cfg.cortex?.actors ?? {}).filter(([, binding]) => binding.via === "rows")));
     // A served document's head already says what it is.
     if (served === null) document.title = cfg.title ?? cfg.app;
@@ -809,8 +810,48 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     if (beforeStore) await beforeStore;
     // One store per session: its rows and shapes are what that session
     // reached, so another session gets a new one (becomeSession).
+
+    let checkpoints = running?.["/shell/shell.json"] && typeof indexedDB !== "undefined" && globalThis.crypto?.subtle &&
+      !cfg.auth?.required && cfg.auth?.guests !== false && cfg.routes.some(route => route.offlineReads === "replicated")
+      ? await openRouteCheckpoints(running) : null;
+    const routePath = () => location.pathname + location.search;
+    const bootPath = routePath();
+    const restored = checkpoints && arriving?.route.offlineReads === "replicated" && navigator.onLine === false
+      ? await checkpoints.read(routePath()) : null;
+    let publishedPath;
+    let group;
+    let visit;
+    const visitPaths = new Set();
+    let checkpointTimer;
+    const awaitingEntry = new Set();
+    async function writeVisit(entries = []) {
+      const rows = store.publicCheckpoint();
+      for (const path of entries) awaitingEntry.add(path);
+      if (!rows || (awaitingEntry.size && !Object.keys(rows).length)) return;
+      const publish = [...awaitingEntry];
+      awaitingEntry.clear();
+      const readyRelease = await checkpoints.write(visit, publish.length ? [...visitPaths] : [], rows);
+      if (readyRelease) for (const path of publish) void revalidateNavigation(new URL(path, location.origin).href, { checkpoint: readyRelease });
+    }
+    function publicRowsChanged() {
+      if (!publishedPath || checkpointTimer !== undefined) return;
+      checkpointTimer = setTimeout(() => {
+        checkpointTimer = undefined;
+        if (checkpoints && running === releaseOf(document) && publishedPath === routePath() && navigator.onLine) {
+          void writeVisit();
+        }
+      }, 0);
+    }
+    if (checkpoints && !restored) addEventListener("online", publicRowsChanged);
+    let redirectedFrom;
+    const snapshots = browserShapeSnapshots(cfg, appBase.href, running?.["/shell/shell.json"]);
+    let resumeOnSync;
     const makeStore = () => createStore("", {
       ...cfg,
+      snapshots,
+      onReconnect: navigator.onLine === false ? () => resumeOnSync?.() : undefined,
+      publicCheckpoint: restored?.collections,
+      onPublicChange: checkpoints && !restored ? publicRowsChanged : undefined,
       identity,
       appBase,
       mintedGuest,
@@ -839,7 +880,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const ownsRecovery = !clearedBadSession && initialDraftOwner !== undefined && owner !== undefined && (recovery?.owner === owner ||
       (recovery?.owner === null && (initialDraftOwner === owner || (mintedGuest && !hadInitialOwner)) &&
         recovery.initial && !recovery.screens && !recovery.tabs));
-    if (recovery && ownsRecovery && running !== null && recovery.expected === releaseKey(running)) {
+    if (recovery && ownsRecovery && running !== null && (recovery.expected === releaseKey(running) || recovery.fallback === releaseKey(running))) {
       recovery.owner = owner;
       if (recovery.tabs) await store.restoreTabs(recovery.tabs);
       delete recovery.tabs;
@@ -977,6 +1018,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
       guestSession = null;
       sessionLifecycle.setSession(next);
+      publishedPath = group = redirectedFrom = undefined;
+      visitPaths.clear();
+      awaitingEntry.clear();
       await store.close();
       store = makeStore();
       globalThis.__prontoStore = store;
@@ -1216,8 +1260,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // is said beside it — or, where the passkey is another account's, the
     // choice between it and the guest.
     // `kind` is "register", "device", "signin", or `{credential}` for one face.
-    const runPasskeyAuth = async (button, kind) => {
+    // Where a passkey is only enrolled from an account (auth.passkeys), none
+    // makes an account: a register is a sign-in, and a device with none says
+    // where one is added.
+    const enrolled = cfg.auth?.passkeys === "enrolled";
+    const runPasskeyAuth = async (button, asked) => {
       if (sessionLifecycle.busy()) return;
+      const kind = enrolled && asked === "register" ? "device" : asked;
       const existingFeedback = button.closest("[data-auth-feedback]");
       const container = button.closest(".shell-signin-panel > [data-step]") ?? existingFeedback?.parentElement ?? button.parentElement;
       existingFeedback?.remove();
@@ -1231,12 +1280,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         offerTaken(container, outcome.taken.user, () => takeHeld(outcome.taken), () => stayHere(outcome.taken));
         return;
       }
-      if (outcome.status === "failed" && outcome.empty && kind === "device") {
-        askName(container, button);
-        return;
-      }
-      if (outcome.status === "failed") {
-        console.error(outcome.error);
+      const fail = (key) => {
         button.dataset.authError = "true";
         const feedback = document.createElement("div");
         feedback.className = "shell-auth-feedback";
@@ -1244,9 +1288,18 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         feedback.setAttribute("role", "alert");
         const msg = document.createElement("p");
         msg.className = "shell-auth-error";
-        msg.textContent = chrome("chrome_passkey_failed", localeNow());
+        msg.textContent = chrome(key, localeNow());
         feedback.append(msg);
         container.append(feedback);
+      };
+      if (outcome.status === "failed" && outcome.empty && kind === "device") {
+        if (enrolled) fail("chrome_passkey_enrolled_only");
+        else askName(container, button);
+        return;
+      }
+      if (outcome.status === "failed") {
+        console.error(outcome.error);
+        fail("chrome_passkey_failed");
         return;
       }
       await adopt(outcome);
@@ -1299,11 +1352,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       const form = parseMarkup(document, `<form class="shell-passkey-form"><input id="shell-passkey-name" name="username" autocomplete="username webauthn"><button type="submit" class="shell-passkey-go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><p class="shell-auth-error" role="alert" hidden></p></form>`).firstElementChild;
       const input = form.querySelector("input");
-      input.setAttribute("placeholder", say("chrome_name_label"));
-      input.setAttribute("aria-label", say("chrome_name_label"));
+      // Enrolled only, the field is the autofill alone and → asks for any
+      // passkey of this site's; no name makes one.
+      input.setAttribute("placeholder", say(enrolled ? "chrome_passkey_hint" : "chrome_name_label"));
+      input.setAttribute("aria-label", say(enrolled ? "chrome_passkey_hint" : "chrome_name_label"));
       const go = form.querySelector(".shell-passkey-go");
-      go.setAttribute("aria-label", say("chrome_create_passkey"));
-      go.title = say("chrome_create_passkey");
+      go.setAttribute("aria-label", say(enrolled ? "chrome_device" : "chrome_create_passkey"));
+      go.title = say(enrolled ? "chrome_device" : "chrome_create_passkey");
       const error = form.querySelector(".shell-auth-error");
       const failed = (err, key = "chrome_passkey_failed") => {
         console.error(err);
@@ -1352,8 +1407,22 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (sessionLifecycle.busy()) return;
         release();
         error.hidden = true;
-        const outcome = await hold(form, null, () => sessionLifecycle.registerPasskey({ origin: "action", name: input.value.trim() || deviceName() || undefined }));
+        const outcome = await hold(form, null, () => enrolled
+          ? sessionLifecycle.signInPasskey({ origin: "action", how: "device" })
+          : sessionLifecycle.registerPasskey({ origin: "action", name: input.value.trim() || deviceName() || undefined }));
         if (!outcome || outcome.status === "busy" || outcome.status === "stopped") return listen();
+        if (outcome.status === "failed" && outcome.taken) {
+          offerTaken(step, outcome.taken.user, () => takeHeld(outcome.taken), async () => {
+            const newer = await stayHere(outcome.taken);
+            listen();
+            return newer;
+          });
+          return;
+        }
+        if (outcome.status === "failed" && enrolled) {
+          failed(outcome.error, outcome.empty ? "chrome_passkey_enrolled_only" : "chrome_passkey_failed");
+          return listen();
+        }
         if (outcome.status === "failed") {
           failed(outcome.error, nameTaken(outcome.error) ? "chrome_name_taken" : "chrome_passkey_failed");
           return listen();
@@ -1591,8 +1660,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
     };
 
-    heal = async () => {
-      if (!canHeal()) return false;
+    const saveForReload = async () => {
       const screens = { ...recovery?.screens };
       for (const entry of held.values()) {
         screens[entry.key] = [...new Map([...(screens[entry.key] ?? []), ...captureFields(entry.el)])];
@@ -1605,6 +1673,24 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(tabs ? { tabs } : {}),
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
+    };
+    if (restored || (snapshots && navigator.onLine === false)) {
+      const resumeLive = async () => {
+        if (!resumeOnSync) return;
+        resumeOnSync = undefined;
+        try { await saveForReload(); } finally { location.reload(); }
+      };
+      resumeOnSync = resumeLive;
+      // A public visit checkpoint has no live subscription to wake it.
+      // Eager shapes keep retrying and confirm reachability through onReconnect.
+      if (restored) {
+        if (navigator.onLine) { await resumeLive(); return; }
+        addEventListener("online", resumeLive, { once: true });
+      }
+    }
+    heal = async () => {
+      if (!canHeal()) return false;
+      await saveForReload();
       await purgeEntries();
       sessionStorage.setItem(HEAL_KEY, String(Date.now()));
       location.reload();
@@ -1615,6 +1701,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // later one started meanwhile mounts nothing: what it read off the
     // address is no longer the address.
     let showing = 0;
+    let entryAddress = location.pathname + location.search;
     let mutationDrain = Promise.resolve();
     const showTurn = async (navigationType, turn, boundPresentation) => {
       await mutationDrain;
@@ -1633,6 +1720,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         const canonical = routeHref(cfg, route.screen, params, locale, { explicitLocale: asked && locale === cfg.i18n?.default });
         if (canonical !== undefined) restate(restatedHref(canonical, location.search, location.hash));
         ({ route, params, locale, written } = currentRoute());
+      }
+      if (checkpoints && navigator.onLine === false && route.offlineReads === "replicated" && (routePath() !== bootPath || current)) {
+        const savedVisit = await checkpoints.read(routePath(), { pointerOnly: true });
+        if (turn !== showing) return;
+        if (savedVisit && savedVisit !== restored?.visit) {
+          await saveForReload();
+          if (turn === showing) location.reload();
+          return;
+        }
       }
       if (preload) preloadScreen(document, appBase, route);
       if (!answered(locale)) {
@@ -1760,10 +1856,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         adopting.remove();
         adopting = null;
       }
-      // A tab opened offline paints what the worker kept, rows and all: its
-      // store can read nothing yet, so the page is taken over once the browser
-      // is back online, whether or not the device holds a session.
-      if (adopting !== null && globalThis.navigator?.onLine === false) {
+      // A retained entry can hand its bindings back to a local collection
+      // or a replicated store that can hydrate them offline.
+      if (adopting !== null && route.offlineReads !== "local" && !(route.offlineReads === "replicated" && (restored || snapshots)) && globalThis.navigator?.onLine === false) {
         await new Promise((resolve) => addEventListener("online", resolve, { once: true }));
         if (turn !== showing) return;
       }
@@ -1821,6 +1916,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           navigate: (href, options) => {
             const target = new URL(href, location.href);
             if (!fresh.committed && (target.origin !== location.origin || target.pathname !== location.pathname || target.search !== (location.search ?? ""))) fresh.navigating = true;
+            if (fresh.navigating && options?.replace && route.offlineReads === "replicated" && target.origin === location.origin) {
+              const paths = redirectedFrom?.target === routePath() ? redirectedFrom.paths : [];
+              redirectedFrom = { paths: [...paths, routePath()], params, target: target.pathname + target.search };
+            }
             return navigate(href, options);
           },
           mutationActive: () => fresh.mutationActive,
@@ -1959,6 +2058,29 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       try {
         await Promise.race([showTurn(navigationType, turn, boundPresentation), expired, aborted]);
         if (turn === showing) {
+          const address = location.pathname + location.search;
+          if (checkpoints && !restored && navigator.onLine && current?.route.offlineReads === "replicated") {
+            const from = redirectedFrom?.target === address ? redirectedFrom : undefined;
+            if (from || group?.route !== current.route || group.search !== location.search || !Object.entries(group.params).every(([k, v]) => current.params[k] === v)) {
+              visit = crypto.randomUUID();
+              visitPaths.clear();
+              awaitingEntry.clear();
+              const params = from ? Object.fromEntries(Object.entries(from.params).filter(([k, v]) => current.params[k] === v)) : current.params;
+              group = { route: current.route, search: location.search, params: Object.keys(params).some(key => key !== "locale") ? params : current.params };
+            }
+            for (const path of from?.paths ?? []) visitPaths.add(path);
+            visitPaths.add(address);
+            publishedPath = address;
+            if (running === releaseOf(document)) {
+              await writeVisit([...(from?.paths ?? []), address]);
+            }
+            if (turn !== showing) return;
+          } else publishedPath = !restored && current?.route.offlineReads === "replicated" && visitPaths.has(address) ? address : undefined;
+          redirectedFrom = undefined;
+          if (address !== entryAddress) {
+            entryAddress = address;
+            if (publishedPath !== address) void revalidateNavigation(location.href);
+          }
           if (events) {
             events.page(location.pathname, referrer);
             referrer = referrerOf(location.href);
@@ -2175,13 +2297,14 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (gesture !== at || editing()) return;
         sessionStorage.setItem(recoveryKey, JSON.stringify({
           expected: releaseKey(pending),
+          ...(checkpoints && { fallback: releaseKey(running) }),
           owner: session === null ? storedSessionOwner() : sessionOwner(session),
           screens,
           tabs,
           ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
         }));
-        // A navigation would be answered from the entry the worker kept.
-        await purgeEntries();
+        // Keep complete offline entries while the reload boots the candidate.
+        await purgeEntries(!!checkpoints);
         location.reload();
       })().finally(() => { restarting = null; });
       return restarting;
@@ -2239,6 +2362,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         await updateHandlers(plan.handlers);
         await updateScreens(plan.screens);
         // Only now: a failed update is found again at the next check, not taken for done.
+        if (checkpoints && !restored) {
+          const prior = checkpoints;
+          checkpoints = await openRouteCheckpoints(next);
+          prior.close();
+          if (checkpoints && publishedPath === routePath() && current?.route.offlineReads === "replicated" && navigator.onLine) {
+            visit = crypto.randomUUID();
+            await writeVisit(visitPaths);
+          }
+        }
         running = next;
         if (current) reword(current);
       })().finally(() => { checking = null; });
@@ -2259,6 +2391,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     document.addEventListener("change", retry);
 
     await show();
+    if (running && arriving && (arriving.route.offlineReads !== "replicated" || cfg.auth?.required || cfg.auth?.guests === false) &&
+        navigator.serviceWorker?.controller && !document.querySelector('meta[name="pronto-kept"]')) {
+      void revalidateNavigation(new URL(bootPath, location.origin).href, { presentedRelease: await checkpointRelease(running) });
+    }
+    handoff?.();
     booted = true;
     // The recorder's sends wait for the first screen, so a failed one degrades
     // that screen rather than being the boot's failure.

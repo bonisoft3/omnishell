@@ -25,10 +25,12 @@
 // keep must not spell what a stranger asked for.
 
 import { withSignal } from "../interpreter/abort.js";
-import { RenderCapacity, renderQueue } from "./render-queue.ts";
+import { classifyRenderRequest, RenderCapacity, type RenderPriority, renderQueue, type RenderQueueOptions } from "./render-queue.ts";
 import { parseHTML } from "linkedom";
 import { controlProperties } from "./linkedom-controls.ts";
 import { publicSSR } from "./render-eligibility.ts";
+
+const PRIORITY_RANK: Record<RenderPriority, number> = { interactive: 0, prefetch: 1, crawler: 2 };
 
 type Store = {
   subscribe(table: string, fn: () => void, opts?: unknown): () => void;
@@ -41,8 +43,8 @@ type Drawn = Rendered & { admitted: boolean };
 type Stream = { onHead: (info: { status: number; gone: boolean }) => void; onChunk: (chunk: string) => void };
 /** One render's listening: what it heard, and how to stop hearing. */
 export class RenderTimeout extends Error {}
-export type RenderTrace = { id: number; screen: string; event: string; elapsedMs: number; waitMs: number; readers: number; pending: Record<string, number>; table?: string; readMs?: number };
-type Job = { id: number; abort: AbortController; readers: number; done: boolean; created: number; started?: number; pending: Record<string, number>; interrupted?: Record<string, number>; promise: Promise<Drawn> };
+export type RenderTrace = { id: number; screen: string; event: string; priority: RenderPriority; bgWindow: number; elapsedMs: number; waitMs: number; readers: number; pending: Record<string, number>; table?: string; readMs?: number };
+type Job = { id: number; priority: RenderPriority; promote?: (priority: RenderPriority) => void; abort: AbortController; readers: number; done: boolean; created: number; queuedAt: number; started?: number; pending: Record<string, number>; interrupted?: Record<string, number>; promise: Promise<Drawn> };
 type Ticket = { stale: boolean; cacheable: boolean; stops: (() => void)[]; key?: string };
 
 export type Renderer = {
@@ -97,6 +99,8 @@ export function createRenderer({
   queue,
   concurrency = 4,
   deadlineMs = 40_000,
+  crawlerQueueMs,
+  queueOptions,
   trace = () => {},
   cacheableRead = () => true,
   retain = true,
@@ -112,6 +116,8 @@ export function createRenderer({
   queue: number;
   concurrency?: number;
   deadlineMs?: number;
+  crawlerQueueMs?: number;
+  queueOptions?: Omit<RenderQueueOptions, "crawlerWaitMs">;
   trace?: (event: RenderTrace) => void;
   /** Whether changes to this read can invalidate a retained document. */
   cacheableRead?: (table: string) => boolean;
@@ -119,9 +125,22 @@ export function createRenderer({
   authRequired?: boolean;
 }): Renderer {
   if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 2_147_483_647) throw new Error("invalid render deadline");
+  const effectiveCrawlerWaitMs = crawlerQueueMs ?? Math.min(deadlineMs, 8_000);
+  if (!Number.isSafeInteger(effectiveCrawlerWaitMs) || effectiveCrawlerWaitMs < 1 || effectiveCrawlerWaitMs > deadlineMs) {
+    throw new Error("invalid crawler render queue wait");
+  }
   let serial = 0;
+  const now = queueOptions?.now ?? (() => performance.now());
+  const deadlineReason = (job: Job) =>
+    job.started === undefined && job.priority === "crawler"
+      ? new RenderCapacity("crawler render queue wait exceeded")
+      : new RenderTimeout("render deadline exceeded");
   const expire = (job: Job) => {
-    if (performance.now() - job.created >= deadlineMs) job.abort.abort(new RenderTimeout("render deadline exceeded"));
+    const crawlerExpired = job.started === undefined && job.priority === "crawler" &&
+      Math.max(performance.now() - job.created, now() - job.queuedAt) >= effectiveCrawlerWaitMs;
+    if (crawlerExpired || performance.now() - job.created >= deadlineMs) {
+      job.abort.abort(deadlineReason(job));
+    }
   };
   const watch = (ticket: Ticket, job: Job, screen: string): Store => new Proxy(store, {
     get(target, name, receiver) {
@@ -136,7 +155,10 @@ export function createRenderer({
           event = "read-completed";
           return rows;
         } finally {
-          report(job, screen, event, { table, readMs: Math.round(performance.now() - started) });
+          const readMs = Math.round(performance.now() - started);
+          const clientCancelled = job.abort.signal.aborted && !(job.abort.signal.reason instanceof RenderTimeout);
+          schedule.observeRead(readMs, event !== "read-completed" && !clientCancelled);
+          report(job, screen, event, { table, readMs });
           if (--job.pending[table] === 0) delete job.pending[table];
         }
       };
@@ -166,7 +188,7 @@ export function createRenderer({
     stopAll(entry.ticket);
   };
   const drawing = new Map<string, Job>();
-  const schedule = renderQueue(queue, concurrency);
+  const schedule = renderQueue(queue, concurrency, { ...queueOptions, crawlerWaitMs: effectiveCrawlerWaitMs });
 
   // A document depends on its path and on the query keys its screen reads, so
   // those are its address; any other key rides along without making another
@@ -204,11 +226,12 @@ export function createRenderer({
   };
 
   const report = (job: Job, screen: string, event: string, read: Pick<RenderTrace, "table" | "readMs"> = {}) => trace({
-    id: job.id, screen, event, elapsedMs: Math.round(performance.now() - job.created),
+    id: job.id, screen, event, priority: job.priority, bgWindow: schedule.window(),
+    elapsedMs: Math.round(performance.now() - job.created),
     waitMs: Math.round((job.started ?? performance.now()) - job.created), readers: job.readers,
     pending: { ...(job.interrupted ?? job.pending) }, ...read,
   });
-  const draw = (found: Found, base: URL, url: URL, stream: Stream, job: Job): Promise<Drawn> =>
+  const draw = (found: Found, base: URL, url: URL, stream: Stream, job: Job) =>
     schedule(async () => {
       expire(job);
       job.abort.signal.throwIfAborted();
@@ -242,7 +265,7 @@ export function createRenderer({
       } finally {
         if (ticket.key === undefined) stopAll(ticket);
       }
-    }, job.abort.signal);
+    }, job.abort.signal, job.priority);
 
   const answer = async ({ html, gone, admitted }: Drawn, req: Request) => {
     const headers = new Headers({
@@ -276,10 +299,18 @@ export function createRenderer({
         return answer(hit, req);
       }
       req.signal.throwIfAborted();
+      const priority = classifyRenderRequest(req);
+      const retryAfter = priority === "crawler" ? "5" : "1";
       let job = drawing.get(key);
       const leader = job === undefined;
       if (leader && drawing.size >= queue) {
-        return new Response("too many documents waiting to be rendered\n", { status: 503, headers: { "Retry-After": "1", "Cache-Control": "no-store" } });
+        for (const existing of drawing.values()) expire(existing);
+      }
+      if (leader && (drawing.size >= queue || !schedule.canAdmit(priority))) {
+        return new Response("too many documents waiting to be rendered\n", {
+          status: 503,
+          headers: { "Retry-After": retryAfter, "Cache-Control": "no-store" },
+        });
       }
       const buffered = req.headers.get("Pronto-Render") === "buffered";
       const early = Promise.withResolvers<Response>();
@@ -287,9 +318,12 @@ export function createRenderer({
       let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
       const encoder = new TextEncoder();
       if (!job) {
-        job = { id: ++serial, abort: new AbortController(), readers: 0, done: false,
-          created: performance.now(), pending: {}, promise: undefined! };
+        job = { id: ++serial, priority, abort: new AbortController(), readers: 0, done: false,
+          created: performance.now(), queuedAt: now(), pending: {}, promise: undefined! };
         drawing.set(key, job);
+      } else if (PRIORITY_RANK[priority] < PRIORITY_RANK[job.priority]) {
+        job.priority = priority;
+        job.promote?.(priority);
       }
       const current = job;
       let attached = true;
@@ -312,31 +346,43 @@ export function createRenderer({
           report(current, found.route.screen, current.abort.signal.reason instanceof RenderTimeout ? "timeout-requested" : "cancel-requested");
           if (drawing.get(key) === current) drawing.delete(key);
         }, { once: true });
-        const timer = setTimeout(() => current.abort.abort(new RenderTimeout("render deadline exceeded")), deadlineMs);
-        current.promise = Promise.resolve().then(() => draw(found, base, url, {
-          onHead({ status }) {
-            expire(current);
-            if (buffered || !attached || current.abort.signal.aborted) return;
-            const body = new ReadableStream<Uint8Array>({
-              start(c) { controller = c; },
-              cancel() { controller = null; detach(); },
-            });
-            const headers: Record<string, string> = {
-              "Content-Type": "text/html; charset=utf-8",
-              "Cache-Control": "no-store",
-            };
-            if (retain && !uncacheable.has(key)) headers["Pronto-Render"] = "streamed";
-            streamed = new Response(body, { status, headers });
-            early.resolve(streamed);
-          },
-          onChunk(chunk) {
-            expire(current);
-            if (!current.abort.signal.aborted) controller?.enqueue(encoder.encode(chunk));
-          },
-        }, current)).then(result => {
+        const timer = setTimeout(() => current.abort.abort(deadlineReason(current)), deadlineMs);
+        report(current, found.route.screen, "queued");
+        let scheduled: Promise<Drawn>;
+        try {
+          const task = draw(found, base, url, {
+            onHead({ status }) {
+              expire(current);
+              if (buffered || !attached || current.abort.signal.aborted) return;
+              const body = new ReadableStream<Uint8Array>({
+                start(c) { controller = c; },
+                cancel() { controller = null; detach(); },
+              });
+              const headers: Record<string, string> = {
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-store",
+              };
+              if (retain && !uncacheable.has(key)) headers["Pronto-Render"] = "streamed";
+              streamed = new Response(body, { status, headers });
+              early.resolve(streamed);
+            },
+            onChunk(chunk) {
+              expire(current);
+              if (!current.abort.signal.aborted) controller?.enqueue(encoder.encode(chunk));
+            },
+          }, current);
+          current.promote = task.promote;
+          scheduled = task;
+        } catch (err) {
+          scheduled = Promise.reject(err);
+        }
+        current.promise = scheduled.then(result => {
           report(current, found.route.screen, "completed");
           return result;
         }, error => {
+          if (error instanceof RenderCapacity && !current.abort.signal.aborted) {
+            current.abort.abort(error);
+          }
           report(current, found.route.screen, current.abort.signal.aborted
             ? current.abort.signal.reason instanceof RenderTimeout ? "timed-out" : "cancelled" : "failed");
           throw error;
@@ -345,7 +391,6 @@ export function createRenderer({
           clearTimeout(timer);
           if (drawing.get(key) === current) drawing.delete(key);
         });
-        report(current, found.route.screen, "queued");
       }
       const delivered = withSignal(current.promise, req.signal).then(async (drawn: Drawn) => {
         controller?.close();
@@ -354,8 +399,9 @@ export function createRenderer({
       }, (error: unknown) => {
         controller?.error(error);
         controller = null;
-        if (!streamed && error instanceof RenderCapacity) return new Response("too many documents waiting to be rendered\n", {
-          status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" },
+        const capacityError = error instanceof RenderCapacity || current.abort.signal.reason instanceof RenderCapacity;
+        if (!streamed && capacityError) return new Response("too many documents waiting to be rendered\n", {
+          status: 503, headers: { "Cache-Control": "no-store", "Retry-After": retryAfter },
         });
         if (!streamed && error instanceof RenderTimeout) return new Response("render deadline exceeded\n", {
           status: 504, headers: { "Cache-Control": "no-store" },
@@ -557,6 +603,8 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const queue = Number(env("RENDER_QUEUE") ?? "64");
   const concurrency = Number(env("RENDER_CONCURRENCY") ?? "4");
   const deadlineMs = Number(env("RENDER_TIMEOUT_MS") ?? "40000");
+  const rawCrawlerQueueMs = env("RENDER_CRAWLER_QUEUE_MS");
+  const crawlerQueueMs = rawCrawlerQueueMs === undefined ? undefined : Number(rawCrawlerQueueMs);
   const doorTimeout = Number(env("DOOR_TIMEOUT_MS"));
   if (!(doorTimeout > 0)) throw new Error(`DOOR_TIMEOUT_MS is ${env("DOOR_TIMEOUT_MS")}: the renderer bounds every read through its door`);
   const doorStart = Number(env("DOOR_START_MS"));
@@ -590,7 +638,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const { ensureSes } = await import("../interpreter/jessie.js");
   await ensureSes();
   const { renderDocument } = await import("../interpreter/document.js");
-  const { routeAt } = await import("../interpreter/shell.js");
+  const { entryConfig, routeAt } = await import("../interpreter/fragment.js");
   const { carryReads, createStore, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
 
@@ -603,7 +651,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const entryPath = env("ENTRY");
   if (entryPath === undefined) throw new Error("ENTRY names no entry page to render documents from");
   const livePresentation = !!env("PRONTO_PRESENTATION_WATCH");
-  const entry = await Deno.readTextFile(entryPath);
+  let entry = await Deno.readTextFile(entryPath);
   const messages: Record<string, unknown> = {};
   for (const tag of Object.keys(cfg.i18n?.locales ?? {})) {
     messages[tag] = compileCatalog(JSON.parse(await (await read(`/messages/${tag}.json`)).text()));
@@ -617,43 +665,48 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
 
   const worker = crypto.randomUUID();
-  const renderer = createRenderer({
-    store,
-    origin,
-    capacity,
-    queue,
-    concurrency,
-    deadlineMs,
-    trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
-    cacheableRead,
-    retain: !livePresentation,
-    authRequired: cfg.auth?.required,
-    // The door has already chosen the language: an unprefixed address reaching
-    // here is the default's, so no preference is consulted.
-    route: (pathname, search) => routeAt(cfg, pathname, search, []) as Found | null,
-    async render(found, watched, base, stream, signal) {
-      const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
-      const scoped = scopeStoreReads(watched, reads.capture);
-      return await renderWithReads(reads, stream, async (callbacks) => await renderDocument({
-        entry: livePresentation ? await Deno.readTextFile(entryPath) : entry,
-        parse,
-        cfg,
-        appBase,
-        preloadBase: new URL("/", origin),
-        route: found.route,
-        params: found.params,
-        locale: found.locale,
-        written: found.written,
-        store: scoped,
-        messages,
-        rows: true,
-        origin: base.origin,
-        here: base.pathname,
-        ...callbacks,
-        signal,
-      }), carryReads, servedReadsScript, signal);
-    },
-  });
+  const forEntry = (entry: string) => {
+    const routed = entryConfig(cfg, parseHTML(entry).document);
+    return createRenderer({
+      store,
+      origin,
+      capacity,
+      queue,
+      concurrency,
+      deadlineMs,
+      crawlerQueueMs,
+      trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
+      cacheableRead,
+      retain: !livePresentation,
+      authRequired: cfg.auth?.required,
+      // The door has already chosen the language: an unprefixed address reaching
+      // here is the default's, so no preference is consulted.
+      route: (pathname, search) => routeAt(routed, pathname, search, []) as Found | null,
+      async render(found, watched, base, stream, signal) {
+        const reads = recordReads(door, globalThis.fetch, (url) => readKey(url));
+        const scoped = scopeStoreReads(watched, reads.capture);
+        return await renderWithReads(reads, stream, async (callbacks) => await renderDocument({
+          entry,
+          parse,
+          cfg: routed,
+          appBase,
+          preloadBase: new URL("/", origin),
+          route: found.route,
+          params: found.params,
+          locale: found.locale,
+          written: found.written,
+          store: scoped,
+          messages,
+          rows: true,
+          origin: base.origin,
+          here: base.pathname,
+          ...callbacks,
+          signal,
+        }), carryReads, servedReadsScript, signal);
+      },
+    });
+  };
+  let renderer = forEntry(entry);
 
   // Each retained document's subscriptions hold its lazy views.
   await warmEagerTables(store, cfg);
@@ -661,7 +714,15 @@ export async function createRenderServer(env: (name: string) => string | undefin
   for (const t of cfg.tables.filter((t: string) => cfg.schema?.[t]?.durability !== "server" && cfg.read?.[t] !== "lazy")) {
     cols?.[t]?.subscribeChanges?.(() => {});
   }
-  return (req: Request) => new URL(req.url).pathname === "/health"
-    ? new Response("ok\n")
-    : renderer.handle(req);
+  return async (req: Request) => {
+    if (new URL(req.url).pathname === "/health") return new Response("ok\n");
+    if (livePresentation) {
+      const current = await Deno.readTextFile(entryPath);
+      if (current !== entry) {
+        renderer = forEntry(current);
+        entry = current;
+      }
+    }
+    return renderer.handle(req);
+  };
 }

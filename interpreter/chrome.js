@@ -13,7 +13,7 @@
 // makes a missing one an error. The strings below are what the terminal says
 // standalone, and what every app declaring no catalogue at all shows.
 
-import { directionOf, localeTable, requiredParams, routeHref, routeParams } from "./fragment.js";
+import { directionOf, entryHome, localeTable, requiredParams, routeHref, routeParams } from "./fragment.js";
 
 // The gate's copy, reachable only where the app requires a sign-in.
 const LOGIN = {
@@ -128,6 +128,18 @@ const RECOVERY = {
   chrome_recovery_needs_contact: "Add a second passkey or a contactable sign-in provider so a lost passkey can be replaced.",
 };
 
+// Where a passkey is only enrolled from an account (auth.passkeys: "enrolled"):
+// what a device holding none of this site's is told.
+const ENROLLED = {
+  chrome_passkey_enrolled_only: "No passkey for this account here. Sign in another way, then add one to your account.",
+};
+
+// Where the app admits sign-ins (auth.admission): the ways in's word for the
+// provider link its passkeys are admitted by, which is kept.
+const ADMISSION = {
+  chrome_way_admits_passkeys: "Your passkeys sign in through this account. Keep it.",
+};
+
 /** Which copy a reader can reach, by the surface that shows it: an app is asked
  * for the group its own declaration puts on screen, never for the rest. */
 export const CHROME_KEYS = {
@@ -137,6 +149,9 @@ export const CHROME_KEYS = {
   providers: Object.keys(PROVIDERS),
   consent: Object.keys(CONSENT),
   recovery: Object.keys(RECOVERY),
+  // The Passkey field is named by its hint there, an optional word elsewhere.
+  enrolled: [...Object.keys(ENROLLED), "chrome_passkey_hint"],
+  admission: Object.keys(ADMISSION),
 };
 
 // Optional UI strings with built-in English fallbacks so existing app catalogues remain valid.
@@ -157,7 +172,7 @@ const ACCOUNT_EXTRA = {
   chrome_delete_keep: "Keep my account",
 };
 
-export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ACCOUNT_EXTRA };
+export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ENROLLED, ...ADMISSION, ...ACCOUNT_EXTRA };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -613,8 +628,19 @@ export function accountBox(doc, cfg, user, label) {
  * @param {{ locale?: string, here?: string, search?: string, messages?: Record<string, Record<string, string>>, explicitLocale?: boolean }} [options] */
 export function localizeStrip(nav, cfg, { locale, here, search = "", messages, explicitLocale = false } = {}) {
   if (!nav) return;
+  const home = entryHome(cfg);
+  const root = home === undefined ? undefined : routeHref(cfg, home, {}, locale, { explicitLocale });
   for (const a of nav.querySelectorAll("a[data-route]")) {
-    const href = routeHref(cfg, a.getAttribute("data-route"), routeParams(a), locale, { explicitLocale, fragment: a.dataset.routeFragment });
+    const screen = a.getAttribute("data-route");
+    const href = routeHref(cfg, screen, routeParams(a), locale, { explicitLocale, fragment: a.dataset.routeFragment });
+    if (home !== undefined) {
+      a.hidden = screen !== home && href === root;
+      if (a.hidden) {
+        a.removeAttribute("href");
+        a.removeAttribute("aria-current");
+        continue;
+      }
+    }
     if (href === undefined) a.removeAttribute("href");
     else a.setAttribute("href", href);
     if (href !== undefined && (a.getAttribute("href") === here || new URL(href, "https://shell.local").pathname === here)) a.setAttribute("aria-current", "page");

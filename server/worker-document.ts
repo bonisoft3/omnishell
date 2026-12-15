@@ -2,14 +2,15 @@ import { parseHTML } from 'linkedom'
 import { evaluateFlagRows, hasClientFlags } from '../interpreter/feature-flags.js'
 import { carryReads, progressiveReadsComment, servedReadsScript } from '../interpreter/data-sync.js'
 import { renderDocument } from '../interpreter/document.js'
-import { acceptedLanguages, routeAt } from '../interpreter/fragment.js'
+import { acceptedLanguages, entryConfig, routeAt } from '../interpreter/fragment.js'
 import { compileCatalog } from '../interpreter/vendor/messages.js'
 import { controlProperties } from './linkedom-controls.ts'
 import { snapshotStore } from './snapshot-store.js'
 import { publicSSR } from './render-eligibility.ts'
 
 export function appRenderer(assets: Record<string, string>, origin: string) {
-  const cfg = JSON.parse(assets['/shell/shell.json'])
+  const entry = assets['/shell/index.html']
+  const cfg = entryConfig(JSON.parse(assets['/shell/shell.json']), parseHTML(entry).document)
   const appBase = new URL(origin + '/')
   Object.assign(globalThis, {
     location: appBase,
@@ -17,7 +18,7 @@ export function appRenderer(assets: Record<string, string>, origin: string) {
     CSS: { escape: (value: string) => value },
   })
   const canonical = new Map<string, string>()
-  const assetMap = assets['/index.html']?.match(/<script[^>]*\bid=["']pronto-assets["'][^>]*>([\s\S]*?)<\/script>/i)
+  const assetMap = entry?.match(/<script[^>]*\bid=["']pronto-assets["'][^>]*>([\s\S]*?)<\/script>/i)
   if (assetMap) {
     for (const [k, v] of Object.entries((JSON.parse(assetMap[1]).imports ?? {}) as Record<string, string>)) {
       canonical.set(v, k)
@@ -67,7 +68,7 @@ export function appRenderer(assets: Record<string, string>, origin: string) {
     let drawn
     try {
       drawn = await renderDocument({
-        entry: assets['/index.html'],
+        entry,
         parse: (html) => {
           const document = parseHTML(html).document
           Object.defineProperty(document, 'baseURI', { value: new URL(document.querySelector('base[href]')?.getAttribute('href') ?? '.', appBase).href })

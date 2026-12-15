@@ -78,14 +78,17 @@ entry document carries the map from logical path to address
 (`#pronto-assets`, written by `server/release-addresses.ts`): native imports
 resolve through it as an import map, and everything the terminal fetches —
 templates, stylesheets, handlers, renderers, adapters, validations,
-catalogues — through `assetURL` (`preloads.js`). An address never changes, so a
-page cannot run files from two deployments, and a first visit runs the one it
-loaded without asking anything else.
+catalogues — through `assetURL` (`preloads.js`). The map pins the names a page requests to the release it loaded. The worker checks immutable bytes against the address on both cache hits and network fills. If the origin retires an address, the worker drops entries that name it so the next navigation can boot the repaired release.
 
-The service worker (`offline-first-sw.js`) answers an address from its copy
-forever and a navigation from the entry it kept, revalidated behind it: a kept
-entry is a whole earlier release, so painting it is coherent, and offline it is
-the page. It holds no release state of its own.
+The service worker keeps immutable assets as it serves them. On a document
+navigation it can paint the entry it previously kept for that URL and
+revalidate it in the background. In-app navigation makes no document request,
+so once the shell presents a different path or query it asks the worker to
+fetch that entry under the same cache rules. A visited URL can reopen offline
+once its entry and the assets it needs are available locally. On an uncontrolled
+first visit the shell hands the worker the release assets observed during boot
+and the declared module preloads. The worker fills missing copies before
+keeping the initial entry. A module-preload hint that the origin reports missing can be skipped if the boot did not use it.
 
 An open page learns of a deployment by asking its own address past the worker,
 when it is shown again and every five minutes, and reads the map the answer
@@ -205,6 +208,230 @@ comment region:
   `morphInner(parent, target)`. It re-inserts inter-element whitespace it
   refuses to match, so pretty-printed item markup costs extra operations per row
   per pass.
+
+## Reopening a route offline
+
+Closing the browser and opening the same URL in airplane mode has no general
+same-page, same-data guarantee today. Three different things can survive a visit.
+
+| What survives | Current browser behavior |
+| --- | --- |
+| Route and shell | A cacheable entry and locally available dependencies can boot the visited path and query. The [[../playwright-tests/recovery.pw.ts|offline route regression]] closes the tab, stops the origin and opens a fresh tab in the same browser context. It checks the screen and runtime release. The offline expense regression below also closes and relaunches the browser with the same profile. |
+| Data shown | A kept M-SSR document can paint its last buffered rows. The worker strips request-only reads. Adoption queries the store again. `device` rows persist locally; `tab` state normally ends with the tab. Server reads require connectivity. Cached HTML can therefore show a value that the reopened interactive query cannot reconstruct. |
+| Edits | The browser's IndexedDB outbox retains queued replicated mutations for replay. A queued edit records an intent; reconstructing a list also requires its base rows, membership and ordering. Text typed into an ordinary form has no general close-and-reopen persistence contract. |
+
+An `offline` entity gets eager acquisition. On a replicated route,
+[[../interpreter/data-sync.js|the browser shell]] can checkpoint public
+collections for the installed release, including the subsets acquired from a
+lazy `live` collection. The [[../../../libraries/mecha/packages/client/src/mecha-client.ts|Mecha client]]
+also supports eager, subject-scoped shape snapshots through a SQLite bridge
+or an explicit snapshot store. The browser host supplies an IndexedDB snapshot store for eager `offline` tables.
+Each complete acquisition replaces the stored base for that app, shell configuration,
+table and subject. A browser reporting offline can reopen a retained entry, query
+those rows, and overlay pending edits from the existing outbox. A reconnect resumes
+live acquisition and replays the edits. The [[../playwright-tests/recovery.pw.ts|offline expense regression]]
+reloads a private list with a pending insert, relaunches the same profile offline, and checks replay and account isolation after reconnect.
+The entry still has to be cacheable. Account-private HTTP responses stay out of the worker cache.
+See [[data#A region's rows]] and [[data#Stored rows and a newer program]].
+
+### Which routes can work offline
+
+Pronto emits `offlineReads` from the screen's derived reads, embeds, writes
+and forms. It describes collection access. The installer still needs evidence
+for the exact URL, locale, account, assets and actions before it can promise
+an offline workflow.
+
+| Emitted value | Rule | Offline adoption today |
+| --- | --- | --- |
+| `local` | No remote collections in the screen projection, including zero reads, subject to the app-wide exception below. | Adopt a kept document immediately. Device rows can restore personalization and tab rows start fresh. |
+| `replicated` | Remote collection access is limited to `offline` and `live`, with no server-computed read. | Adopt a retained entry offline when the release has a public collection checkpoint for its address. Each lazy read requires a matching acquisition receipt. |
+| `online` | A required collection has server durability, a read is server-computed, or every registered collection in a nonempty app is server-only. | The screen has no offline workflow guarantee. |
+
+An app with zero registered collections can have local routes. Older releases
+without the projection keep the previous wait-for-network behavior. The
+proposed author opt-in would require the compiler to check an offline
+workflow's dependencies. A mixed app can retain online-only destinations. Its
+offline navigation should identify them as “Requires connection”; a direct
+link should keep its URL and offer a way back to available work. An app-wide
+opt-in cannot make a server read local.
+
+### Snapcards as a testbed
+
+The four landing screens (About, Kids, Printed and Teachers) project local
+collection access. The other six screens project replicated access. Reading
+a saved deck at `/explore/:deck/:card` also needs that deck's flashcards,
+pictures and the text used for the selected language. Other languages can be separate groups. Starting a
+new generation and paying for a print order involve external services.
+Generation drafts and local print preparation can have their own guarantees;
+the route's collection classification cannot authorize those external steps.
+
+The [[../test/engine-confidence/offline-snapcards.ts|Snapcards restart probe]]
+visits `/en/about`, changes the device theme, closes Chromium, reopens the
+same profile offline and changes the theme again. It waits for adoption
+before testing interaction and reports image load state separately. A
+staged release restored the dark theme and accepted the offline switch to
+light. Its three illustrated cards were missing with an uncached seed-image
+endpoint. That fixture establishes no result about reuse under the production
+image cache headers.
+
+#### What the card screen tells the compiler
+
+The [[../../../apps/snapcards/tests/handlers.test.ts|three-card study test]]
+runs the emitted flip chart and the selection and navigation handlers over
+acquired rows. With the three English words present it can flip every card,
+advance and finish. With a Spanish deck title and only two Spanish words,
+selecting the third card keeps its original English word. The background
+observer asks for a translation. Supplying the third word lets the same card
+display Spanish and silences the request. This exercises the interaction with
+in-memory rows. Browser restart still requires durable query coverage.
+
+The [[../../../apps/snapcards/screens/card.html|card screen]] already binds the
+deck parameter, orders its cards, binds their pictures and links to each
+locale. Those declarations give the compiler a deck-scoped query and identify
+the locale change as navigation. Row values supply the actual picture URLs.
+The translation read is scoped to the deck and includes every language.
+Neither it nor the presence of a translated deck title says that every card
+has a usable word in the selected language. Snapcards tests that condition in
+its selection handler. Its immediate card view permits original text while
+the background observer acquires missing words.
+
+Start with zero new author fields. Infer the conservative read set and reuse
+it for prefetch. If an app needs to advertise a complete translated deck,
+expose that existing completeness condition as a derived query over the
+deck and language. A predicate over the acquired rows can invalidate readiness
+when a fourth card arrives. Adding an offline flag to the translation entity
+would convey none of this. If an author needs to distinguish independently
+usable parts of one screen, attach the query to the screen region or action
+that needs it. The same result can control a language link, a retry affordance
+or a loading state. Error recovery also needs the cause of failure and an
+action that can resolve it.
+
+#### Cold restart in Chromium
+
+The [[../test/engine-confidence/offline-study.ts|restart probe]] visits an
+isolated release online, closes Chromium, then opens the same profile with
+networking disabled. These results used staged app assets, fixture rows and
+cacheable public documents. Snapcards and Truco Arena used a fixture Electric
+endpoint. The offline launches retained the profile and received no injected
+rows. The [[../test/engine-confidence/README|runner instructions]] also apply
+to a local host with its normal serving policy.
+
+| Workflow | Online control | Cold offline result |
+| --- | --- | --- |
+| Snapcards, three English cards from Ocean Animals | Opening the deck selected starfish. Flip and Next worked, and starfish, sea turtle and clownfish each decoded its picture. | Both the deck URL and the first card’s own URL adopted after a full browser restart. Flip and Next reproduced the three words, card URLs and decoded pictures in order. |
+| Truco, rules | Opened the rules and selected the Argentino panel. | The local screen adopted and the same control worked. |
+| Truco, Arena | The local match dealt three identifiable cards from one round. | The SPA rendered its arena screen with zero hand cards. The match entity is device-scoped. The screen also reads live multiplayer collections, while the hand projection uses tab rows. The experiment did not isolate which missing input held up that projection. |
+| Golaberto, stadium | A public fixture venue rendered and hydrated. | The saved stadium name painted. Its online-classified screen remained server-rendered. Hosts that decline to cache the document may also lose that initial paint. |
+
+The current CUE projection gives Truco one local route and one replicated
+route. A local opponent and a remote table share the arena URL. An offline
+promise for solo play would need the local match to rebuild its hand without
+waiting for online play or presence. Golaberto has 41 online routes. Even the
+chances screen joins live odds to a server-backed group. Within the current
+scope its screens have no offline workflow guarantee.
+
+The Deck implementation checkpoints committed public TanStack rows and their
+Electric acquisition receipts together in IndexedDB. A redirecting deck entry
+and its visited card addresses share those updates. The shell accepts the
+checkpoint only for its release manifest. The current and previous release
+can each reopen their own entries during an update. Once an address has a
+checkpoint, background revalidation retains its HTML until the candidate
+release has a checkpoint for that address. Publication waits for subscribed public
+collections and their active query views to finish acquisition. Committing a checkpoint and presenting a route that needs none both acknowledge the URL and its ready release. A release
+change marks the retained addresses for online boot, including redirect
+sources. They keep serving the previous HTML offline. A candidate that has
+presented a route without checkpointed reads can retire its older entry. An offline navigation
+to another saved visit reopens that address with its own collection rows.
+Card lookups include the deck ID, so
+the acquired deck list also answers a lookup before the new tab has selected
+a card. The browser HTTP cache supplies the pictures. Reconnecting reopens
+the current address against live sync. This covers acquired English study;
+requesting a missing translation or making a server-backed edit still needs
+connectivity. The Deck visit checkpoint contains public rows. Eager private offline tables use the account-scoped store described above.
+
+### Proposed offline contract
+
+For a declared workflow, “ready offline” should mean that the same account
+can close the browser, disconnect, and reopen a supported URL from the same
+retained profile. The route must boot a complete installed release and
+reproduce its last durably checkpointed query results, including locally
+accepted edits. Reopen the route parameters from its URL. A new tab starts
+with fresh tab-scoped state. An author can declare a draft as a device entity
+when it should survive closing the tab. Pixel geometry, focus and unsaved form text
+are separate promises. A missing dependency, incomplete acquisition or
+evicted checkpoint withdraws readiness; a partial list must never appear
+as a complete empty result.
+
+* **Pin the render.** Bind each M-SSR request to one release manifest before
+  emitting its head. Resolve its entry, config, catalogues, templates, code
+  and matching CSP through that release until the stream finishes. The
+  [[../server/worker-document.ts|native Worker]] already renders from one
+  packaged asset set. The [[../server/render.ts|container renderer]] reads
+  the entry from its image and config and catalogues through the serving
+  endpoint, so it currently depends on a matched deployment. The data read
+  by the render has its own acquisition and authorization boundary.
+* **Publish addresses through sync.** Prepare and retain immutable HTTP assets
+  before the database transaction publishes their manifest and advances the
+  deployment generation. The release subscription carries logical names,
+  content-addressed URLs, integrity digests and workflow membership. An M-SSR
+  response can emit hints immediately from its pinned manifest.
+* **Use one acquisition group online and offline.** Define the unit by the
+  interaction that must keep working, bound to its route parameters, account
+  and language. Derive the necessary templates, modules, styles, query
+  predicates and media references from release and screen declarations.
+  For deck study, flipping and advancing through the selected deck belong to
+  the same group. Switching language can activate another group. If a hidden
+  observer requires translations on mount, defer it until that interaction
+  or include its actual reads. Omitting a prefetch hint cannot remove a
+  runtime dependency.
+* **Use the browser's asset cache.** Drive ordinary loads and native prefetch
+  from the group. Row results can reveal additional media URLs. Speculative
+  links can warm other groups without enlarging the current one. The promise
+  applies once required resources have been acquired and while their
+  responses remain reusable offline and the corresponding data is retained.
+  Use compatible cache headers and matching request variants. A prefetch
+  hint can be skipped; a manifest or an earlier successful fetch cannot
+  certify continued HTTP-cache residency. Keep one copy of the asset bytes.
+* **Keep a consistent release.** Pin each running group's addresses to its
+  manifest. A reconnect wakes acquisition of missing dependencies for the
+  current desired generation. A rollback can supersede unfinished work.
+  Retain old addresses at the origin for clients returning online. Browser
+  eviction can interrupt an offline interaction even after a successful
+  release handoff.
+* **Persist the offline collections.** Wrap the existing Electric-backed
+  TanStack collections for `offline` entities with TanStack DB's browser
+  persistence adapter. Scope storage by account and compatible schema.
+  Rerun the ordinary live queries over restored collections so filtering,
+  joins and ordering keep their existing semantics. The outbox owns pending
+  intent. Readiness requires all inputs for the route to have finished
+  acquisition and persisted, including a successfully acquired empty
+  collection. A fresh tab must recover the optimistic edit exactly once.
+  The [[../../../libraries/mecha/packages/client/test/persistence.test.ts|SQLite reopen tests]]
+  exercise the Node adapter. The browser reload regression covers the eager shape snapshot contract.
+* **Update the running page.** Serve the installed entry immediately while
+  revalidating. After a committed installation the worker wakes the page;
+  a resumed tab reads the installed generation even if it missed that wake.
+  The existing release planner decides which changes can be adopted in place.
+  Row changes continue through live queries while the next release downloads.
+  The stable worker URL remains the repair path if the installed shell cannot
+  boot. Repair must preserve queued writes.
+
+A Postgres LSN can describe replication progress within its source history.
+A release also needs to know whether it can decode the stored rows and replay
+the pending commands. An LSN alone establishes neither, and independent
+shapes can have different coverage. Record progress with the checkpoint;
+use an explicit schema or capability requirement for compatibility. Defining
+minimum or maximum supported LSNs and changing migration admission are
+separate decisions under [[../../pronto/docs/schema-change-admission]].
+
+The acceptance test uses a persistent browser profile. Open a parameterized
+route on A, acquire an ordered list and its embeds, queue an edit, and record
+the displayed row IDs and values. Publish B during an A render, interrupt B's
+asset download, terminate the browser, and relaunch it with the origin
+unreachable. Check the URL, release, row order, values and pending edit.
+Reconnect and verify the edit settles once. Repeat with a rollback arriving
+before B's last asset, then with a broken boot repaired by a replacement worker.
+These are acceptance criteria for the proposed contract.
 
 ## A pre-rendered page
 

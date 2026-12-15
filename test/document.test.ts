@@ -57,6 +57,35 @@ describe("a prerendered document", () => {
     expect([...rendered.keys()].some((a) => a.includes(":"))).toBe(false)
   })
 
+  it("prerenders the entry home and its original localized addresses", async () => {
+    await withCopy(async app => {
+      const entry = `${app}/shell/index.html`
+      await Deno.writeTextFile(entry, (await Deno.readTextFile(entry)).replace("<html", '<html data-home="regras"'))
+    }, async app => {
+      const docs = await renderDocuments(app, ORIGIN)
+      for (const address of ["/", "/ca", "/regras", "/ca/regles"]) {
+        const { document } = parseHTML(docs.get(address)!)
+        expect(document.querySelector("#app [data-screen]")?.getAttribute("data-screen")).toBe("regras")
+        expect(document.documentElement.getAttribute("data-home")).toBe("regras")
+      }
+    })
+  })
+
+  it("omits the displaced static root when the entry home is dynamic", async () => {
+    const app = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(`${app}/shell`)
+      await Deno.writeTextFile(`${app}/shell/index.html`, '<html data-home="live"></html>')
+      await Deno.writeTextFile(`${app}/shell/shell.json`, JSON.stringify({ routes: [
+        { path: "/", screen: "old", prerender: true },
+        { path: "/live", screen: "live" },
+      ] }))
+      expect((await renderDocuments(new URL(`file://${app}/`), ORIGIN)).size).toBe(0)
+    } finally {
+      await Deno.remove(app, { recursive: true })
+    }
+  })
+
   for (const [address, lang, title] of [["/regras", "pt-BR", "Como se joga — truco"], ["/ca/regles", "ca-ES", "Com es juga — truco"]]) {
     it(`says what it is in its own language at ${address}`, () => {
       const d = doc(address)

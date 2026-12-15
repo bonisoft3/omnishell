@@ -293,14 +293,42 @@ not a database-wide snapshot or a change to cache admission.
 
 `RENDER_CONCURRENCY` defaults to 4 active documents per Docker renderer instance;
 `RENDER_QUEUE` defaults to 64 total active and waiting distinct addresses. Both
-must be positive integers. Same-address followers share a job rather than using
-another slot. Waiting work starts as active work finishes or fails.
+must be positive integers. Cold admissions are classified into three priority
+tiers: `interactive` (browser navigations), `prefetch` (`Sec-Purpose` / `Purpose`
+speculative prefetches), and `crawler` (search and AI bot `User-Agent`s). Retained
+cache hits bypass classification and queuing entirely. Same-address followers
+share a job rather than using another slot, and a higher-priority follower
+promotes an active or waiting background job in place.
+
+A flat FIFO starves interactive readers and saturates PostgREST during multi-locale
+crawler bursts, whereas a fixed single crawler slot wastes idle I/O capacity when
+no human is waiting. Instead, `interactive` work always dequeues first across the
+full `RENDER_CONCURRENCY` and `RENDER_QUEUE`, while background (`prefetch` and
+`crawler`) concurrency adapts between `1` and `max(1, RENDER_CONCURRENCY - 1)` via
+latency-driven AIMD:
+- When `RENDER_CONCURRENCY > 1`, at least one slot stays reserved so an arriving
+  interactive render starts immediately; active `interactive` renders pause new
+  `crawler` dispatches until interactive settlement finishes.
+- Background concurrency grows only when background demand exceeds the current
+  window and renders complete fast without slow store reads; slow or failed reads
+  (including contention from direct browser `/crud` traffic) halve the window,
+  and severe read latency adds a short crawler dispatch cooldown. After an idle
+  period (`30s`), the background window resets to `1` to re-probe capacity.
+- Combined background traffic (`prefetch` plus `crawler`) is capped below
+  `RENDER_QUEUE - ceil(RENDER_QUEUE / 4)` while crawlers have a tighter sub-budget
+  (`min(16, floor(RENDER_QUEUE / 2))`) and queue-wait bound
+  (`RENDER_CRAWLER_QUEUE_MS`, defaulting to `8,000` ms clamped to
+  `RENDER_TIMEOUT_MS`), shedding excess or stale crawler backlog with `503` and
+  `Retry-After: 5` so mixed background floods cannot exhaust interactive queue
+  capacity.
+
 `RENDER_TIMEOUT_MS` defaults to 40,000 milliseconds from admission, including
 queue time. It must be a positive integer within the platform timer range. Expired jobs are checked again before
-starting. A deadline before headers answers 504 with `no-store`; after headers,
-the body errors instead of completing a partial document. Same-address followers
-share the original deadline. Subscription teardown, hydration, settlement and
-captured-body waits all participate in cancellation.
+starting. A deadline before headers answers 504 with `no-store`, except for a
+`crawler` still waiting in queue, which sheds with `503` and `Retry-After: 5`;
+after headers, the body errors instead of completing a partial document. Same-address
+followers share the original deadline. Subscription teardown, hydration, settlement
+and captured-body waits all participate in cancellation.
 
 Cancellation detaches consumers from shared asset and store acquisition; it does
 not abort a producer another document needs. Query readiness listeners and leases
@@ -312,13 +340,14 @@ even when the timeout callback has not yet run.
 
 `RENDER_TRACE=1` emits JSON lifecycle events (`queued`, `started`, then exactly one
 of `completed`, `failed`, `cancelled`, `timed-out`). Each has a worker identity,
-worker-local job ID, screen name, elapsed and queue milliseconds, reader count,
-and pending query counts by table. An interrupted job preserves its pending-query
-snapshot. Traces omit request URLs, parameters, rows and credentials. They expose
-queueing and unfinished reads, not query-level CPU or database execution time.
-`timeout-requested` and `cancel-requested` precede unwinding; their terminal events
-confirm cleanup finished. `read-completed` and `read-failed` include the table and
-`readMs`, measuring acquisition wall time rather than database execution time.
+worker-local job ID, screen name, `priority`, current `bgWindow`, elapsed and
+queue milliseconds, reader count, and pending query counts by table. An interrupted
+job preserves its pending-query snapshot. Traces omit request URLs, parameters,
+rows and credentials. They expose queueing and unfinished reads, not query-level
+CPU or database execution time. `timeout-requested` and `cancel-requested` precede
+unwinding; their terminal events confirm cleanup finished. `read-completed` and
+`read-failed` include the table and `readMs`, measuring acquisition wall time
+rather than database execution time.
 
 The Native Worker adapter retains its separate serial scheduler and snapshot
 contract. On timeout its watchdog closes the queue and restores the ambient

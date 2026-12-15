@@ -92,6 +92,10 @@ say:
       # and the rest) stay the builtin's and never reach a browser runner.
       browser:
         cmds:
+          - do: mise exec -- pnpm install --filter @omnishell/core --frozen-lockfile
+          - do: "mise tool-stub ../sayt/task.toml -t .bayt/Taskfile.yml bayt:bundle"
+          # package.json's test:pw:engines adds WebKit on macOS.
+          - do: 'mise exec -- pnpm exec playwright install chromium firefox ...(if $nu.os-info.name == "macos" { [webkit] } else { [] })'
           - do: mise exec -- pnpm run test:browser
           # The deno-driven browser suites: visual lint's checks over their
           # fixture pages, settle, CLS, the picker and select-change.

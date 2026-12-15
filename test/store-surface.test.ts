@@ -17,7 +17,7 @@ import { batched } from "../interpreter/batched-store.js"
 
 /** Every call the interpreter makes on a store. */
 const SURFACE = ["query", "answer", "add", "write", "patch", "drop", "dropWhere", "upsertBy", "subscribe", "upload", "seal"]
-const RUNTIME = ["flagSnapshot", "waitForFlags", "tabSnapshot", "restoreTabs", "flushNotifications", "http", "close", "seedReads", "readAhead", "waitSeed", "pose", "orderOf", "adoptProvisionalSubject", "wipeAccountData", "answers", "syncing", "wakes", "sessionAvailable"]
+const RUNTIME = ["publicCheckpoint", "flagSnapshot", "waitForFlags", "tabSnapshot", "restoreTabs", "flushNotifications", "http", "close", "seedReads", "readAhead", "waitSeed", "pose", "orderOf", "adoptProvisionalSubject", "wipeAccountData", "answers", "syncing", "wakes", "sessionAvailable"]
 
 /** The singular writes a test double states for itself, which the adapter
  * decomposes a batch into. */
@@ -40,6 +40,7 @@ Deno.test({ name: "the store surface is what data-sync offers", sanitizeOps: fal
     const store = await createStore("", { app: "surface", entities: {}, migrations: [], pipelines: [] })
     try {
       expect(Object.keys(store).sort()).toEqual([...SURFACE, ...RUNTIME].sort())
+      expect(store.publicCheckpoint()).toEqual({})
     } finally {
       await store.close()
     }

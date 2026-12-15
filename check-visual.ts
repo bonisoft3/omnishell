@@ -240,6 +240,20 @@ function onDevice(plan: ParamPlan, tiers: Tiers): boolean {
   return tiers.local[plan.table] !== undefined && parseFilterSpec(plan.filter.replace(PLACEHOLDERS, "true")) !== null
 }
 
+export async function visualFixturePath(appDir: string, shell: ShellDoc, session?: SessionKind): Promise<string | undefined> {
+  const file = appDir + "/tests/visual-session.ts"
+  const accountsOnly = (shell.auth as { guests?: boolean } | undefined)?.guests === false
+  try {
+    await Deno.lstat(file)
+  } catch (error) {
+    if (!(error instanceof Deno.errors.NotFound)) throw error
+    if (!accountsOnly || session === "passkey") return undefined
+    throw new Deno.errors.NotFound(`Guests are disabled. Supply ${file} or set "session" to "passkey" in ${FIXTURES_FILE}.`)
+  }
+  if (session) throw new Error("Choose either tests/visual-session.ts or a session in tests/visual-fixtures.json")
+  return await Deno.realPath(file)
+}
+
 /** A guest is a real row, so it needs no signing key and no seeded handle.
  * The whole response is the session: the shell stores it as such, and the
  * store reads the user's id off it to scope owned rows. */
@@ -252,6 +266,67 @@ async function guestSession(base: string): Promise<Session> {
   })
   if (!r.ok) throw new Error(`POST /auth/guest -> ${r.status} ${await r.text()}`)
   return (await r.json()) as Session
+}
+
+type AuthClient = {
+  post(url: string, options: { data: unknown; headers: Record<string, string> }): Promise<
+    Pick<import("npm:playwright@1.65.1").APIResponse, "ok" | "status" | "text" | "json">
+  >
+}
+
+/**
+ * A member instead of a guest, for an app that refuses guests: a software
+ * passkey (a P-256 key under a "none" attestation, which the auth service
+ * admits) registered through the same ceremony a browser runs. The session it
+ * answers has the guest's shape, so the store and the resolver use it alike.
+ */
+export async function passkeySession(base: string, client: AuthClient): Promise<Session> {
+  const enc = new TextEncoder()
+  const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+  const concat = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const part of parts) {
+      out.set(part, at)
+      at += part.length
+    }
+    return out
+  }
+  const { encodeCBOR } = await import("npm:@levischuck/tiny-cbor@0.2.11")
+  type Cbor = Parameters<typeof encodeCBOR>[0]
+  // The auth service admits a ceremony from the page its Host names, and a
+  // harness inside a cluster reaches it as caddy: name the RP's host instead,
+  // once the start answer has said which RP that is.
+  const post = async (path: string, body: unknown, origin = new URL(base).origin) => {
+    const response = await client.post(base + path, {
+      data: body,
+      headers: { Host: new URL(origin).host, Origin: origin },
+    })
+    if (!response.ok()) throw new Error(`POST ${path} -> ${response.status()} ${await response.text()}`)
+    return await response.json()
+  }
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))
+  const id = crypto.getRandomValues(new Uint8Array(16))
+  const start = await post("/auth/register/start", {})
+  const rpId = start.rp?.id
+  if (typeof rpId !== "string" || !rpId) throw new Error("POST /auth/register/start returned no rp.id")
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(rpId)))
+  const at = new URL(base)
+  if (at.hostname !== rpId && !at.hostname.endsWith(`.${rpId}`)) at.hostname = rpId
+  const origin = at.origin
+  const key = encodeCBOR(new Map<number, Cbor>([[1, 2], [3, -7], [-1, 1], [-2, raw.slice(1, 33)], [-3, raw.slice(33)]]))
+  const authData = concat(rpIdHash, new Uint8Array([0x45, 0, 0, 0, 0]), new Uint8Array(16), new Uint8Array([0, id.length]), id, key)
+  const attestationObject = encodeCBOR(new Map<string, Cbor>([["fmt", "none"], ["attStmt", new Map()], ["authData", authData]]))
+  const clientDataJSON = enc.encode(JSON.stringify({ type: "webauthn.create", challenge: start.challenge, origin, crossOrigin: false }))
+  const response = {
+    id: b64url(id),
+    rawId: b64url(id),
+    type: "public-key",
+    response: { clientDataJSON: b64url(clientDataJSON), attestationObject: b64url(attestationObject) },
+    clientExtensionResults: {},
+  }
+  return await post("/auth/register/verify", { state: start.state, response }, origin) as Session
 }
 
 /**
@@ -268,6 +343,97 @@ function crudReader(base: string, token: string | undefined): Reader {
     if (!r.ok) throw new Error(`GET /crud/${q} -> ${r.status} ${await r.text()}`)
     return (await r.json()) as Row[]
   }
+}
+
+export type FixtureWrite = { table: string; row: Record<string, unknown> }
+export const FIXTURES_FILE = "tests/visual-fixtures.json"
+
+type SessionKind = "guest" | "passkey"
+type Fixtures = { session?: SessionKind; writes: FixtureWrite[] }
+
+async function readFixtures(appDir: string): Promise<Fixtures | Finding | undefined> {
+  let text: string
+  try {
+    text = await Deno.readTextFile(`${appDir}/${FIXTURES_FILE}`)
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return undefined
+    throw e
+  }
+  try {
+    return parseFixtures(text)
+  } catch (e) {
+    return { severity: "critical", path: FIXTURES_FILE, message: `${e instanceof Error ? e.message : e}, so no fixture rows were written` }
+  }
+}
+
+/** The writes a fixtures file declares, or why it cannot be read as such. */
+export function parseFixtures(text: string): Fixtures {
+  const doc = JSON.parse(text) as { session?: unknown; writes?: unknown }
+  const session = doc?.session
+  if (session !== undefined && session !== "guest" && session !== "passkey") {
+    throw new Error(`${FIXTURES_FILE}: session must be "guest" or "passkey"`)
+  }
+  if (!Array.isArray(doc?.writes)) throw new Error(`${FIXTURES_FILE}: expected {"writes": [...]}`)
+  const writes = doc.writes.map((w, i) => {
+    const { table, row } = (w ?? {}) as { table?: unknown; row?: unknown }
+    if (typeof table !== "string" || !/^[a-z_][a-z0-9_]*$/.test(table)) throw new Error(`${FIXTURES_FILE}: writes[${i}].table must be a table name`)
+    if (row === null || typeof row !== "object" || Array.isArray(row)) throw new Error(`${FIXTURES_FILE}: writes[${i}].row must be an object`)
+    return { table, row: row as Record<string, unknown> }
+  })
+  return { session, writes }
+}
+
+/** A row with every `{uuid:name}` string replaced by that name's uuid. */
+export function fillFixture(row: Record<string, unknown>, ids: Map<string, string>, mint: () => string = () => crypto.randomUUID()): Record<string, unknown> {
+  const fill = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const m = /^\{uuid:([A-Za-z0-9_-]+)\}$/.exec(v)
+      if (!m) return v
+      if (!ids.has(m[1])) ids.set(m[1], mint())
+      return ids.get(m[1])
+    }
+    if (Array.isArray(v)) return v.map(fill)
+    if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))
+    return v
+  }
+  return fill(row) as Record<string, unknown>
+}
+
+/** Posts one fixture row; answers the refusal's text, or undefined when admitted. */
+export type Poster = (table: string, row: Record<string, unknown>) => Promise<string | undefined>
+
+/** Runs the writes in order, stopping at the first refusal, which it reports:
+ * the rows after it would name rows that do not exist. */
+export async function applyFixtures(writes: FixtureWrite[], post: Poster, mint?: () => string): Promise<Finding[]> {
+  const ids = new Map<string, string>()
+  for (const [i, w] of writes.entries()) {
+    const refused = await post(w.table, fillFixture(w.row, ids, mint))
+    if (refused !== undefined) {
+      return [{ severity: "critical", path: FIXTURES_FILE, message: `writes[${i}] to ${w.table} was refused (${refused.slice(0, 300)}), so the routes its rows were for go unlinted` }]
+    }
+  }
+  return []
+}
+
+function crudPoster(base: string, token: string): Poster {
+  return async (table, row) => {
+    const r = await fetch(`${base}/crud/${table}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(row),
+    })
+    const text = await r.text()
+    return r.ok ? undefined : `${r.status} ${text}`
+  }
+}
+
+/** Writes the app's fixtures as the battery's session and answers what went
+ * wrong: nothing when it declares none or all are admitted. */
+async function writeFixtures(writes: FixtureWrite[], session: Session | undefined, base: string): Promise<Finding[]> {
+  if (session === undefined) {
+    return [{ severity: "critical", path: FIXTURES_FILE, message: "shell.yaml says server: false, so no crud service takes the fixture writes" }]
+  }
+  return await applyFixtures(writes, crudPoster(base, session.token))
 }
 
 /** PostgREST nests a select the way the filter nests the path, at any depth:
@@ -836,20 +1002,29 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   const routes = routesFrom(shell)
   const floors = floorsFrom(shell)
   const tiers = tiersFrom(shell)
+  const fixtures = await readFixtures(appDir)
+  if (fixtures && "severity" in fixtures) {
+    console.error(`critical ${fixtures.path}: ${fixtures.message}`)
+    return 1
+  }
   let session: Session | undefined
   let storageState: Awaited<ReturnType<import("npm:playwright@1.65.1").APIRequestContext["storageState"]>> | undefined
   if (tiers.server) {
-    if ((shell.auth as {guests?:boolean} | undefined)?.guests === false) {
-      const dir = await Deno.realPath(appDir)
-      const { pathToFileURL } = await import("node:url")
-      const fixture = await import(pathToFileURL(dir + "/tests/visual-session.ts").href)
+    const fixturePath = await visualFixturePath(appDir, shell, fixtures?.session)
+    if (fixturePath || fixtures?.session === "passkey") {
       const client = await request.newContext({ ignoreHTTPSErrors: true })
       try {
-        session = await fixture.visualSession(base, async (origin: string, path: string, data: unknown) => {
-          const response = await client.post(origin + "/auth/" + path, { data: JSON.stringify(data), headers: { Origin: origin, "Content-Type": "application/json" } })
-          if (!response.ok()) throw Error("auth/" + path + " returned " + response.status())
-          return response.json()
-        })
+        if (fixturePath) {
+          const { pathToFileURL } = await import("node:url")
+          const fixture = await import(pathToFileURL(fixturePath).href)
+          session = await fixture.visualSession(base, async (origin: string, path: string, data: unknown) => {
+            const response = await client.post(origin + "/auth/" + path, { data: JSON.stringify(data), headers: { Origin: origin, "Content-Type": "application/json" } })
+            if (!response.ok()) throw Error("auth/" + path + " returned " + response.status())
+            return response.json()
+          })
+        } else {
+          session = await passkeySession(base, client)
+        }
         storageState = await client.storageState()
       } finally {
         await client.dispose()
@@ -865,6 +1040,13 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
     markup[route.path] = resolveMachineMarkup(await Deno.readTextFile(`${appDir}/${route.files.html}`), (shell.cortex as { actors?: Record<string, unknown> } | undefined)?.actors, route.screen)
   }
   const { plans, unplanned } = paramPlans(routes, markup)
+  if (fixtures?.writes.length) {
+    const failures = await writeFixtures(fixtures.writes, session, base)
+    if (failures.length) {
+      for (const failure of failures) console.error(`critical ${failure.path}: ${failure.message}`)
+      return 1
+    }
+  }
   const { params, unresolved } = await resolveReadyParams(plans, tiers, crudReader(base, session?.token), settleTimeout())
   // Only browser-owned tab views can be materialized by a live screen; a
   // missing server row stays the coverage hole the reader found.
@@ -908,7 +1090,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
     findings.push({
       severity: "critical",
       path: hole.route,
-      message: `no fixture value for :${hole.param} — this route went unlinted. Seed a row the param's read can match.`,
+      message: `no fixture value for :${hole.param} — this route went unlinted. Seed a matching row or declare viewer-owned writes in ${FIXTURES_FILE}.`,
     })
   }
 

@@ -1,6 +1,7 @@
 import { fakeElectric } from "../../../libraries/mecha/packages/client/src/fake-electric.ts"
+import { expect as browserExpect } from "npm:@playwright/test@1.65.1"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
-import { describe, expect, it, type Page, withPage } from "./harness.ts"
+import { describe, expect, it, type Page, openProfile, withPage } from "./harness.ts"
 import { addressRelease } from "../server/release-addresses.ts"
 import { posix } from "node:path"
 import { parse } from "npm:acorn@8.19.0"
@@ -30,7 +31,7 @@ async function importClosure(roots: string[]): Promise<string[]> {
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: boolean } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | true } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -55,15 +56,18 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const sources = Object.fromEntries(["A", "B"].map(owner => [owner, fakeElectric({ schema, rows: { item: [{ id: "shared", owner, value: `private ${owner}` }] } })]))
   let releaseAcquisition!: () => void
   const acquisitionGate = new Promise<void>(resolve => { releaseAcquisition = resolve })
+  const received: string[] = []
   const acquisitions = { held: 0, released: 0, answeredB: 0 }
+  let holdShapes = false
   if (transition.acquisition) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.tables = ["item"]
-    config.read = { item: "lazy" }
+    config.read = transition.acquisition === "offline" ? {} : { item: "lazy" }
+    if (transition.acquisition === "offline") config.routes[1].offlineReads = "replicated"
     config.access = { item: { scope: "private", owner: "owner" } }
-    config.schema = { item: { fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
+    config.schema = { item: { ...(transition.acquisition === "offline" && { durability: "offline" }), fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
     files.set("shell/shell.json", JSON.stringify(config))
-    files.set("shell/screens/other.html", screen("other").replace("</section>", '<div data-live="item" data-filter="id=eq.shared"><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>'))
+    files.set("shell/screens/other.html", screen("other").replace("</section>", `<div data-live="item" ${transition.acquisition === "offline" ? 'data-order="id.desc"' : 'data-filter="id=eq.shared"'}><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>`))
   }
   if (retarget) {
     const config = JSON.parse(files.get("shell/shell.json")!)
@@ -247,6 +251,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
     }
     if (transition.acquisition && path.startsWith("electric/")) {
+      if (holdShapes) { acquisitions.held++; await acquisitionGate }
       const owner = req.headers.get("authorization")?.replace("Bearer ", "")
       if (owner !== "A" && owner !== "B") throw Error(`unexpected shape principal ${owner}`)
       let response: Response
@@ -260,6 +265,14 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
         else acquisitions.answeredB++
       }
       return response
+    }
+    if (transition.acquisition === "offline" && path === "crud/item" && req.method === "POST") {
+      const body = await req.json()
+      const row = Array.isArray(body) ? body[0] : body
+      if (received.includes(row.id)) return Response.json([])
+      received.push(row.id)
+      sources.A.push("item", { operation: "insert", value: row, txid: 12 })
+      return Response.json([row], { status: 201, headers: { "x-txid": "12" } })
     }
     if (path === "auth/ways") return Response.json({ ways: [], recent: false, recovery: false })
     if (path === "auth/login/start") return Response.json({ state: "challenge", challenge: "AA" })
@@ -280,6 +293,9 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   })
   return {
     base: `http://localhost:${(server.addr as Deno.NetAddr).port}`,
+    received,
+    holdAcquisition() { holdShapes = true },
+    acquisitions,
     releaseAcquisition,
     async deploy(version: string, templateOnly = false) {
       if (templateOnly) {
@@ -311,6 +327,85 @@ async function refresh(page: Page) {
 async function ready(page: Page, version: string, timeout = 30_000) {
   await page.waitForFunction(version => (window as any).appReady && (window as any).runtimeRelease === version, version, { timeout })
 }
+
+it("reopens a route visited through the shell after the origin goes offline", async () => {
+  const server = await serve()
+  try {
+    await withPage(async page => {
+      await page.goto(server.base)
+      await ready(page, "A")
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+      const stored = (path: string) => page.evaluate(async path => !!await (await caches.open("pronto-entries-v2")).match(path), path)
+      await browserExpect.poll(() => stored("/")).toBe(true)
+      await page.evaluate(() => (window as any).navigate("/other?from=home"))
+      await page.waitForURL("**/other?from=home")
+      await page.waitForSelector('.screen[data-screen="other"]:visible')
+      await browserExpect.poll(() => stored("/other?from=home")).toBe(true)
+      const context = page.context()
+      await page.close()
+      await server.close()
+      const reopened = await context.newPage()
+      await reopened.goto(server.base + "/other?from=home")
+      await ready(reopened, "A", 5000)
+      await reopened.waitForSelector('.screen[data-screen="other"]:visible')
+    })
+  } finally { await server.close() }
+})
+
+it("reloads offline expenses with their pending insert", async () => {
+  const server = await serve(true, false, undefined, false, false, { acquisition: "offline" })
+  const profile = await Deno.makeTempDir()
+  let context = await openProfile(profile)
+  try {
+    const page = await context.newPage()
+    await page.addInitScript(() => {
+      if (!localStorage.getItem("pronto-token")) localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A", guest: true } }))
+    })
+    await page.goto(server.base + "/other")
+    await ready(page, "A")
+    const rows = page.locator('[data-live="item"] p')
+    await browserExpect(rows).toHaveText(["private A"])
+    await browserExpect.poll(() => page.evaluate(async () =>
+      !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
+    )).toBe(true)
+    await page.context().setOffline(true)
+    await page.evaluate(() => (window as any).__prontoStore.add("item", [{ id: "pending", owner: "A", value: "offline expense" }]))
+    await browserExpect(rows).toHaveText(["private A", "offline expense"])
+    expect(server.received).toEqual([])
+    await page.reload()
+    await ready(page, "A", 5000)
+    await browserExpect(rows).toHaveText(["private A", "offline expense"])
+    expect(server.received).toEqual([])
+    await context.close()
+    context = await openProfile(profile, true)
+    const reopened = await context.newPage()
+    await reopened.goto(server.base + "/other")
+    const reopenedRows = reopened.locator('[data-live="item"] p')
+    await browserExpect(reopenedRows).toHaveText(["private A", "offline expense"])
+    const offlineBoot = await reopened.evaluate(() => performance.timeOrigin)
+    server.holdAcquisition()
+    await context.setOffline(false)
+    await browserExpect.poll(() => server.acquisitions.held, { timeout: 20000 }).toBeGreaterThan(0)
+    expect(await reopened.evaluate(() => performance.timeOrigin)).toBe(offlineBoot)
+    await browserExpect(reopenedRows).toHaveText(["private A", "offline expense"])
+    const liveBoot = reopened.waitForEvent("domcontentloaded")
+    server.releaseAcquisition()
+    await liveBoot
+    await ready(reopened, "A")
+    await browserExpect.poll(() => server.received, { timeout: 20000 }).toEqual(["pending"])
+    await browserExpect(reopenedRows).toHaveText(["private A", "offline expense"])
+    await reopened.evaluate(() => localStorage.setItem("pronto-token", JSON.stringify({ token: "promoted", user: { id: "B" } })))
+    await reopened.reload()
+    await browserExpect(reopenedRows).toHaveText(["private B"])
+    await context.setOffline(true)
+    await reopened.reload()
+    await browserExpect(reopenedRows).toHaveText(["private B"])
+  } finally {
+    await context.close()
+    await server.close()
+    await Deno.remove(profile, { recursive: true })
+  }
+})
 
 describe("release draft recovery", () => {
   it("retargets an opted-in card route in place through history", async () => {

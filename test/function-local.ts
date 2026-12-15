@@ -33,8 +33,7 @@ function plain(value: unknown, where = "answer"): unknown {
   throw new TypeError(`${where} is not JSON`);
 }
 
-/** The function's answer to `input`, and the steps the call spent of `fuel`. */
-export async function executeFunction(source: string, fuel: number, input: unknown): Promise<{ answer: unknown; spent: number }> {
+async function callable(source: string, fuel: number): Promise<Callable> {
   let cached = callables.get(source);
   if (!cached) {
     let spent = 0;
@@ -53,8 +52,20 @@ export async function executeFunction(source: string, fuel: number, input: unkno
     }));
     callables.set(source, cached);
   }
-  const callable = await cached;
-  callable.reset(fuel);
-  const answer = plain(callable.fn(harden(JSON.parse(JSON.stringify(input)))));
-  return { answer, spent: callable.spent() };
+  return await cached;
+}
+
+/** The function as a host calls it inside a statement, where nothing may be awaited. */
+export async function functionExecutor(source: string, fuel: number): Promise<(input: unknown) => unknown> {
+  const held = await callable(source, fuel);
+  return (input) => {
+    held.reset(fuel);
+    return plain(held.fn(harden(JSON.parse(JSON.stringify(input)))));
+  };
+}
+
+/** The function's answer to `input`, and the steps the call spent of `fuel`. */
+export async function executeFunction(source: string, fuel: number, input: unknown): Promise<{ answer: unknown; spent: number }> {
+  const answer = (await functionExecutor(source, fuel))(input);
+  return { answer, spent: (await callable(source, fuel)).spent() };
 }

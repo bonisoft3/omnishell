@@ -285,6 +285,16 @@ from the route table and the page's locale (`routeHref`,
 | `data-locale="<tag>"` | address the link in that locale instead of the page's — a language switcher is the same link in another locale |
 | `data-locale-current` | on a link naming a locale, `aria-current` (the attribute's value, or `page`) when that locale is the page's |
 
+Set `<html data-home="scores">` in an entry to serve the `scores` screen at
+`/` and each locale root. Hosts can share a shell config and choose a different
+home in each entry. The browser, prerenderer and request renderers read the same
+attribute. The screen keeps its original address, and links to it use the root.
+The displaced root leaves the navigation strip. A home must name a screen with
+a route that can be opened without parameters. Static documents are generated
+only at addresses where the selected route declares `prerender`. A browser-only
+entry can also pass `home` to `createShell`. If it supplies both declarations,
+they must agree.
+
 ## Behaviour
 
 | Attribute | Meaning |

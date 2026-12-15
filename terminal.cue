@@ -537,10 +537,8 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		shared: *[] | [...#Path]
 
 		// Fold modules named by `pipelines[].fold`, served as the declared
-		// contract of a pipeline's browser-side transform. Nothing executes
-		// one: the terminal's projection of a fold sink counts contributions
-		// and calls none of the four functions, and only check handlers loads
-		// the module.
+		// contract of a pipeline's browser-side transform. The terminal's
+		// projection of a fold sink runs one over the reader's own row.
 		folds: [...#Jessie]
 		folds: *[] | [...#Jessie]
 

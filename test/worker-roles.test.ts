@@ -54,7 +54,7 @@ Deno.test('prepareWorker bundles .jsonl seed files so SSR renders seeded local t
       routes: [{ path: '/', screen: 'home', ssr: 'ssr', nav: { strip: false }, files: { html: 'shell/screens/home.html', css: 'shell/screens/home.css', handlers: [] } }],
     }
     await Deno.writeTextFile(`${root}/public/shell/shell.json`, JSON.stringify(cfg))
-    await Deno.writeTextFile(`${root}/public/index.html`, '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>')
+    await Deno.writeTextFile(`${root}/public/shell/index.html`, '<html lang="en"><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>')
     await Deno.writeTextFile(`${root}/public/shell/screens/home.html`, '<section class="screen" data-screen="home"><ul data-live="notes"><li data-text="{title}"></li></ul></section>')
     await Deno.writeTextFile(`${root}/public/shell/screens/home.css`, 'li { color: black }')
     await Deno.writeTextFile(`${root}/public/shell/seed/notes.jsonl`, '{"id":"n1","title":"Seeded note"}\n')

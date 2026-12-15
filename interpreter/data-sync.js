@@ -39,11 +39,12 @@ const HEADERS = { "Content-Type": "application/json" };
 // A secret field's value (pronto's #Field.secret) sealed to the airlock's public
 // key, so only ciphertext leaves the page: the seal mecha's
 // services/airlock/seal.ts opens, its constants restated here for the page
-// and held to that module by pronto's secret-seal.test.ts. RSA-OAEP with
-// SHA-256 over a 3072-bit key, one block of at most 318 bytes, labelled with
-// the table, field and row it was typed for, so it opens for no other.
+// and held to that module by pronto's secret-seal.test.ts. A fresh
+// AES-256-GCM key encrypts the value and RSA-OAEP with SHA-256 over a
+// 3072-bit key wraps that key, both labelled with the table, field and row it
+// was typed for, so it opens for no other.
 const SEAL_ALGORITHM = { name: "RSA-OAEP", hash: "SHA-256" };
-const SEAL_MAX_BYTES = 318;
+const SEAL_MAX_BYTES = 16 * 1024;
 const sealBase64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
 /** A public key's id: the first 96 bits of its SPKI digest. */
@@ -53,7 +54,7 @@ export async function sealKid(jwk) {
   return sealBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", spki))).slice(0, 16);
 }
 
-/** `seal1.<kid>.<ciphertext>`: what the cluster's stash admits. */
+/** `seal2.<kid>.<wrapped key>.<iv>.<ciphertext>`: what the cluster's stash admits. */
 export async function sealValue(jwk, kid, table, field, pk, value) {
   return await sealWith(await sealEncryptKey(jwk), kid, table, field, pk, value);
 }
@@ -65,8 +66,14 @@ function sealEncryptKey(jwk) {
 async function sealWith(key, kid, table, field, pk, value) {
   const bytes = new TextEncoder().encode(value);
   if (bytes.length > SEAL_MAX_BYTES) throw new RangeError(`${table}.${field} holds at most ${SEAL_MAX_BYTES} bytes`);
-  const label = new TextEncoder().encode(`pronto-secret\n${table}\n${field}\n${pk}`);
-  return `seal1.${kid}.${sealBase64url(new Uint8Array(await crypto.subtle.encrypt({ ...SEAL_ALGORITHM, label }, key, bytes)))}`;
+  // seal1 sealed the value itself under the label without its first line.
+  const label = new TextEncoder().encode(`seal2\npronto-secret\n${table}\n${field}\n${pk}`);
+  const content = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aes = await crypto.subtle.importKey("raw", content, "AES-GCM", false, ["encrypt"]);
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: label }, aes, bytes));
+  const wrapped = new Uint8Array(await crypto.subtle.encrypt({ ...SEAL_ALGORITHM, label }, key, content));
+  return `seal2.${kid}.${sealBase64url(wrapped)}.${sealBase64url(iv)}.${sealBase64url(ciphertext)}`;
 }
 
 
@@ -604,17 +611,28 @@ export function upsertKey(uniques, pk, owner, values) {
 }
 
 /**
- * How many OTHER readers a fold sink counts, before this reader's own intent.
+ * What one source row adds to a fold sink's projected column: the pipeline's
+ * fold over that row alone. The projection subtracts and adds this, so the
+ * fold's projected column is additive under `combine` and zero at `empty`,
+ * which check battery holds every fold to.
+ */
+export function worthOf(fold, p, row) {
+  const worth = fold.result(fold.step(fold.empty(row[p.key]), { ...row }))[p.projects];
+  if (!Number.isFinite(worth)) throw new Error(`fold ${p.fold}: one ${p.from} row's ${p.projects} is ${JSON.stringify(worth)}, not a number`);
+  return worth;
+}
+
+/**
+ * What a fold sink holds of OTHER readers' rows, before this reader's own intent.
  *
  * Pure on purpose: the caller looks the reader's source row and private pair
- * out of the local collections and hands them in, so the rule this file exists
- * to state can be tested without a client, a network or a store.
+ * out of the local collections and hands them in with what a row is worth,
+ * so the rule this file exists to state can be tested without a client, a
+ * network or a store.
  */
-const stateOf = (p, r) => (r[p.retracted] == null ? 1 : 0);
-
 // Every input is a synced, persisted collection, so this answers at boot and
 // stays answerable offline — there is no branch that waits on the network.
-export function othersFor(p, sinkRow, mine, pair, compareTxid) {
+export function othersFor(p, sinkRow, mine, pair, compareTxid, worth) {
   const total = sinkRow[p.projects];
   const acked = mine !== undefined && mine.$hasPendingWrites !== true && mine.txid != null;
   // The public total's read is at or after this exact acknowledged version,
@@ -624,7 +642,7 @@ export function othersFor(p, sinkRow, mine, pair, compareTxid) {
   // spiking — the total starts including the reader before their pair
   // arrives, and without this the reader adds themselves twice.
   if (acked && sinkRow[p.watermark] != null && compareTxid(sinkRow[p.watermark], mine.txid) >= 0) {
-    return total - stateOf(p, mine);
+    return total - worth(mine);
   }
   // The read predates the reader's latest change, so the freshest total
   // cannot be paired with anything the reader knows. The pair's own read is
@@ -655,7 +673,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
-  const deferPrivateReads = () => subjectlessVisitor && !pendingSession && !token();
+  // A public visit carries public rows only. Private offline rows are opened
+  // separately under the current subject.
+  const publicRestore = cfg.publicCheckpoint != null;
+  const deferPrivateReads = () => publicRestore || (subjectlessVisitor && !pendingSession && !token());
   const flagListeners = new Set();
   const visitorWaiters = new Set();
   const notifySessionAvailable = () => {
@@ -758,6 +779,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // listed apart from the tables the terminal subscribes.
   const local = cfg.local ?? {};
   const liveFlags = !!cfg.flags?.length && !cfg.staticFlags;
+  const checkpointTable = t => (liveFlags && t === "pronto_client_flags") || ["offline", "live"].includes(cfg.schema?.[t]?.durability);
   const tables = [...(cfg.tables ?? []).filter(t => !cfg.flags || t !== "pronto_client_flags" || liveFlags), ...Object.keys(local)];
   // The carrier table the shell was served with (shell.yaml `carriers`); it
   // decides what canonical is, and the client converts into it. Bound on the
@@ -775,6 +797,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const lazy = (table) => cfg.read?.[table] === "lazy";
   const hostStorage = globalThis.__omnishellStorage;
   const sql = cfg.sql ?? globalThis.__omnishellSql ?? hostStorage?.sql;
+  const snapshots = sql ? undefined : cfg.snapshots;
   const deviceStorage = cfg.deviceStorage ?? globalThis.__omnishellDeviceStorage ?? (
     hostStorage?.kv ? { getItem: (k) => hostStorage.kv.get(k), setItem: (k, v) => hostStorage.kv.set(k, v) } : undefined
   );
@@ -792,7 +815,13 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   });
   if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
   const client = createClient({
-    ...(liveFlags && { onShapeConnection(table, state) { if (table === "pronto_client_flags") connected(state); } }),
+    ...((liveFlags || cfg.onReconnect) && { onShapeConnection(table, state) {
+      if (table === "pronto_client_flags") connected(state);
+      if (state && globalThis.navigator?.onLine) cfg.onReconnect?.();
+    } }),
+    snapshots,
+    publicCheckpoint: cfg.publicCheckpoint,
+    onPublicChange: cfg.onPublicChange,
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
     // sinks like note_progress key on their subject). Without it the synced
@@ -812,6 +841,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
         : cfg.schema?.[t]?.fields,
       durability: local[t],
+      checkpoint: checkpointTable(t),
       // An account-gated public declaration can have additional database
       // policies. Mint its shape token and keep its cache per account.
       access: cfg.auth?.guests === false && cfg.access?.[t]?.scope === "public" ? undefined : cfg.access?.[t],
@@ -857,11 +887,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // that decides it changes (accessDeps below).
   const access = cfg.access ?? {};
   const judged = Object.fromEntries(Object.entries(access).filter(([t]) => local[t] !== undefined));
-  const subjectlessReadable = (t) =>
-    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public"));
+  const canReadWithoutSessionRequest = (t) =>
+    local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public")) ||
+    (!!snapshots && !!userId() && cfg.schema?.[t]?.durability === "offline");
   const needsSessionForRead = (table, opts = {}) =>
     [table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)]
-      .some((t) => !subjectlessReadable(t));
+      .some((t) => !canReadWithoutSessionRequest(t));
   const keyOf = (t) => cfg.keys?.[t] ?? "id";
   const requestOnly = (table) => cfg.schema?.[table]?.durability === "server";
 
@@ -1852,32 +1883,56 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     return parts.join("&");
   };
 
-  // Pipeline sinks lag their source by the whole CDC loop, so a count read
+  // Pipeline sinks lag their source by the whole CDC loop, so a total read
   // straight from the sink is a second old. A fold sink names the column it
   // projects, the watermark its read covered and the private pair it writes,
-  // so the reader's own contribution can be applied now. The projection counts
-  // (each contribution is 1 unless retracted); it does not run the fold's
-  // module. Both sides come from the local collections — never a server read,
+  // so the reader's own contribution can be applied now: what the pipeline's
+  // fold makes of the reader's row. Both sides come from the local collections — never a server read,
   // since relational operators are not maintainable in a region filter and a
   // gate on PostgREST would dip against a value from Electric.
   const foldSinks = new Map(
     (cfg.pipelines ?? []).filter((p) => p.fold).map((p) => [p.to, p]),
   );
-  // A derived count, as the reader should see it:
+  const folds = new Map();
+  const foldLoads = new Map();
+  function loadFold(p) {
+    let load = foldLoads.get(p.to);
+    if (load === undefined) {
+      // Dropped on rejection, as a validation's fetch is.
+      load = (async () => {
+        const res = await fetch(assetURL(new URL(p.fold, cfg.appBase)));
+        if (!res.ok) throw new Error(`fold ${p.fold}: ${res.status}`);
+        folds.set(p.to, await evaluateRole(await res.text(), "fold", cfg.endowments?.[p.fold] ?? []));
+      })().catch((e) => {
+        foldLoads.delete(p.to);
+        throw e;
+      });
+      foldLoads.set(p.to, load);
+    }
+    return load;
+  }
+  // A derived total, as the reader should see it:
   //
   //     shown = others + intent
   //
   // What each term is, and why the pipeline states per reader whether its read
   // counted them, is plugins/pronto/docs/access.md#a-count-the-reader-is-inside-of.
-  function projectNow(table, rows) {
+  function projects(table, rows) {
     const p = foldSinks.get(table);
-    if (p === undefined || rows.length === 0 || p.pair === undefined) return rows;
-    if (deferPrivateReads() && (!subjectlessReadable(p.from) || !subjectlessReadable(p.pair.table))) return rows;
-    const source = client.collections[p.from];
-    if (source === undefined) return rows;
+    if (p === undefined || rows.length === 0 || p.pair === undefined) return false;
+    if (deferPrivateReads() && (!canReadWithoutSessionRequest(p.from) || !canReadWithoutSessionRequest(p.pair.table))) return false;
+    if (client.collections[p.from] === undefined) return false;
     whole(p.from, `the fold projection of ${table}`);
     whole(p.pair.table, `the fold projection of ${table}`);
+    return true;
+  }
+  function projectNow(table, rows) {
+    if (!projects(table, rows)) return rows;
+    const p = foldSinks.get(table);
+    const source = client.collections[p.from];
     const pairs = client.collections[p.pair.table];
+    const fold = folds.get(table);
+    const worth = (row) => worthOf(fold, p, row);
     return seeing(() => rows.map((sinkRow) => {
       const k = sinkRow[p.key];
       // One row per natural key: the unique index says the reader holds at
@@ -1891,10 +1946,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const pair = pairs?.toArray.find(
         (r) => visible(p.pair.table, r) && String(r[p.key]) === String(k),
       );
-      const intent = mine === undefined ? 0 : stateOf(p, mine);
+      const intent = mine === undefined ? 0 : worth(mine);
       // The projected column is the one the fold DECLARES; the interpreter is
       // generic and must never name an app's column.
-      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid) + intent };
+      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid, worth) + intent };
     }));
   }
 
@@ -1913,6 +1968,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       : undefined;
     const rows = deferred ? [] : await withSignal(read(table, order, readOpts, signal), signal);
     if (!rows.fillsIn) capture?.(rows);
+    if (projects(table, rows)) await withSignal(loadFold(foldSinks.get(table)), signal);
     return projectNow(table, rows);
   };
 
@@ -2348,7 +2404,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (deferPrivateReads() && needsSessionForRead(table, opts)) return projectNow(table, []);
     if (owner(table, order, opts) !== "tab") return undefined;
     const rows = fromTab(table, order, opts);
-    return rows === undefined ? undefined : projectNow(table, rows);
+    if (rows === undefined) return undefined;
+    // The fold arrives by a trip of its own, which `query` waits for.
+    if (projects(table, rows) && !folds.has(table)) return undefined;
+    return projectNow(table, rows);
   }
 
   // Whether a read can ever be answered from what the tab holds: not a table
@@ -2528,7 +2587,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       return () => { flagListeners.delete(wake); for (const stop of stops) stop(); };
     }
     if (deferPrivateReads() && needsSessionForRead(table, opts)) {
-      if (!ensureWriteSession) return () => {};
+      if (publicRestore || !ensureWriteSession) return () => {};
       let stopped = false;
       let stop = () => {};
       const waiter = () => {
@@ -2578,8 +2637,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       };
     };
     const deferPrivateDep = (t, start, onReady) => {
-      if (!deferPrivateReads() || subjectlessReadable(t)) return afterSession(start);
-      if (!ensureWriteSession) return () => {};
+      if (!deferPrivateReads() || canReadWithoutSessionRequest(t)) return afterSession(start);
+      if (publicRestore || !ensureWriteSession) return () => {};
       let stopped = false;
       let stop = () => {};
       const waiter = () => {
@@ -2622,7 +2681,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // the load to end, and go out together then.
     const loading = view === null ? demands : [view];
     const wakes = coalesce(fn, () => loading.some(entry => !entry.complete()));
-    const loaded = () => (stoodIn.has(recallKey(table, opts.order, opts)) ? wakes.widened() : wakes.released());
+    const loaded = () => {
+      cfg.onPublicChange?.();
+      if (stoodIn.has(recallKey(table, opts.order, opts))) wakes.widened();
+      else wakes.released();
+    };
     const unloads = demands.map(entry => {
       entry.waiters.add(loaded);
       const off = entry.view.on("loadingSubset:change", event => {
@@ -2730,14 +2793,14 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const own = (changes) => {
         if (touches(preds, changes)) wakes.widened();
       };
-      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || subjectlessReadable(t))).length;
+      let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || canReadWithoutSessionRequest(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
       const moved = (wake) => (changes) => (invalidate(), wake(changes));
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
         if (local[t] !== undefined) return watch(client.collections[t], moved(wake));
-        if (deferPrivateReads() && !subjectlessReadable(t)) {
+        if (deferPrivateReads() && !canReadWithoutSessionRequest(t)) {
           return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake)(changes)));
         }
         let caughtUp = false;
@@ -3244,8 +3307,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   // A secret field's value (pronto's #Field.secret) sealed to the airlock's
   // public key, which the cluster publishes in airlock_seal, so only
-  // ciphertext leaves the page: RSA-OAEP with SHA-256, labelled with the row
-  // it was typed for, as mecha's services/airlock/seal.ts opens it.
+  // ciphertext leaves the page, labelled with the row it was typed for, as
+  // mecha's services/airlock/seal.ts opens it.
   // The key is read at each write, never kept past it: a rotation keeps the
   // replaced key five minutes, and a page open longer seals to the new one.
   async function publishedSealKey() {
@@ -3390,6 +3453,19 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   return {
     flagSnapshot,
     waitForFlags,
+    publicCheckpoint() {
+      const snapshot = client.publicCheckpoint();
+      for (const t of tables) {
+        if (!checkpointTable(t) || cfg.access?.[t]?.scope !== "public") continue;
+        const collection = client.collections[t];
+        if (collection.subscriberCount && (!snapshot[t] || collection.isLoadingSubset)) return;
+      }
+      for (const entry of views.values()) {
+        if (entry.view.subscriberCount && !entry.complete()) return;
+      }
+      if (liveFlags && !flagSnapshot()) return;
+      return snapshot;
+    },
     query,
     answer,
     answers,
@@ -3427,6 +3503,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     adoptProvisionalSubject: (fromSubject, toSubject) => client.adoptProvisionalSubject(fromSubject, toSubject),
     async wipeAccountData(deletedSubject) {
       clearAllServed();
+      await snapshots?.wipe(deletedSubject);
       if (sql) {
         const existing = new Set(
           (await Promise.resolve(sql.query("SELECT name FROM sqlite_master WHERE type = 'table'")))
@@ -3476,6 +3553,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       mutatilazys.clear();
       client.dispose?.();
       await Promise.all(Object.values(client.collections).map(c => c.cleanup()));
+      await snapshots?.close();
       transport.close();
       await new Promise((r) => setTimeout(r, 0));
     },

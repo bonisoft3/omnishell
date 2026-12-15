@@ -29,6 +29,7 @@
     "npm:@formatjs/icu-messageformat-parser@*": "3.5.23",
     "npm:@formatjs/icu-messageformat-parser@3.5.20": "3.5.20",
     "npm:@formatjs/icu-messageformat-parser@3.5.23": "3.5.23",
+    "npm:@levischuck/tiny-cbor@0.2.11": "0.2.11",
     "npm:@playwright/test@1.65.1": "1.65.1",
     "npm:@simplewebauthn/server@14.1.0": "14.1.0",
     "npm:@tanstack/react-router@1.170.46": "1.170.46_react@19.2.4_react-dom@19.3.1_@types+react@19.2.14",

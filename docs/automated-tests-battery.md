@@ -9,8 +9,24 @@ description: Every handler and validation module an app ships is tested automati
 Every handler and validation module an app ships is tested automatically, with
 no test written by hand: its inputs are drawn from the app's own schema, and
 every run holds it to confinement, termination through fuel, and purity.
-Renderers, adapters and folds take no state and event to draw, so they are
-only loaded, by `check handlers`. The suite is the battery,
+A pipeline's fold is run over rows its source admits and held to the laws
+the terminal's projection rests on (`fold-laws.ts`): `empty` is `combine`'s
+identity, a list folded whole equals its halves combined, the rows' order
+does not reach the result, and the projected column is zero at `empty` and
+adds under `combine`. A mutation fold that declares `data-mutation-writes`
+over tables other than its own is held to being a view (`mutation-laws.ts`):
+from empty outputs, its region's rows written one change at a time and the
+same rows read at once must leave those outputs equal, which a total that
+forgets an edit or a delete does not. The outputs are the tables its seat or its handler contract's `writes` name;
+where neither names any, the ones it is seen writing, with an advisory to
+state them. A table the reduce also reads is an input to itself: each row
+the at-once history writes there must be the row the stepwise history holds,
+under the same key, and a row only one history holds is left alone. A history
+in which the reduce returns an effect or a continuation, or does not come to
+rest, is not compared, and the run says how many were. Named reads
+answer by their `col=eq.value` clauses, bound as the region's filter binds
+them. Renderers and adapters take no state and event to draw,
+so they are only loaded, by `check handlers`. The suite is the battery,
 `omnishell check battery` at `test`. Where [visual lint](visual-lint.md) measures
 a rendered page, the battery runs an app's modules themselves, hundreds of times
 each, with no page at all.

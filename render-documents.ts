@@ -43,7 +43,6 @@ const parse = (html: string) => (parseHTML(html) as unknown as { document: unkno
  * `origin`. */
 export async function renderDocuments(appDir: URL, origin: string): Promise<Map<string, string>> {
   const read = (rel: string) => Deno.readTextFile(new URL(rel, appDir));
-  const cfg: Shell = await loadShell(appDir, { inlineSeed: true }) as Shell;
   const entry = await read("shell/index.html");
 
   // The interpreter's ambient world, as a browser would hand it one: a screen
@@ -61,11 +60,12 @@ export async function renderDocuments(appDir: URL, origin: string): Promise<Map<
     return new Response(await read(rel));
   };
   const { renderDocument } = await import("./interpreter/document.js");
-  const { routeHref } = await import("./interpreter/fragment.js");
+  const { entryConfig, routeAddress, routeAt } = await import("./interpreter/fragment.js");
   const { compileCatalog } = await import("./interpreter/vendor/messages.js");
   const { fixtureStore } = await import("./interpreter/storybook.js");
 
 
+  const cfg: Shell = entryConfig(await loadShell(appDir, { inlineSeed: true }), parseHTML(entry).document);
   const tags = cfg.i18n === undefined ? [undefined] : Object.keys(cfg.i18n.locales);
   const messages: Record<string, unknown> = {};
   for (const tag of tags) {
@@ -75,6 +75,9 @@ export async function renderDocuments(appDir: URL, origin: string): Promise<Map<
 
   const out = new Map<string, string>();
   for (const route of cfg.routes.filter((r) => r.prerender)) {
+    const addresses = tags.map(tag => ({ tag, address: routeAddress(cfg, route, {}, tag) }))
+      .filter(({ address }) => routeAt(cfg, address, "", [])?.route === route);
+    if (addresses.length === 0) continue;
     const markup = parseHTML(await read(route.files.html)).document;
     const bare = [...markup.querySelectorAll("[data-live]")]
       .filter((el) => el.closest("template") === null && !el.hasAttribute("data-empty-row"))
@@ -85,8 +88,7 @@ export async function renderDocuments(appDir: URL, origin: string): Promise<Map<
           `so the rows move what follows when they do: name the row each shows until then (data-empty-row), or render the route on request (ssr: "ssr")`,
       );
     }
-    for (const tag of tags) {
-      const address = routeHref(cfg, route.screen, {}, tag);
+    for (const { tag, address } of addresses) {
       const { html, handle } = await renderDocument({
         entry,
         parse,

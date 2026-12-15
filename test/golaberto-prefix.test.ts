@@ -15,7 +15,7 @@ Deno.test('Golaberto team and player stream their heading before local folds set
   }
   await collect('shell/')
   await collect('messages/')
-  assets['/index.html'] = await Deno.readTextFile(new URL('shell/index.html', root))
+  assets['/shell/index.html'] = await Deno.readTextFile(new URL('shell/index.html', root))
   const cfg = await loadShell(root, { inlineSeed: false }) as {
     routes: Array<{ screen: string; streamMutationPrefix?: boolean }>
     schema: Record<string, { fields: Array<{ name: string }> }>

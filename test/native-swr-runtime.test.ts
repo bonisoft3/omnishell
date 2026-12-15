@@ -33,8 +33,8 @@ describe("StorageBridge-backed CacheStorage and headless offline-first-sw.js", (
   it("cold pronto-kept boot serves pre-seeded entry and immutable assets completely offline", async () => {
     const storage = createSqliteStorageBridge(":memory:");
     try {
-      const bootAsset = `/shell/_immutable-${"b".repeat(64)}-boot.js`;
-      const divkitAsset = `/shell/screens/_immutable-${"c".repeat(64)}-cards.divkit.json`;
+      const bootAsset = `/shell/_immutable-ced52c27ace4e0483b50d52b71b6224b389251f1523afef5de1f0857346adf80-boot.js`;
+      const divkitAsset = `/shell/screens/_immutable-fb2b018b75f77bf4f41338847dc4ba95bf31128a8954193743cd3ca6f644ae6e-cards.divkit.json`;
 
       let networkCalls = 0;
       const runtime = createHeadlessSwrRuntime({
@@ -162,7 +162,7 @@ describe("StorageBridge-backed CacheStorage and headless offline-first-sw.js", (
         },
       });
 
-      const address = `/shell/handlers/_immutable-${"d".repeat(64)}-create_set.js`;
+      const address = `/shell/handlers/_immutable-88ad78efca7564afac6d03a70b17c16741426d0e1d10637a163fbfb47f3b39ae-create_set.js`;
       expect(await (await runtime.fetch(address)).text()).toBe("const handler = 'v1';");
       await runtime.flushBackground();
 
@@ -306,7 +306,7 @@ describe("Ed25519 #pronto-assets verification and native OTA release planning", 
     // Shared runtime change with unchanged /@native/bridge -> isolate restart
     const restartNext = {
       ...base,
-      "/shell/boot.js": `/shell/_immutable-${"b".repeat(64)}-boot.js`,
+      "/shell/boot.js": `/shell/_immutable-ced52c27ace4e0483b50d52b71b6224b389251f1523afef5de1f0857346adf80-boot.js`,
     };
     expect(planNativeRelease(base, restartNext, screens)).toEqual({ kind: "restart" });
 

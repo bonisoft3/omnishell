@@ -172,6 +172,41 @@ describe("hidden controls", () => {
       },
       { viewport: { width: 375, height: 812 } },
     ))
+
+  it("ignores controls made inert behind stacked modal dialogs while still catching overlap inside the active modal", () =>
+    withPage(async (page) => {
+      await page.setContent(`
+        <button id="bg" style="position:fixed;inset:120px auto auto 120px;width:160px;height:48px">Behind modal</button>
+        <dialog id="dlg1" style="position:fixed;inset:80px;width:360px;height:240px;padding:16px">
+          <button id="ok1" style="width:120px;height:44px">First ok</button>
+          <div style="position:relative;margin-top:16px;width:140px;height:44px">
+            <button id="blocked1" style="width:140px;height:44px">First blocked</button>
+            <div style="position:absolute;inset:0;background:red"></div>
+          </div>
+        </dialog>
+        <dialog id="dlg2" style="position:fixed;inset:90px;width:340px;height:220px;padding:16px">
+          <button id="ok2" style="width:120px;height:44px">Second ok</button>
+          <div style="position:relative;margin-top:16px;width:140px;height:44px">
+            <button id="blocked2" style="width:140px;height:44px">Second blocked</button>
+            <div style="position:absolute;inset:0;background:blue"></div>
+          </div>
+        </dialog>
+      `)
+      // Open second dialog first, then first dialog second so dlg1 (earlier in DOM) is topmost in top-layer.
+      await page.evaluate(() => {
+        (document.getElementById("dlg2") as HTMLDialogElement).showModal();
+        (document.getElementById("dlg1") as HTMLDialogElement).showModal();
+      })
+      const firstActive = await checkInteractiveOverlap(asCheckPage(page))
+      expect(firstActive.map((b) => b.element)).toEqual(["First blocked"])
+
+      // Close dlg1 so dlg2 becomes active; now dlg2's overlap is caught and bg remains ignored.
+      await page.evaluate(() => {
+        (document.getElementById("dlg1") as HTMLDialogElement).close();
+      })
+      const secondActive = await checkInteractiveOverlap(asCheckPage(page))
+      expect(secondActive.map((b) => b.element)).toEqual(["Second blocked"])
+    }))
 })
 
 describe("checkThemeStability", () => {

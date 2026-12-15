@@ -78,6 +78,6 @@ describe("type order", () => {
     }
     const mine = { article_id: "a1", txid: "9", deleted_at: null, $hasPendingWrites: false }
     // As strings "10" >= "9" is false, and the reader would be counted twice.
-    expect(othersFor(fold, { article_id: "a1", favorite_count: 7, counted_txid: "10" }, mine, undefined, compareTxid)).toBe(6)
+    expect(othersFor(fold, { article_id: "a1", favorite_count: 7, counted_txid: "10" }, mine, undefined, compareTxid, (row: Record<string, unknown>) => row.deleted_at == null ? 1 : 0)).toBe(6)
   })
 })
