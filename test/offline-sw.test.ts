@@ -77,8 +77,10 @@ function worker(initial: string | null, cacheControl = "public, no-cache", respo
   const raw = async (path: string, mode = "cors", cache = "default", headers = {}): Promise<Response | undefined> => {
     let answer: Promise<Response> | undefined
     // A Request cannot be constructed in navigate mode; the worker reads only
-    // these four.
-    const req = { method: "GET", url: `https://app.test${path}`, mode, cache, headers: new Headers(headers) }
+    // these fields. Range reads clone a real Request.
+    const url = `https://app.test${path}`
+    const req = mode === "navigate" ? { method: "GET", url, mode, cache, headers: new Headers(headers) }
+      : new Request(url, { mode: mode as RequestMode, cache: cache as RequestCache, headers, credentials: "omit" })
     handlers.fetch({ request: req, respondWith: (p: Promise<Response>) => (answer = p),
       waitUntil: (p: Promise<unknown>) => lifetime.push(p) })
     return answer && await answer
@@ -101,7 +103,7 @@ function worker(initial: string | null, cacheControl = "public, no-cache", respo
     lifetime.push(completed)
     return completed
   }
-  return { get, raw, serve, requests,
+  return { get, raw, serve, send, requests,
     get store() { return caches.named.get("pronto-entries-v2") ?? new Map<string, Response>() },
     purge: (reply?: (data: unknown) => void) => send({ type: "pronto:purge-entries" }, undefined, reply ? [{ postMessage: reply }] : []),
     revalidate: (url = "https://app.test/") => send({ type: "pronto:revalidate" }, url),
@@ -372,6 +374,50 @@ describe("the offline service worker", () => {
     expect(await sw.get(address)).toBe("<section>1</section>")
     sw.serve(null)
     expect(await sw.get(address + "?retry=1")).toBe("<section>1</section>")
+  })
+
+  // A media element reads by range; the address is the digest of the whole
+  // file, so hashing a 206 body refused every valid ranged read.
+  it("cuts a ranged read of an address from the whole it verified", async () => {
+    const sw = worker("<section>1</section>")
+    const first = (await sw.raw(address, "cors", "default", { Range: "bytes=1-7" }))!
+    expect(first.status).toBe(206)
+    expect(first.headers.get("Content-Range")).toBe("bytes 1-7/20")
+    expect(await first.text()).toBe("section")
+    expect(sw.requests[0].headers.get("Range")).toBe(null)
+    expect(sw.requests[0].credentials).toBe("omit")
+    expect(first.headers.get("Content-Length")).toBe("7")
+    await sw.settle()
+    sw.serve(null)
+    expect(await (await sw.raw(address, "cors", "default", { Range: "bytes=-10" }))!.text()).toBe("</section>")
+    const multi = (await sw.raw(address, "cors", "default", { Range: "bytes=0-1,4-6" }))!
+    expect(multi.status).toBe(200)
+    expect(await multi.text()).toBe("<section>1</section>")
+    const conditional = (await sw.raw(address, "cors", "default", { Range: "bytes=0-1", "If-Range": '"old"' }))!
+    expect(conditional.status).toBe(200)
+  })
+
+  it("drops whole-file headers on a 416 and passes through upstream failures", async () => {
+    const sw = worker(null, undefined, async () => new Response("<section>1</section>", { headers: { "Content-Length": "20" } }))
+    const unsatisfied = (await sw.raw(address, "cors", "default", { Range: "bytes=20-" }))!
+    expect(unsatisfied.status).toBe(416)
+    expect(unsatisfied.headers.get("Content-Range")).toBe("bytes */20")
+    expect(unsatisfied.headers.get("Content-Length")).toBe(null)
+    const unavailable = worker(null, undefined, async () => new Response("busy", { status: 503 }))
+    const error = (await unavailable.raw(address, "cors", "default", { Range: "bytes=0-1" }))!
+    expect(error.status).toBe(503)
+    expect(await error.text()).toBe("busy")
+  })
+
+  // An earlier worker kept addresses without checking their bytes; warming
+  // that counted such a copy as kept left the page nothing to load offline.
+  it("replaces an unverified copy of an address while warming", async () => {
+    const caches = cacheStorage()
+    await (await caches.open("pronto-addressed-v1")).put(new Request(`https://app.test${address}`), new Response("stale"))
+    const sw = worker("<section>1</section>", undefined, undefined, caches)
+    await sw.send({ type: "pronto:revalidate", assets: [address] })
+    sw.serve(null)
+    expect(await sw.get(address)).toBe("<section>1</section>")
   })
 
   it("keeps no copy of an address the door failed", async () => {
