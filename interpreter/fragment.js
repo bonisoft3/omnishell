@@ -692,8 +692,11 @@ export class ProgramError extends Error {}
 export class ClientFlagsPending extends ProgramError {}
 
 /** A pending read lost its owner when the shell replaced the store. */
-export class StoreClosed extends DOMException {
-  constructor() { super("the store closed during a read", "AbortError"); }
+export class StoreClosed extends Error {
+  constructor() {
+    super("the store closed during a read");
+    this.name = "AbortError";
+  }
 }
 
 /** A file the server did not answer: nothing arrived, or a server failed it,

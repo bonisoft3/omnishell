@@ -260,7 +260,7 @@ function createTransport(pendingSession = null) {
   const reloading = new Set();
   let closed = false;
   const requireOpen = () => {
-    if (closed) throw new DOMException("store transport is closed", "AbortError");
+    if (closed) throw new StoreClosed();
   };
   let inflightRefresh = null;
   let previousRendererBearer = null;
@@ -1862,7 +1862,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         settle(value);
       };
       function check() {
-        if (view.status === "cleaned-up" && storeClosed.signal.aborted) return done(reject, storeClosed.signal.reason);
+        if (storeClosed.signal.aborted) return done(reject, storeClosed.signal.reason);
         const failure = entry.failure;
         if (failure?.refused) {
           return done(reject, new ProgramError(`the stack refused a subset of ${failure.table}: ${failure.error.message}`));

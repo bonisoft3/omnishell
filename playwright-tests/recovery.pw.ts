@@ -268,6 +268,11 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       }
       return response
     }
+    if (transition.acquisition && path === "crud/item" && req.method === "GET") {
+      received.push(path)
+      await acquisitionGate
+      return Response.json([])
+    }
     if (transition.acquisition === "offline" && path === "crud/item" && req.method === "POST") {
       const body = await req.json()
       const row = Array.isArray(body) ? body[0] : body
@@ -1270,13 +1275,17 @@ for (const gesture of ["trusted", "synthetic"]) {
         })
         await page.goto(server.base)
         await browserExpect.poll(() => server.acquisitions.held).toBeGreaterThan(0)
-        // A background reader shares the screen's held subset but outlives its subscription.
+        // One background reader shares the held subset; paging routes the other to the server.
         await page.evaluate(() => {
-          const read = (window as any).__prontoStore.query("item", null, { filter: "id=eq.shared" })
+          const store = (window as any).__prontoStore
+          const read = store.query("item", null, { filter: "id=eq.shared" })
+          const pageRead = store.query("item", null, { filter: "offset=1" })
           window.addEventListener("unhandledrejection", event => {
             if (event.promise === read) document.documentElement.dataset.readFailure = event.reason.name
+            if (event.promise === pageRead) document.documentElement.dataset.pageFailure = event.reason.name
           })
         })
+        await browserExpect.poll(() => server.received).toContain("crud/item")
         if (gesture === "trusted") {
           await page.locator(".shell-screen:not([inert])").waitFor({ state: "attached" })
           await page.locator(".shell-person").click()
@@ -1287,10 +1296,14 @@ for (const gesture of ["trusted", "synthetic"]) {
           await page.locator(".shell-signout").evaluate((button: HTMLElement) => button.click())
         }
         await page.waitForFunction(() => document.documentElement.dataset.readFailure && !document.documentElement.hasAttribute("data-signing-out"))
+        server.releaseAcquisition()
+        await page.waitForFunction(() => document.documentElement.dataset.pageFailure)
         expect(await page.locator("body").getAttribute("data-auth")).not.toBe("user")
         expect(await page.locator("html").getAttribute("data-read-failure")).toBe("AbortError")
+        expect(await page.locator("html").getAttribute("data-page-failure")).toBe("AbortError")
         expect(errors).toEqual([])
         expect(await page.locator("[data-shell-error]").count()).toBe(0)
+        expect(await page.locator('.screen[data-state="network-error"]').count()).toBe(0)
         await page.locator('.shell-screen:not([inert]) [data-screen="home"]').waitFor()
       })
     } finally { await server.close() }
