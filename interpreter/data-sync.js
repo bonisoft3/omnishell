@@ -27,7 +27,7 @@ import {
   not,
   or,
 } from "./vendor/mecha-client.js";
-import { ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
+import { ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, StoreClosed, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
@@ -260,7 +260,7 @@ function createTransport(pendingSession = null) {
   const reloading = new Set();
   let closed = false;
   const requireOpen = () => {
-    if (closed) throw new DOMException("store transport is closed", "AbortError");
+    if (closed) throw new StoreClosed();
   };
   let inflightRefresh = null;
   let previousRendererBearer = null;
@@ -820,7 +820,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const connected = state => { online = state; flags?.connected(state); };
   const disconnected = () => connected(false);
   const providerReady = liveFlags && import("./feature-flags.js").then(module => {
-    if (flagsClosed.signal.aborted) return;
+    if (storeClosed.signal.aborted) return;
     hasClientFlags = module.hasClientFlags;
     flags = module.clientFlagProvider(cfg.flags, () => currentSession()?.user?.id ?? null);
     flags.connected(online);
@@ -930,7 +930,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
 
   let previousSubject, resolvedFlags, dirtyFlags = true;
   let waitingForFlags;
-  const flagsClosed = new AbortController();
+  const storeClosed = new AbortController();
   const flagSubscription = liveFlags ? client.collections.pronto_client_flags.subscribeChanges(() => {
     dirtyFlags = true;
     resolvedFlags = undefined;
@@ -941,7 +941,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   }, { includeInitialState: false }) : undefined;
   async function waitForFlags(signal) {
     if (!liveFlags) return;
-    const lifetime = signal ? AbortSignal.any([signal, flagsClosed.signal]) : flagsClosed.signal;
+    const lifetime = signal ? AbortSignal.any([signal, storeClosed.signal]) : storeClosed.signal;
     await withSignal(providerReady, lifetime);
     const collection = await withSignal(wholeCollection("pronto_client_flags", "flags"), lifetime);
     while (!hasClientFlags(collection.toArray, cfg.flags)) {
@@ -1862,6 +1862,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         settle(value);
       };
       function check() {
+        if (storeClosed.signal.aborted) return done(reject, storeClosed.signal.reason);
         const failure = entry.failure;
         if (failure?.refused) {
           return done(reject, new ProgramError(`the stack refused a subset of ${failure.table}: ${failure.error.message}`));
@@ -3564,7 +3565,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     tabSnapshot,
     restoreTabs,
     async close() {
-      flagsClosed.abort();
+      storeClosed.abort(new StoreClosed());
       if (flagSubscription) stopper(flagSubscription)();
       if (liveFlags) {
         globalThis.removeEventListener?.("offline", disconnected);
