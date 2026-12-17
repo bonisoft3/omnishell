@@ -691,6 +691,11 @@ export function directionOf(tag) {
 export class ProgramError extends Error {}
 export class ClientFlagsPending extends ProgramError {}
 
+/** A pending read lost its owner when the shell replaced the store. */
+export class StoreClosed extends DOMException {
+  constructor() { super("the store closed during a read", "AbortError"); }
+}
+
 /** A file the server did not answer: nothing arrived, or a server failed it,
  * as a door does mid-deploy (a 5xx). An outage rather than a program: asked
  * again, it may answer. */

@@ -61,6 +61,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   let holdShapes = false
   if (transition.acquisition) {
     const config = JSON.parse(files.get("shell/shell.json")!)
+    if (automaticGuest) config.auth = { required: false, service: "/auth" }
     config.tables = ["item"]
     config.read = transition.acquisition === "offline" ? {} : { item: "lazy" }
     if (transition.acquisition === "offline") config.routes[1].offlineReads = "replicated"
@@ -110,6 +111,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     files.set("shell/shell.css", ".shell-screen[data-entering] { opacity: 0 }")
     files.set("shell/screens/home.css", ".screen { --cold-boot-style: applied }")
     files.set("shell/screens/home.html", screen("home").replace("</section>", '<div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>'))
+    if (transition.acquisition) files.set("shell/screens/home.html", files.get("shell/screens/other.html")!.replace('data-screen="other"', 'data-screen="home"'))
   }
   if (mutationDrain) {
     const config = JSON.parse(files.get("shell/shell.json")!)
@@ -246,7 +248,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     if (transition.acquisition && path === "test/acquisitions") return Response.json(acquisitions)
     if (transition.acquisition && path === "auth/shape") {
       const authorization = req.headers.get("authorization")
-      const owner = authorization === "Bearer userA" ? "A" : authorization === "Bearer promoted" ? "B" : null
+      const owner = authorization === "Bearer userA" ? "A" : authorization === "Bearer promoted" || authorization === "Bearer userB" ? "B" : null
       if (owner === null) throw Error(`unexpected session ${authorization}`)
       return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
     }
@@ -1254,6 +1256,69 @@ for (const stalledRead of [false, true]) it(`bounds a stalled ${stalledRead ? "r
       expect(await page.locator('[data-shell-error]').count()).toBe(0)
     })
   } finally { release(); await server.close() }
+})
+
+for (const gesture of ["trusted", "synthetic"]) {
+  it(`signing out during boot cancels the retiring account's read (${gesture})`, async () => {
+    const server = await serve(false, true, undefined, false, false, { coldBoot: true, acquisition: true })
+    try {
+      await withPage(async page => {
+        const errors: string[] = []
+        page.on("pageerror", error => errors.push(error.message))
+        await page.addInitScript(() => {
+          localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A", handle: "User A" } }))
+        })
+        await page.goto(server.base)
+        await browserExpect.poll(() => server.acquisitions.held).toBeGreaterThan(0)
+        // A background reader shares the screen's held subset but outlives its subscription.
+        await page.evaluate(() => {
+          const read = (window as any).__prontoStore.query("item", null, { filter: "id=eq.shared" })
+          window.addEventListener("unhandledrejection", event => {
+            if (event.promise === read) document.documentElement.dataset.readFailure = event.reason.name
+          })
+        })
+        if (gesture === "trusted") {
+          await page.locator(".shell-screen:not([inert])").waitFor({ state: "attached" })
+          await page.locator(".shell-person").click()
+          expect(await page.evaluate(() => Boolean((window as any).appReady))).toBe(false)
+          await page.locator(".shell-signout").click()
+        } else {
+          expect(await page.locator(".shell-screen[inert]").count()).toBe(1)
+          await page.locator(".shell-signout").evaluate((button: HTMLElement) => button.click())
+        }
+        await page.waitForFunction(() => document.documentElement.dataset.readFailure && !document.documentElement.hasAttribute("data-signing-out"))
+        expect(await page.locator("body").getAttribute("data-auth")).not.toBe("user")
+        expect(await page.locator("html").getAttribute("data-read-failure")).toBe("AbortError")
+        expect(errors).toEqual([])
+        expect(await page.locator("[data-shell-error]").count()).toBe(0)
+        await page.locator('.shell-screen:not([inert]) [data-screen="home"]').waitFor()
+      })
+    } finally { await server.close() }
+  })
+}
+
+it("reports an unrelated abort without detaching the entering screen", async () => {
+  const server = await serve(false, false, undefined, false, false, { coldBoot: true })
+  try {
+    await withPage(async page => {
+      await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          const entering = document.querySelector(".shell-screen[data-entering]")
+          if (!entering || entering.querySelector(".screen")) return
+          observer.disconnect()
+          dispatchEvent(new PromiseRejectionEvent("unhandledrejection", {
+            promise: Promise.resolve(), reason: new DOMException("unrelated abort", "AbortError"),
+          }))
+          document.documentElement.dataset.reported = String(!!document.querySelector("[data-shell-error]"))
+        })
+        observer.observe(document, { childList: true, subtree: true })
+      })
+      await page.goto(server.base)
+      await page.waitForFunction(() => (window as any).appReady)
+      expect(await page.locator("html").getAttribute("data-reported")).toBe("true")
+      expect(await page.locator('.shell-screen [data-screen="home"]').isVisible()).toBe(true)
+    })
+  } finally { await server.close() }
 })
 
 it("holds the first screen through initial reads and releases later updates", async () => {

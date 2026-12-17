@@ -26,7 +26,7 @@ import { startConsent } from "./consent.js";
 import { createRecorder, landingClicks, persistLandingClicks } from "./attribution.js";
 import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from "./events.js";
 import { startConversions } from "./conversions.js";
-import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered, entryConfig } from "./fragment.js";
+import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, StoreClosed, Unanswered, entryConfig } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
 import { compileCatalog } from "./vendor/messages.js";
 import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
@@ -303,7 +303,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   const dismissSplash = () => document.getElementById("pronto-splash")?.remove();
   const banner = (err) => {
     dismissSplash();
-    if (!mount.querySelector(".shell-screen .screen")) mount.replaceChildren();
+    if (!mount.querySelector(".shell-screen")) mount.replaceChildren();
     mount.querySelector(":scope > [data-shell-error]")?.remove();
     const pre = document.createElement("pre");
     pre.dataset.shellError = "";
@@ -321,6 +321,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   // forms keep working.
   let booted = false;
   addEventListener("unhandledrejection", (e) => {
+    if (e.reason instanceof StoreClosed) return e.preventDefault();
     if (!booted || e.reason instanceof ProgramError) {
       banner(e.reason);
       return;
