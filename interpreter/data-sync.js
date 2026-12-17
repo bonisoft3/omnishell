@@ -37,36 +37,48 @@ export { columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilte
 
 const HEADERS = { "Content-Type": "application/json" };
 
-// A secret field's value (pronto's #Field.secret) sealed to the airlock's public
-// key, so only ciphertext leaves the page: the seal mecha's
-// services/airlock/seal.ts opens, its constants restated here for the page
-// and held to that module by pronto's secret-seal.test.ts. A fresh
-// AES-256-GCM key encrypts the value and RSA-OAEP with SHA-256 over a
-// 3072-bit key wraps that key, both labelled with the table, field and row it
-// was typed for, so it opens for no other.
+// RSA deployments keep seal2 until their published key rotates to X-Wing.
+function xwingBytes(jwk) {
+  if (typeof jwk.x !== "string" || !/^[A-Za-z0-9_-]{1622}$/.test(jwk.x)) throw new ProgramError("invalid X-Wing public key");
+  const raw = Uint8Array.from(atob(jwk.x.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
+  if (sealBase64url(raw) !== jwk.x) throw new ProgramError("invalid X-Wing public key");
+  return raw;
+}
 const SEAL_ALGORITHM = { name: "RSA-OAEP", hash: "SHA-256" };
 const SEAL_MAX_BYTES = 16 * 1024;
 const sealBase64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
-/** A public key's id: the first 96 bits of its SPKI digest. */
 export async function sealKid(jwk) {
+  if (jwk.kty === "X-Wing") {
+    const raw = xwingBytes(jwk);
+    return sealBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", raw))).slice(0, 16);
+  }
   const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e }, SEAL_ALGORITHM, true, ["encrypt"]);
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", key));
   return sealBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", spki))).slice(0, 16);
 }
 
-/** `seal2.<kid>.<wrapped key>.<iv>.<ciphertext>`: what the cluster's stash admits. */
 export async function sealValue(jwk, kid, table, field, pk, value) {
   return await sealWith(await sealEncryptKey(jwk), kid, table, field, pk, value);
 }
 
-function sealEncryptKey(jwk) {
+async function sealEncryptKey(jwk) {
+  if (jwk.kty === "X-Wing") {
+    const { suite } = await import("./vendor/xwing.js");
+    return { suite, recipientPublicKey: await suite.kem.deserializePublicKey(xwingBytes(jwk)) };
+  }
   return crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e }, SEAL_ALGORITHM, false, ["encrypt"]);
 }
 
 async function sealWith(key, kid, table, field, pk, value) {
   const bytes = new TextEncoder().encode(value);
   if (bytes.length > SEAL_MAX_BYTES) throw new RangeError(`${table}.${field} holds at most ${SEAL_MAX_BYTES} bytes`);
+  if (key.suite) {
+    const info = new TextEncoder().encode("pronto-secret/seal3");
+    const aad = new TextEncoder().encode(`pronto-secret\n${table}\n${field}\n${pk}`);
+    const { enc, ct } = await key.suite.seal({ recipientPublicKey: key.recipientPublicKey, info }, bytes, aad);
+    return `seal3.${kid}.${sealBase64url(new Uint8Array(enc))}.${sealBase64url(new Uint8Array(ct))}`;
+  }
   // seal1 sealed the value itself under the label without its first line.
   const label = new TextEncoder().encode(`seal2\npronto-secret\n${table}\n${field}\n${pk}`);
   const content = crypto.getRandomValues(new Uint8Array(32));

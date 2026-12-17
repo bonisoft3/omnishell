@@ -196,8 +196,10 @@ _omnishell: bayt.#project & {
 				"interpreter/vendor/bundle-morphlex.ts",
 				"interpreter/vendor/bundle-mecha-client.ts",
 				"interpreter/vendor/entry-js-yaml.ts",
+				"interpreter/vendor/entry-xwing.ts",
 				"interpreter/vendor/entry-xstate.ts",
 				"interpreter/deno.json",
+				"interpreter/deno.lock",
 				"src/messages.ts",
 				"package.json",
 			]
@@ -205,6 +207,7 @@ _omnishell: bayt.#project & {
 				"interpreter/vendor/mecha-client.js",
 				"interpreter/vendor/morphlex.js",
 				"interpreter/vendor/js-yaml.js",
+				"interpreter/vendor/xwing.js",
 				"interpreter/vendor/xstate.js",
 				"interpreter/vendor/messages.js",
 			]
@@ -214,7 +217,7 @@ _omnishell: bayt.#project & {
 			// built two ways is one of them can be wrong about.
 			cmd: "builtin": (deno.#cmd & {
 				shell: "sh"
-				do:    "sh -c 'pnpm run bundle:mecha-client && pnpm run bundle:morphlex && pnpm run bundle:js-yaml && pnpm run bundle:xstate && pnpm run bundle:messages'"
+				do:    "sh -c 'pnpm run bundle:mecha-client && pnpm run bundle:morphlex && pnpm run bundle:js-yaml && pnpm run bundle:xwing && pnpm run bundle:xstate && pnpm run bundle:messages'"
 			}).out
 			dockerfile: from: ref: ":setup"
 		}

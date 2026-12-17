@@ -488,6 +488,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			"vendor/openfeature.js": true
 			"feature-flags.js": true
 			"vendor/js-yaml.js":             true
+			"vendor/xwing.js":               true
 			"vendor/morphlex.js":            true
 			"kinetic.js":                    true
 			"kinetic-session.js":            true
@@ -504,6 +505,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			"<link rel=\"modulepreload\" href=\"/omnishell/interpreter/\(m)\">"
 		}], "\n")
 
+		secretFields: *false | bool
 		modules: [...#Path]
 		modules: [
 			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "action-binding.js", "screen-shortcuts.js", "presentation-outputs.js", "time.js", "fragment.js", "data-sync.js", "interaction-collections.js", "feature-flags.js", "abort.js", "validate.js", "render.js",
@@ -511,6 +513,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			"host-dom.js", "dom-ownership.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
 			"storybook.js", "jessie.js", "statechart.js", "kinetic.js", "kinetic-milestones.js", "kinetic-session.js", "kinetic-sound.js", "kinetic-mount.js", "rtc-channel.js", "prng.js",
 			"vendor/mecha-client.js", "vendor/flagd.js", "vendor/openfeature.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",
+			if secretFields {"vendor/xwing.js"},
 			"vendor/messages.js", "vendor/game-inputs.js", "vendor/ggrs/ggrs_wasm.js", "vendor/ggrs/ggrs_wasm_bg.wasm",
 		]
 

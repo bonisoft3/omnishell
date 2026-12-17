@@ -7,6 +7,8 @@
     "jsr:@std/assert@1.0.8": "1.0.8",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.5": "1.0.14",
+    "npm:@hpke/core@1.10.1": "1.10.1",
+    "npm:@hpke/hybridkem-x-wing@0.7.1": "0.7.1",
     "npm:@openfeature/web-sdk@1.10.0": "1.10.0_@openfeature+core@1.12.0",
     "npm:@xstate/graph@3.0.4": "3.0.4_xstate@5.33.4",
     "npm:js-yaml@4.1.0": "4.1.0",
@@ -48,6 +50,22 @@
     },
     "@endo/immutable-arraybuffer@2.0.0": {
       "integrity": "sha512-xvfJvo4CgETh6UjSKwhNsFLZrqrTf2k4ZFpcprEN2UtCQRSOk+CcLP70kFbrOesB2Z/c1z9MaUZDS1JY6IlnUg=="
+    },
+    "@hpke/common@1.13.0": {
+      "integrity": "sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA=="
+    },
+    "@hpke/core@1.10.1": {
+      "integrity": "sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==",
+      "dependencies": [
+        "@hpke/common"
+      ]
+    },
+    "@hpke/hybridkem-x-wing@0.7.1": {
+      "integrity": "sha512-8BdZnfIagg8MFuShruSbVuj7/ujg63eNaRx/EE8dJzMg1keh2Vm8BPAigEu5Zzskgu9zv001yHYdV7PK8K0+aA==",
+      "dependencies": [
+        "@hpke/common",
+        "mlkem"
+      ]
     },
     "@openfeature/core@1.12.0": {
       "integrity": "sha512-7PCPzyd1OC19begz30+CRknFB0ChtyaZUhk7YWrk+Bov1fpVw0HYkTXtoxxsvPfDZB9P9WsT7uixN+Z8f9+bcA=="
@@ -221,6 +239,9 @@
         "htmlparser2@9.1.0",
         "uhyphen"
       ]
+    },
+    "mlkem@2.7.2": {
+      "integrity": "sha512-oXYAlmmosZ2bfe75Hb8zr3Egr3KDH5i0dq3Tlx8bqGwvh4BpGxN1GUFc3zmpl/X+vk4QOh89xmpHbhFrQ+nI3g=="
     },
     "morphlex@1.4.0": {
       "integrity": "sha512-20/rnlsvvzExLmdq8o9yRz4btq7ZV8bmFaRbkgvlmWYUyFQ31nvORHyKgvCdBIx83HWzxulPAoKNq2Hq1VjYmg=="
