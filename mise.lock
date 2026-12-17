@@ -3,48 +3,48 @@
 tool-stubs = ["runtime/deno.toml"]
 
 [[tools."github:bonisoft3/mecha"]]
-version = "0.64.0"
+version = "0.65.0"
 backend = "github:bonisoft3/mecha"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-arm64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178788"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675399"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-arm64-musl"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178788"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675399"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-x64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178799"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675403"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-x64-musl"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178799"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675403"
 
 [tools."github:bonisoft3/mecha"."platforms.macos-arm64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178791"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675401"
 
 [tools."github:bonisoft3/mecha"."platforms.macos-x64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178807"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675400"
 
 [tools."github:bonisoft3/mecha"."platforms.windows-arm64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178804"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675398"
 
 [tools."github:bonisoft3/mecha"."platforms.windows-x64"]
-checksum = "sha256:cd53332d687401be7ba0fbbd998fcb7e1b3d1f2191fcd0b41f76827f33ed4644"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.64.0/mecha-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/887178787"
+checksum = "sha256:3168ec10a4ea3ef7eb4fb4d3ce81d2a9f9352e0a3321d280058c1bf16b17aac3"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.65.0/mecha-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/893675397"
 
 [[tools."github:denoland/deno"]]
 version = "2.9.7"
