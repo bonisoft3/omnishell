@@ -8,7 +8,7 @@ const catalog = buildNestedApiCatalog({packageDir});
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 test('pinned nested API/controller methods are inventory-backed by TypeScript declarations', () => {
-  assert.equal(catalog.version, '0.1.0-beta.25');
+  assert.equal(catalog.version, '0.1.0-beta.26');
   assert.ok(catalog.sources.length > 3);
   assert.ok(catalog.documentation.length > 3);
   assert.ok(catalog.surfaces.length > 10);
@@ -25,5 +25,5 @@ test('pinned nested API/controller methods are inventory-backed by TypeScript de
 
 test('a pinned nested declaration signature or source change requires a new parity classification', () => {
   const shape = catalog.surfaces.map(({sourceKey, kind, path, type, category, scope, entrypoints, types}) => ({sourceKey, kind, path, type, category, scope, entrypoints, types}));
-  assert.equal(digest({sources: catalog.sources, documentation: catalog.documentation, shape}), '7dfb3e5573f2baaabe0d929d91f5a9998621704511e10cf1495450107e492581');
+  assert.equal(digest({sources: catalog.sources, documentation: catalog.documentation, shape}), 'bdb256d603d29d9bd2243f9f8d15b1d813825db1c88090c61237a7c52d3f5d1d');
 });

@@ -3,10 +3,11 @@
 Status: isolated executable probe; viable narrow interaction contract, not production integration.
 
 This directory runs the maintained, patch-pinned `@ui-sdk/core` and
-`@ui-sdk/web` `0.1.0-beta.25` Calendar as a range control. The lock carries
-the same core and web patch hashes as
-[[../../../components/ui-sdk/pnpm-lock.yaml|the maintained SDK package]]. It
-does not change the Omnishell compiler, app runtime, or a shared component.
+`@ui-sdk/web` `0.1.0-beta.25` Calendar as a range control. It carries local
+snapshots of those `0.1.0-beta.25` patches under `patches/` so its lockfile
+remains reproducible after `../../../components/ui-sdk` moved to newer
+releases. It does not change the Omnishell compiler, app runtime, or a shared
+component.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

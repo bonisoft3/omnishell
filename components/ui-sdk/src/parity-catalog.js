@@ -1,7 +1,8 @@
-const entrypoints = ['accordion','alert-dialog','autocomplete','avatar','button','calendar','carousel','checkbox','collapsible','color-picker','combobox','command','date-input','date-picker','dialog','drawer','field','file-input','hover-card','image-cropper','input','label','listbox','menu','menubar','meter','navigation-menu','number-input','otp-input','overlays','pagination','password-input','popover','preferences','progress','radio','rating','resizable','scroll-area','segmented-control','select','separator','slider','switch','tabs','textarea','time-input','timeline','toast','toggle','token-input','toolbar','tooltip','tree','trigger-menu','waterfall'];
+const entrypoints = ['accordion','alert-dialog','autocomplete','avatar','button','calendar','carousel','checkbox','collapsible','color-picker','combobox','command','date-input','date-picker','dialog','drawer','field','file-input','hover-card','image-cropper','input','label','listbox','menu','menubar','meter','navigation-menu','number-input','otp-input','overlays','pagination','password-input','popover','preferences','progress','radio','rating','resizable','scroll-area','segmented-control','select','separator','slider','stepper','switch','tabs','textarea','time-input','timeline','toast','toggle','token-input','toolbar','tooltip','tree','trigger-menu','waterfall'];
 
-export const pinnedWebVersion = '0.1.0-beta.25';
+export const pinnedWebVersion = '0.1.0-beta.26';
 export const pinnedEntrypoints = Object.freeze(entrypoints);
+export const unadoptedEntrypoints = Object.freeze(['stepper']);
 
 function profileFor(profiles, tag) {
   return Object.values(profiles).find(profile => profile.tag === tag);

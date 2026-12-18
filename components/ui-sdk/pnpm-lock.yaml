@@ -5,12 +5,12 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@ui-sdk/core@0.1.0-beta.25':
-    hash: c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff
-    path: patches/@ui-sdk__core@0.1.0-beta.25.patch
-  '@ui-sdk/web@0.1.0-beta.25':
+  '@ui-sdk/core@0.1.0-beta.26':
+    hash: 7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2
+    path: patches/@ui-sdk__core@0.1.0-beta.26.patch
+  '@ui-sdk/web@0.1.0-beta.26':
     hash: 6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0
-    path: patches/@ui-sdk__web@0.1.0-beta.25.patch
+    path: patches/@ui-sdk__web@0.1.0-beta.26.patch
 
 importers:
 
@@ -20,11 +20,11 @@ importers:
         specifier: 1.61.1
         version: 1.61.1
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(patch_hash=c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff)
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26(patch_hash=7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2)
       '@ui-sdk/web':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.25(patch_hash=c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff))
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.26(patch_hash=7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2))
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -202,13 +202,13 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  '@ui-sdk/core@0.1.0-beta.25':
-    resolution: {integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==}
+  '@ui-sdk/core@0.1.0-beta.26':
+    resolution: {integrity: sha512-VP0AQxU2PBtFuVSXFUew4p80KVy0HuQY9rDKTgqO6C3ipRDeVSEsG7gX/nT3pJmm0Lb0ecXF6aJnURHsvcUuqw==}
 
-  '@ui-sdk/web@0.1.0-beta.25':
-    resolution: {integrity: sha512-Nb2uax3QkYkQjvpL48hMmSv/7BV1HYeYFnUcvjSwuKAnvm2ZVbkp+Qsfu7y03f127N+vg/RD5HjufzkUJDLSDw==}
+  '@ui-sdk/web@0.1.0-beta.26':
+    resolution: {integrity: sha512-WM96w0WqTgiIhOnij6vRXypSxcTXPv9daSXoW7TcNim6altojLq9vcJVxHsL/QK87HkORvmN/RJeFq6MnO3CpQ==}
     peerDependencies:
-      '@ui-sdk/core': ^0.1.0-beta.25
+      '@ui-sdk/core': ^0.1.0-beta.26
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
@@ -375,11 +375,11 @@ snapshots:
     dependencies:
       playwright: 1.61.1
 
-  '@ui-sdk/core@0.1.0-beta.25(patch_hash=c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff)': {}
+  '@ui-sdk/core@0.1.0-beta.26(patch_hash=7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2)': {}
 
-  '@ui-sdk/web@0.1.0-beta.25(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.25(patch_hash=c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff))':
+  '@ui-sdk/web@0.1.0-beta.26(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.26(patch_hash=7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2))':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.25(patch_hash=c2e38a2044a39f06c9d23ef4be7a5b6bbe84010a3334e78f17849cd0b486d6ff)
+      '@ui-sdk/core': 0.1.0-beta.26(patch_hash=7ba842afbea958ac72fd66aaa0a18c01a75180f865c71900ccf837c2dc1ce6f2)
 
   boolbase@1.0.0: {}
 

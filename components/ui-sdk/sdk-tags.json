@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sdkVersion": "0.1.0-beta.25",
+  "sdkVersion": "0.1.0-beta.26",
   "tags": [
     "ui-accordion",
     "ui-accordion-header",
@@ -296,6 +296,17 @@
     "ui-slider-thumb-input",
     "ui-slider-track",
     "ui-slider-value",
+    "ui-stepper",
+    "ui-stepper-description",
+    "ui-stepper-indicator",
+    "ui-stepper-item",
+    "ui-stepper-list",
+    "ui-stepper-next",
+    "ui-stepper-panel",
+    "ui-stepper-previous",
+    "ui-stepper-separator",
+    "ui-stepper-title",
+    "ui-stepper-trigger",
     "ui-switch",
     "ui-switch-thumb",
     "ui-tabs",
@@ -749,6 +760,19 @@
       "ui-slider-thumb-input",
       "ui-slider-track",
       "ui-slider-value"
+    ],
+    "@ui-sdk/web/stepper": [
+      "ui-stepper",
+      "ui-stepper-description",
+      "ui-stepper-indicator",
+      "ui-stepper-item",
+      "ui-stepper-list",
+      "ui-stepper-next",
+      "ui-stepper-panel",
+      "ui-stepper-previous",
+      "ui-stepper-separator",
+      "ui-stepper-title",
+      "ui-stepper-trigger"
     ],
     "@ui-sdk/web/switch": [
       "ui-switch",

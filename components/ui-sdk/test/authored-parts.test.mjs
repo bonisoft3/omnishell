@@ -73,9 +73,9 @@ test('entry recognition grants neither alternate roots nor unreviewed same-entry
 
 test('tag catalog emission is deterministic and portable without vendor paths', async () => {
   assert.equal(catalog.version, 1);
-  assert.equal(catalog.sdkVersion, '0.1.0-beta.25');
-  assert.equal(catalog.tags.length, 366);
-  assert.equal(Object.keys(catalog.entries).length, 56);
+  assert.equal(catalog.sdkVersion, '0.1.0-beta.26');
+  assert.equal(catalog.tags.length, 377);
+  assert.equal(Object.keys(catalog.entries).length, 57);
   const directory = await mkdtemp(join(tmpdir(), 'sdk-tags-'));
   try {
     const path = join(directory, 'sdk-tags.json');

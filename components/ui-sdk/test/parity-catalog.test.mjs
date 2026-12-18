@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {test} from 'node:test';
-import {ambientTargetInventory, buildParityCatalog, pinnedEntrypoints, pinnedWebVersion} from '../src/parity-catalog.js';
+import {ambientTargetInventory, buildParityCatalog, pinnedEntrypoints, pinnedWebVersion, unadoptedEntrypoints} from '../src/parity-catalog.js';
 import {controlProfiles} from '../src/control-profiles.js';
 
 const readJson = path => readFile(new URL(path, import.meta.url), 'utf8').then(JSON.parse);
@@ -19,7 +19,8 @@ test('maintained control profiles and specialized integrations cover the pinned 
       entries.add(entry.slice('@ui-sdk/web/'.length));
     }
   }
-  assert.deepEqual([...entries].sort(), pinnedEntrypoints);
+  // stepper was added in 0.1.0-beta.26; keep it recognized in sdk-tags.json while deferring control-profile adoption.
+  assert.deepEqual([...entries, ...unadoptedEntrypoints].sort(), pinnedEntrypoints);
 });
 
 test('the parity catalog classifies every pinned web-component surface', () => {
@@ -27,10 +28,10 @@ test('the parity catalog classifies every pinned web-component surface', () => {
   assert.equal(catalog.coverage, 'generic-control-profiles-only');
   assert.deepEqual(catalog.entrypoints, pinnedEntrypoints);
   assert.equal(Object.keys(controlProfiles).length, 55);
-  assert.equal(new Set(manifest.modules.flatMap(module => (module.declarations ?? []).filter(declaration => declaration.customElement).map(declaration => declaration.tagName))).size, 366);
-  assert.equal(catalog.surfaces.length, 2761);
+  assert.equal(new Set(manifest.modules.flatMap(module => (module.declarations ?? []).filter(declaration => declaration.customElement).map(declaration => declaration.tagName))).size, 377);
+  assert.equal(catalog.surfaces.length, 2807);
   assert.equal(catalog.surfaces.filter(surface => surface.status === 'supported').length, 322);
-  assert.equal(catalog.surfaces.filter(surface => surface.status === 'declarative-capability-needed').length, 2439);
+  assert.equal(catalog.surfaces.filter(surface => surface.status === 'declarative-capability-needed').length, 2485);
   assert.equal(catalog.surfaces.filter(surface => surface.status === 'inherently-imperative').length, 0);
   assert.equal(catalog.surfaces.every(surface => ['documented','public','internal','uncertain'].includes(surface.scope)), true);
   assert.ok(catalog.surfaces.filter(surface => surface.scope === 'documented').length > 0);
@@ -58,6 +59,6 @@ test('every DOM-bearing SDK surface has a narrow declared replacement', () => {
 
 test('pinned public API changes require an explicit parity decision', () => {
   const publicShape = catalog.surfaces.map(({key, kind, type, memberKind, fieldName, default: value}) => ({key, kind, type, memberKind, fieldName, default: value}));
-  assert.equal(digest(publicShape), '54f51f922b1226682a29d87fd612e9883869413674416a94e4a5e961ba35a6cd');
-  assert.equal(digest(manifest), '23960a060eb7cdb1a42c68e05f7c1a4840582c4aa120ef863542adf6142c51e5');
+  assert.equal(digest(publicShape), 'ee85ac5f841090b5beb12e2e2113f4bff7cd8c7e66a64423e94fc6e2883b1dca');
+  assert.equal(digest(manifest), 'e254acba52144c6602e24a22e7c10f89bc65e7b928287660b583ae1a861c93f3');
 });

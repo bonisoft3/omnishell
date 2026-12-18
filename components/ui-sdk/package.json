@@ -8,8 +8,8 @@
   },
   "dependencies": {
     "@playwright/test": "1.61.1",
-    "@ui-sdk/core": "0.1.0-beta.25",
-    "@ui-sdk/web": "0.1.0-beta.25",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/web": "0.1.0-beta.26",
     "esbuild": "0.28.2"
   },
   "devDependencies": {

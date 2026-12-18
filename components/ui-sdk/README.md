@@ -1,6 +1,6 @@
 # UI SDK interaction runtime
 
-The pinned `@ui-sdk/core` and `@ui-sdk/web` release is `0.1.0-beta.25`.
+The pinned `@ui-sdk/core` and `@ui-sdk/web` release is `0.1.0-beta.26`.
 The SDK build produces the pinned browser assets. Pronto copies each app’s selected assets during generation.
 
 `runtime.js` serves the token editor, combobox/dialog and calendar profiles.

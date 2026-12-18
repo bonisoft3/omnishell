@@ -7,10 +7,10 @@ settings:
 patchedDependencies:
   '@ui-sdk/core@0.1.0-beta.25':
     hash: 5fd6b36df04a2a8f5a7a541763c422f9edf93dcd279adb06e7695ea2fa9afd02
-    path: ../../../components/ui-sdk/patches/@ui-sdk__core@0.1.0-beta.25.patch
+    path: patches/@ui-sdk__core@0.1.0-beta.25.patch
   '@ui-sdk/web@0.1.0-beta.25':
     hash: 6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0
-    path: ../../../components/ui-sdk/patches/@ui-sdk__web@0.1.0-beta.25.patch
+    path: patches/@ui-sdk__web@0.1.0-beta.25.patch
 
 importers:
 

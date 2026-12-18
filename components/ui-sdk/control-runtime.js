@@ -1,8 +1,8 @@
 /*
 Third-party components in runtime.js
 
-@ui-sdk/core 0.1.0-beta.25
-@ui-sdk/web 0.1.0-beta.25
+@ui-sdk/core 0.1.0-beta.26
+@ui-sdk/web 0.1.0-beta.26
 Copyright 2026 Vercel, Inc.
 
 Apache License
