@@ -491,12 +491,14 @@ function parse(text: string, origin: Rule["origin"]): Parsed {
       if (found === undefined || next.important || !found.important) found = next;
     }
     if ((stylesSurface || stylesBox) && ctx.dropped === undefined) {
-      const cond = ctx.conds.length === 0 ? undefined : ctx.conds.join(" ");
+      // A simple scope is testable on the widget tree, including the scope root.
+      const scope = ctx.conds.length === 1 && /^@scope\s*\((\[[\w-]+\])\)$/.exec(ctx.conds[0])?.[1];
+      const cond = ctx.conds.length === 0 || scope ? undefined : ctx.conds.join(" ");
       for (const sel of ctx.parents) {
         const key = bucketOf(sel);
         if (!stylesSurface && key === "*") continue;
         const read = forgive(sel);
-        const test = rewrite(read);
+        const test = rewrite(read) + (scope ? `:is(${scope}, ${scope} *)` : "");
         try {
           probe.matches(test);
           surfaces.push({ sel, test, cond, key, surface: stylesSurface, appearanceNone });

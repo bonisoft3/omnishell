@@ -718,6 +718,17 @@ describe("frozen app sheets", () => {
 // .shell-me; if an app or design.css styles only .shell-signout or gates the strip rules behind @media,
 // the buttons render with the browser's default UA bevel control.
 describe("unstyled native box widgets", () => {
+  it("counts scoped surfaces only on the scope root and its descendants", () => {
+    const { document, sheet } = screen(
+      `<button data-sdk></button><section data-sdk><button></button><input id="conditional"></section><button id="outside"></button>`,
+      `@layer sdk { @scope ([data-sdk]) {
+        button { background: white; }
+        @media (min-width: 860px) { input { border: 1px solid; } }
+      } }`,
+    );
+    expect(unstyledWidgets(document, sheet).map((el) => el.getAttribute("id"))).toEqual(["conditional", "outside"]);
+  });
+
   it("reports nav .shell-signin and .shell-auth-choice buttons when only .shell-signout or @media rules exist", () => {
     const navHtml = `<nav><span class="shell-me">
       <button type="button" class="shell-signin" id="signin">Sign in</button>
