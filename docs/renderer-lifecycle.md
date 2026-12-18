@@ -171,6 +171,12 @@ an uncontrolled first visit, the shell waits for load and worker readiness and
 requests that revalidation through the worker. Custom application boots share
 this handoff through `createShell`.
 
+A boot names its worker to `createShell` (`worker`), and the shell registers it
+once the first screen is up, so the registration's answer never lands on the
+boot. A browser that refuses the worker (`SecurityError`: an untrusted
+certificate, storage blocked) runs the app as one without workers; any other
+failure to register is a stray rejection like any after boot.
+
 Revalidation uses the same URL with `Pronto-Render: buffered` and fetch's
 `cache: no-cache`. The header selects delivery timing, not a different
 representation or cache key. The backend shares in-flight renders and serves

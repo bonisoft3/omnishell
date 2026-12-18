@@ -21,8 +21,8 @@ export async function revalidateNavigation(url, confirmation = {}) {
   worker.postMessage({ type: "pronto:revalidate", url, ...confirmation, ...warm });
 }
 
-// Custom app boots register the worker too; the shell owns the first-visit
-// handoff so they share the same revalidation as worker-controlled navigations.
+// The shell owns the first-visit handoff, so every boot shares the same
+// revalidation as worker-controlled navigations.
 export function firstNavigationHandoff() {
   if (!navigator.serviceWorker || navigator.serviceWorker.controller) return;
   firstVisitLoad = document.readyState === "complete" ? Promise.resolve()

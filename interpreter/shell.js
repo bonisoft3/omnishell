@@ -1,3 +1,4 @@
+import { scriptURL } from "./script-url.js";
 import { browserShapeSnapshots, checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
 import { insideHostDom, ownsHostDomEditing } from "./dom-ownership.js";
 import { parseMarkup } from "./markup.js";
@@ -174,7 +175,7 @@ export function shellPreferredLanguages(served, document, navigator) {
   return served && document.documentElement.lang ? [document.documentElement.lang] : navigator?.languages;
 }
 
-export async function createShell({ config, mount, preload = true, hostDomModules, home }) {
+export async function createShell({ config, mount, preload = true, hostDomModules, home, worker }) {
   const budget = renderBudget();
   const handoff = firstNavigationHandoff();
   installModalInert(document);
@@ -303,7 +304,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   const dismissSplash = () => document.getElementById("pronto-splash")?.remove();
   const banner = (err) => {
     dismissSplash();
-    if (!mount.querySelector(".shell-screen .screen")) mount.replaceChildren();
+    // A slot is a screen on its way: one taken out of the mount draws where
+    // nobody sees it, and the page stays blank once the screen presents.
+    if (!mount.querySelector(":scope > .shell-screen")) mount.replaceChildren();
     mount.querySelector(":scope > [data-shell-error]")?.remove();
     const pre = document.createElement("pre");
     pre.dataset.shellError = "";
@@ -2421,6 +2424,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
     handoff?.();
     booted = true;
+    // The offline worker, once a screen is up, so its answer cannot land on the
+    // boot. A browser that refuses it (an untrusted certificate, storage
+    // blocked) runs the app as one without workers; any other failure is a
+    // stray rejection like the data plane's.
+    if (worker && navigator.serviceWorker) {
+      navigator.serviceWorker.register(scriptURL(worker)).catch((err) => {
+        if (err?.name !== "SecurityError") throw err;
+      });
+    }
     // The recorder's sends wait for the first screen, so a failed one degrades
     // that screen rather than being the boot's failure.
     openStore();

@@ -1188,6 +1188,55 @@ Deno.test({
 });
 
 Deno.test({
+  name: "a rejection during boot leaves the first screen's slot in the mount",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // A refused worker registration landed between the slot's append and its
+    // template's draw: the banner emptied the mount, the screen drew into the
+    // detached slot, and once it presented the page stayed blank.
+    forgetFiles(RELEASED);
+    const app = boot({stall: ["home"]});
+    const {createShell} = await import("./shell.js");
+    const shell = createShell({config: "./shell/shell.yaml", mount: app.mount});
+    await settle();
+    assert(app.mount.querySelector(":scope > .shell-screen"), "the first screen's slot is not in the mount yet");
+    app.stray(new TypeError("Failed to fetch"));
+    app.releaseScreens();
+    await shell;
+    await settle();
+    assert(shown(app)[0]?.dataset.screen === "home", `showing ${shown(app).map((s) => s?.dataset.screen)}`);
+  },
+});
+
+Deno.test({
+  name: "the worker registers once the first screen is up, and a browser's refusal is no failure",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    forgetFiles(RELEASED);
+    const app = boot({stall: ["home"]});
+    const registered = [];
+    navigator.serviceWorker = {
+      register(url) {
+        registered.push(String(url));
+        return Promise.reject(new DOMException("An SSL certificate error occurred when fetching the script.", "SecurityError"));
+      },
+    };
+    const {createShell} = await import("./shell.js");
+    const shell = createShell({config: "./shell/shell.yaml", mount: app.mount, worker: "/offline-first-sw.js"});
+    await settle();
+    assert(registered.length === 0, "the worker registered before the first screen");
+    app.releaseScreens();
+    await shell;
+    await settle();
+    assert(registered.length === 1 && registered[0].endsWith("/offline-first-sw.js"), `registered ${registered}`);
+    assert(app.mount.querySelector("[data-shell-error]") === null, "a refused worker was bannered");
+    assert(shown(app)[0]?.dataset.screen === "home" && shown(app)[0]?.dataset.state !== "network-error", "a refused worker degraded the screen");
+  },
+});
+
+Deno.test({
   name: "startup errors dismiss the document splash so the failure is visible",
   sanitizeOps: false,
   sanitizeResources: false,
