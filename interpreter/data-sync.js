@@ -331,6 +331,21 @@ function createTransport(pendingSession = null) {
       if (!conflicted || sent >= CONFLICT_SENDS) break;
       await new Promise((resolve) => setTimeout(resolve, CONFLICT_FIRST_MS * 2 ** (sent - 1)));
     }
+    // A 499 on the opening stream fails the source collection, including
+    // later screens that need it. Reopen once if the reader still wants it.
+    // A subset can also say offset=now, but owns its own recovery.
+    if (res.status === 499 && electric && !retriedRefresh &&
+        (init?.method ?? (url instanceof Request ? url.method : "GET")) === "GET") {
+      const { pathname, searchParams } = new URL(address, "https://localhost");
+      if (pathname === "/electric/v1/shape" && searchParams.get("log") === "changes_only" &&
+          searchParams.get("offset") === "now" && !searchParams.has("subset__where")) {
+        await res.body?.cancel();
+        requireOpen();
+        (init?.signal ?? (url instanceof Request ? url.signal : undefined))?.throwIfAborted();
+        res = await fetch(url, init);
+        requireOpen();
+      }
+    }
     const denied = res.status === 401 && res.headers.get("content-type")?.includes("application/json")
       ? await res.clone().json() : null;
     requireOpen();
