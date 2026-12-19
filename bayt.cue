@@ -81,11 +81,12 @@ _omnishell: bayt.#project & {
 	dir:      "plugins/omnishell"
 	activate: "mise x --"
 
-	// No bake.cache: the shared scope lives in bonisoft.org/bake, a
-	// monorepo-root package with no mirror, and this project is
-	// published as a CUE module — an import a consumer cannot resolve
-	// leaves the mirror untidy, which `cue mod publish` refuses.
-	// Cross-project consumers rebuild these targets uncached.
+	// Inline registry cache avoids importing monorepo-only bonisoft.org/bake in this published CUE module.
+	bake: cache: {
+		type:     "registry"
+		registry: "registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}"
+		scope:    "omnishell-bake-cache-v1"
+	}
 
 	targets: {
 		"setup": sayt.setup & mise.install & {

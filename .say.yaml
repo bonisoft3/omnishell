@@ -13,6 +13,7 @@ say:
           - do: setup
             use: ./setup.nu
           - do: mise exec -- pnpm install --filter @omnishell/core --frozen-lockfile
+          - do: mise exec -- deno cache --frozen --lock server/deno.lock --config server/deno.json server/prepare.ts
   generate:
     rulemap:
       bundle:
@@ -44,12 +45,25 @@ say:
         cmds:
           - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts server/prepare.ts"
   test:
+    unitCache:
+      runtime: ../bayt/runtime/cache.nu
+      root: ../..
+      entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|js)$'
+      sources:
+        - "plugins/omnishell/**"
+        - "plugins/sayt/**"
+        - "plugins/bayt/**"
+        - "libraries/mecha/**"
+        - "cue.mod/**"
+        - ".mise.toml"
+        - "mise.lock"
     rulemap:
       bundle:
         priority: -3
         cmds:
           - do: "mise tool-stub ../sayt/task.toml -t .bayt/Taskfile.yml bayt:bundle"
       cortex:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --config test/deno.json --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=cue,deno interpreter/cortex-navigation.test.ts interpreter/row-attachments.test.js interpreter/observe-actor.test.ts interpreter/invoked-actors.test.ts interpreter/machine-engine.test.ts interpreter/cortex-mount.test.js interpreter/machine-interleaving.test.js"
@@ -70,6 +84,7 @@ say:
           - do: "sh -c 'cd android && ./gradlew test'"
           - do: "sh -c 'cd ios && swift test'"
       runtime:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --config test/deno.json --allow-read --allow-write --allow-run runtime/cli_test.ts"
@@ -79,6 +94,7 @@ say:
       # The stub is named rather than the launchers wrapping it: a shebang
       # elects one platform, and this rule stands on every platform sayt does.
       battery:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise tool-stub runtime/deno.toml run --no-lock --no-check --node-modules-dir=none --config test/deno.json --allow-read=. --allow-write=. --allow-env runtime/cli.ts check battery --self-test"
