@@ -45,6 +45,7 @@ say:
         cmds:
           - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts server/prepare.ts"
   test:
+    jobs: 4
     unitCache:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
@@ -58,6 +59,11 @@ say:
         - ".mise.toml"
         - "mise.lock"
     rulemap:
+      builtin:
+        stop: false
+        cmds:
+          - use: "./test.nu"
+            do: "test"
       bundle:
         priority: -3
         cmds:
@@ -79,6 +85,7 @@ say:
         cmds:
           - do: "deno test --no-check --allow-read --allow-env --config test/deno.json test/kinetic_mount.test.ts"
       native:
+        platform: native
         priority: 0
         cmds:
           - do: "sh -c 'cd android && ./gradlew test'"
