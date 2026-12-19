@@ -589,7 +589,12 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// vocabulary; it is restated here because omnishell is consumed on its
 		// own and cannot import a sibling plugin.
 		verbs: [string]~(Name,_):  {verb: "setup" | "generate" | "build" | "launch" | "release", cmds: [...string], note: string}
-		checks: [string]~(Name,_): {verb: "lint" | "test" | "integrate", cmds: [...string], note: string}
+		checks: [string]~(Name,_): {
+			verb:      "lint" | "test" | "integrate"
+			cmds:      [...string]
+			note:      string
+			if verb == "test" {unit?: {files: [...string], seeded?: bool}}
+		}
 		checks: visual: {
 			// A laid-out page over real content, so the cluster has to be up
 			// however cheap `lint` would look. The runtime comes up fresh in
@@ -606,12 +611,14 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// states is the leaf and the directory to answer for.
 		checks: machines: {
 			verb: "test"
+			unit: {files: [], seeded: false}
 			cmds: [T.surface._command["check machines"]]
 			note: "every arrow of every emitted chart fires, and XState agrees where each one lands"
 		}
 		if len(T.surface.messages) > 0 {
 			checks: i18n: {
 				verb: "test"
+				unit: {files: [], seeded: false}
 				cmds: [T.surface._command["check i18n"]]
 				note: "every route and state hydrates under every declared locale without unlocalized leaks or un-interpolated placeholders"
 			}
@@ -632,6 +639,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			// at the verb that admits work rather than at the one whose
 			// promise is that it does none.
 			verb: "test"
+			unit: {files: [], seeded: false}
 			cmds: [T.surface._command["check battery"]]
 			note: "every handler and validation module the app declares survives inputs drawn from its own schema: confined, within its fuel budget, deterministic, and mutating nothing it was handed"
 		}
