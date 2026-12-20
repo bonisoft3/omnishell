@@ -1,7 +1,7 @@
 // A compiled Mecha reducer stepped here as PLV8 steps it: the compiler's
 // source evaluates once, in a hardened compartment, to a factory, and each
 // command makes its step from it under a fresh fuel budget. An app's tests
-// take the source pronto emitted (.pronto/mecha-reducers.json) and never the
+// take the source pronto emitted for each machine and never the
 // compiler.
 import { evaluateCaged } from "../interpreter/jessie.js";
 import { METER } from "../instrument.ts";
