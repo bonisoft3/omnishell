@@ -24,6 +24,7 @@ async function until(test: () => boolean) {
   }
   throw new Error("upload lifecycle did not settle")
 }
+const pngSha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([137, 80, 78, 71])))].map(b => b.toString(16).padStart(2, "0")).join("")
 const route = { screen: "upload", files: { html: "upload.html", css: "upload.css", handlers: [] }, states: ["loading", "empty", "populated"] }
 const html = `<section class="screen" data-screen="upload">
   <form data-form="attach" data-entity="attachment" data-action="create">
@@ -131,7 +132,7 @@ Deno.test({ name: "authenticated native file uploads", sanitizeOps: false, sanit
         complete(new Response(null, { status: 204 }))
         await until(() => app.writes.length === 1 && app.form.dataset.submitting === undefined)
         expect(app.writes[0].caption).toBe("draft")
-        expect(app.writes[0].image_key).toMatch(/^[0-9a-f-]{36}\.png$/)
+        expect(app.writes[0].image_key).toMatch(new RegExp(`^${pngSha}-[0-9a-f]{32}\\.png$`))
         expect(requests.at(-1)!.url).toBe(`https://upload.test/blobs/mecha-objects/${app.writes[0].image_key}`)
         expect(app.resets()).toBe(1)
         expect(app.errors).toEqual([])
@@ -147,9 +148,28 @@ Deno.test({ name: "authenticated native file uploads", sanitizeOps: false, sanit
         try {
           app.submit()
           await until(() => app.writes.length === 1 && app.form.dataset.submitting === undefined)
-          expect(app.writes[0].image_key).toMatch(new RegExp(`^[0-9a-f-]{36}\\${ext}$`))
+          expect(app.writes[0].image_key).toMatch(new RegExp(`^${pngSha}-[0-9a-f]{32}\\${ext}$`))
         } finally { app.stop() }
       }
+    })
+    // An effect sends a stored upload on only by a key naming its bytes
+    // (mecha's services/airlock/blobs.ts contentBlob), which a repeated run
+    // checks them against; the id after the hash keeps two readers' identical
+    // files each one's own claim.
+    await t.step("an upload key names its bytes' SHA-256, and a fresh id after it", async () => {
+      signIn("content-account")
+      reply = async () => new Response(null, { status: 204 })
+      const keys: string[] = []
+      for (let i = 0; i < 2; i++) {
+        const app = await mount(real.upload, [new File([new Uint8Array([137, 80, 78, 71])], "same.png", { type: "image/png" })])
+        try {
+          app.submit()
+          await until(() => app.writes.length === 1 && app.form.dataset.submitting === undefined)
+          keys.push(app.writes[0].image_key as string)
+        } finally { app.stop() }
+      }
+      expect(keys.every(k => /^[0-9a-f]{64}-[0-9a-z]{1,40}\.[a-z0-9]{1,12}$/.test(k) && k.startsWith(`${pngSha}-`))).toBe(true)
+      expect(keys[0]).not.toBe(keys[1])
     })
     await t.step("upload refusal preserves the draft and file, shows the existing error, and prevents the row write", async () => {
       signIn("form-account")

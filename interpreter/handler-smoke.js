@@ -188,7 +188,7 @@ Deno.test({
     await tick();
 
     assert(calls.puts.length === 1, `one blob PUT, got ${calls.puts.length}`);
-    const key = calls.puts[0].url.match(/\/blobs\/mecha-objects\/([0-9a-f-]{36}\.png)$/)?.[1];
+    const key = calls.puts[0].url.match(/\/blobs\/mecha-objects\/([0-9a-f]{64}-[0-9a-f]{32}\.png)$/)?.[1];
     assert(key, `PUT url shape, got ${calls.puts[0].url}`);
     assert(calls.creates.length === 1, "one create submitted");
     assert(

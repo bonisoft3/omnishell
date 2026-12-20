@@ -2847,10 +2847,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // The key is a URL path segment, and a name's suffix is the
           // reader's text ("logo.png (1)"): only a short alphanumeric
           // extension survives into it. The bytes carry their own type.
+          // It names the bytes (mecha's content-addressed blobs), so an
+          // effect may send them on: their SHA-256, then a fresh id, so two
+          // readers' identical files are each one's own claim.
           const dot = file.name.lastIndexOf(".");
           const suffix = dot > 0 ? file.name.slice(dot) : "";
           const ext = /^\.[A-Za-z0-9]{1,12}$/.test(suffix) ? suffix.toLowerCase() : ".bin";
-          const key = `${mintUuid()}${ext}`;
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+          const sha = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+          const key = `${sha}-${mintUuid().replaceAll("-", "")}${ext}`;
           await store.upload(key, file);
           out[input.name] = key;
         } else if (input.type === "hidden" && input.dataset.value !== undefined) {
