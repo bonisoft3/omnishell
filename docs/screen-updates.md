@@ -361,6 +361,7 @@ when it should survive closing the tab. Pixel geometry, focus and unsaved form t
 are separate promises. A missing dependency, incomplete acquisition or
 evicted checkpoint withdraws readiness; a partial list must never appear
 as a complete empty result.
+[[2026-12-20-signed-in-reads-and-offline]] proposes it for a signed-in account.
 
 * **Pin the render.** Bind each M-SSR request to one release manifest before
   emitting its head. Resolve its entry, config, catalogues, templates, code

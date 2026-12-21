@@ -32,8 +32,19 @@ necessary conditions even when Postgres must decide a pattern, range or cast:
 `team_id=eq.X&search_key=like.*name*` can ignore another team's changes. Missing
 columns and unparsed expressions remain conservative. Both old and new row
 values participate, so leaving the scope still refreshes the result.
-Refreshes are coalesced; there is no polling. Initial stream catch-up
-and a reset request another read, closing the gap before observation began.
+Refreshes are coalesced; there is no polling. A wake asks the server again
+only when something that can move its answer was reported since the answer
+was taken: each held answer records where its inputs' invalidation streams
+stood when it was asked, and a stream moves that position whenever it reports
+rows, an unknown change or a reset, or stops. An answer taken before a stream
+caught up, or from a served document, is asked again once; one taken from a
+stream already caught up answers a later wake as held. A stream with no
+listener stays up for the client's idle grace (`shapeIdleMs`, 5 s), so the
+next screen's reads find their streams caught up. A `server` entity read
+alone has no stream: a region mounting on it asks again once, and this tab's
+writes to it drop the answer. A table named in `data-reads` or `data-read-*`
+and in no input above re-runs the region over the answer held; a tab table
+can never move what the server returns.
 Grant families retain their authorized collection union, since their visibility
 already requires that state. Each wake re-reads and [[screen-updates#When data changes|patches by key]].
 

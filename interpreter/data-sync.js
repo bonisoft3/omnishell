@@ -2083,6 +2083,27 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     return rows;
   }
   const readDeps = (table, opts) => new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table), ...foldSourceOf(table)]);
+  // Where the streams of a server answer's inputs stood, or null while one of
+  // them is not caught up. An answer taken at a stamp still equal to the
+  // streams' is current: nothing that can move it has been reported since.
+  // A request-only input read alone has no stream: this tab's own writes to
+  // it forget the answer, and a region mounting on it asks again (subscribe).
+  // Embedded in a streamed read, it has one, which counts as any other.
+  const stampOf = (tables) => {
+    const at = [];
+    for (const t of tables) {
+      if (local[t] !== undefined) continue;
+      const epoch = client.invalidationEpoch(t);
+      if (epoch === null && requestOnly(t)) {
+        at.push(`${t}:-`);
+        continue;
+      }
+      if (epoch === null) return null;
+      at.push(epoch);
+    }
+    return at.join(",");
+  };
+  const current = (held) => held.seen !== null && held.seen === stampOf(held.tables);
   // One spelling per address, the one a carried read is recorded under
   // (readKey): search() writes a query as the program stated it, a recorded
   // one is URL-serialized, and a non-ASCII value spells the two differently.
@@ -2120,6 +2141,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   function refresh(key, url, held) {
     if (held.refreshing) return;
     dropHeldServed(url);
+    held.seen = stampOf(held.tables);
     held.refreshing = fetchServer(url).then(({ body }) => {
       if (answered.get(key) !== held || unchanged(url, body, held.body)) return;
       held.body = body;
@@ -2215,7 +2237,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         pageReads.set(readKey(address, at), body);
         if (globalThis.location?.href === at) answered.delete(key);
       } else if (!answered.has(key)) {
-        keep(answered, key, { body, tables, refreshing: null, servedAt: null });
+        keep(answered, key, { body, tables, refreshing: null, servedAt: null, seen: null });
       }
       notifySeeded(key);
     }
@@ -2265,7 +2287,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     }
     // Each answer is its own copy: a reader may sort or edit what it is given.
     if (held !== undefined && (!fromServed || isServedAtPage(held.servedAt))) {
-      if (requestOnly(table) || !isServedAtPage(held.servedAt)) {
+      if (!current(held) && (requestOnly(table) || !isServedAtPage(held.servedAt))) {
         refresh(key, url, held);
       }
       return JSON.parse(held.body);
@@ -2273,8 +2295,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const at = fromServed ? globalThis.location?.href ?? null : null;
     const tables = readDeps(table, opts);
     const before = generations(tables);
+    // A document's answer was drawn before this tab's streams began.
+    const seen = fromServed ? null : stampOf(tables);
     const { rows, body } = await withSignal(fetchServer(url), signal);
-    if (generations(tables) === before) keep(answered, key, { body, tables, refreshing: null, servedAt: at });
+    if (generations(tables) === before) keep(answered, key, { body, tables, refreshing: null, servedAt: at, seen });
     return rows;
   }
 
@@ -2664,6 +2688,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // A completed local command requests a fresh read. It does not open a
       // remote subscription or react to another session's writes.
       const wakes = coalesce(fn);
+      // Another session's writes reach a request-only read only when a region
+      // asks for it again, so the answer held from an earlier visit is
+      // revalidated once for this one, not again at every wake of it.
+      const held = answered.get(memoKey(`${crud(table)}?${search(opts.order, opts)}`));
+      if (held !== undefined) held.seen = null;
       const deps = [...new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...readDeps])];
       for (const t of deps) settleListeners.set(t, (settleListeners.get(t) ?? new Set()).add(wakes.widened));
       return () => {
@@ -2847,12 +2876,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || canReadWithoutSessionRequest(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
-      const moved = (wake) => (changes) => (invalidate(), wake(changes));
+      // A table bound for the handler alone re-runs it over the answer held:
+      // no row of it is an input of the server's answer.
+      const inputs = new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table), ...foldSourceOf(table)]);
+      const moved = (wake, t) => inputs.has(t) ? (changes) => (invalidate(), wake(changes)) : wake;
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
-        if (local[t] !== undefined) return watch(client.collections[t], moved(wake));
+        if (local[t] !== undefined) return watch(client.collections[t], moved(wake, t));
         if (deferPrivateReads() && !canReadWithoutSessionRequest(t)) {
-          return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake)(changes)));
+          return deferPrivateDep(t, () => client.subscribeInvalidation(t, (changes) => moved(wake, t)(changes)));
         }
         let caughtUp = false;
         return afterSession(() => client.subscribeInvalidation(t, (changes) => {
@@ -2861,7 +2893,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
             if (--uncaught === 0) wake(changes);
             return;
           }
-          moved(wake)(changes);
+          moved(wake, t)(changes);
         }));
       });
       for (const t of settleDeps) {
