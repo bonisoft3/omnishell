@@ -1,5 +1,5 @@
 import { scriptURL } from "./script-url.js";
-import { browserShapeSnapshots, checkpointRelease, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
+import { browserShapeSnapshots, checkpointRelease, forgetAccountRows, openRouteCheckpoints, purgeEntries, firstNavigationHandoff, revalidateNavigation } from "./revalidation.js";
 import { insideHostDom, ownsHostDomEditing } from "./dom-ownership.js";
 import { parseMarkup } from "./markup.js";
 import { renderBudget } from "./render.js";
@@ -824,9 +824,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // One store per session: its rows and shapes are what that session
     // reached, so another session gets a new one (becomeSession).
 
+    // The subject a visit is kept under, as the eager snapshots key theirs. A
+    // subject's visit holds its private rows; a visitor's holds public ones.
+    const visitSubject = () => session?.user?.id ?? null;
     let checkpoints = running?.["/shell/shell.json"] && typeof indexedDB !== "undefined" && globalThis.crypto?.subtle &&
-      !cfg.auth?.required && cfg.auth?.guests !== false && cfg.routes.some(route => route.offlineReads === "replicated")
-      ? await openRouteCheckpoints(running) : null;
+      (visitSubject() !== null || (!cfg.auth?.required && cfg.auth?.guests !== false)) &&
+      cfg.routes.some(route => route.offlineReads === "replicated")
+      ? await openRouteCheckpoints(running, visitSubject) : null;
     const routePath = () => location.pathname + location.search;
     const bootPath = routePath();
     const restored = checkpoints && arriving?.route.offlineReads === "replicated" && navigator.onLine === false
@@ -837,13 +841,21 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const visitPaths = new Set();
     let checkpointTimer;
     const awaitingEntry = new Set();
+    // The subject the visit was last published under: a session arriving in
+    // place keeps the visit elsewhere, where it has to be published again.
+    let visitOwner;
     async function writeVisit(entries = []) {
       const rows = store.publicCheckpoint();
       for (const path of entries) awaitingEntry.add(path);
       if (!rows || (awaitingEntry.size && !Object.keys(rows).length)) return;
       const publish = [...awaitingEntry];
       awaitingEntry.clear();
-      const readyRelease = await checkpoints.write(visit, publish.length ? [...visitPaths] : [], rows);
+      const owner = visitSubject();
+      // Visits are keyed by id alone: another subject's would merge into this one's.
+      if (visitOwner !== undefined && owner !== visitOwner) visit = crypto.randomUUID();
+      const republish = publish.length > 0 || owner !== visitOwner;
+      const readyRelease = await checkpoints.write(visit, republish ? [...visitPaths] : [], rows);
+      if (republish) visitOwner = owner;
       if (readyRelease) for (const path of publish) void revalidateNavigation(new URL(path, location.origin).href, { checkpoint: readyRelease });
     }
     function publicRowsChanged() {
@@ -865,6 +877,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       onReconnect: navigator.onLine === false ? () => resumeOnSync?.() : undefined,
       publicCheckpoint: restored?.collections,
       onPublicChange: checkpoints && !restored ? publicRowsChanged : undefined,
+      // Asked as each collection starts syncing: a guest minted or adopted
+      // after the store was made keeps its rows from then on.
+      checkpointPrivate: () => !!checkpoints && visitSubject() !== null,
       identity,
       appBase,
       mintedGuest,
@@ -1012,7 +1027,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // next guest before anything is taken down, as its boot does, so no
     // moment shows the page without a session. A person with no strip to
     // stand in has one only as the boot draws it.
-    const become = async (next) => {
+    // `departed` runs once the last session's store is closed, before the
+    // next session's screen is drawn.
+    const become = async (next, departed = async () => {}) => {
       const person = next !== null && !next.user.guest;
       if (person && !nav && hasStrip(cfg, next)) {
         sessionStorage.removeItem(recoveryKey);
@@ -1040,6 +1057,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       visitPaths.clear();
       awaitingEntry.clear();
       await store.close();
+      await departed();
       store = makeStore();
       releasePreferences = await bindDocumentPreferences(document.documentElement, store, cfg.preferences);
       globalThis.__prontoStore = store;
@@ -1056,17 +1074,26 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
       await show("replace");
     };
-    const becomeVisitor = async () => await become(null);
+    const becomeVisitor = async (departed) => await become(null, departed);
 
     // Signing out forgets the device's account. The cookies go first, or the
     // next boot takes the session up again; a sign-out that cannot reach the
     // auth service leaves the reader signed in, and on screen as they were.
+    // What the device kept of the account goes too, once no store writes it:
+    // its rows and visits, not the writes it queued, which replay when it
+    // signs in again.
+    const forgetRows = async (subject) => {
+      if (subject === null) return;
+      snapshots?.drop(subject);
+      await forgetAccountRows(appBase.href, subject);
+    };
     signOut = async () => {
+      const leaving = visitSubject();
       const outcome = await sessionLifecycle.signOut();
       if (!outcome || outcome.mode === "busy" || outcome.mode === "stopped") return;
       if (outcome.mode === "in-place") {
         try {
-          return await becomeVisitor();
+          return await becomeVisitor(() => forgetRows(leaving));
         } finally {
           document.documentElement.removeAttribute("data-signing-out");
         }
@@ -1078,6 +1105,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       current = null;
       nav?.remove();
       mount.replaceChildren();
+      await store.close();
+      await forgetRows(leaving);
       location.reload();
     };
 
@@ -1614,6 +1643,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           const bridge = globalThis.AuthBridge ?? globalThis.__omnishellAuth;
           bridge?.clearSession?.();
           await store?.wipeAccountData?.(active?.user?.id);
+          await forgetAccountRows(appBase.href, active?.user?.id);
           // A deleted account is no longer one of this device's to sign in as.
           forgetAccount((a) => a.id === active?.user?.id);
           for (const entry of [...held.values()]) discard(entry);
@@ -2391,7 +2421,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         // Only now: a failed update is found again at the next check, not taken for done.
         if (checkpoints && !restored) {
           const prior = checkpoints;
-          checkpoints = await openRouteCheckpoints(next);
+          checkpoints = await openRouteCheckpoints(next, visitSubject);
           prior.close();
           if (checkpoints && publishedPath === routePath() && current?.route.offlineReads === "replicated" && navigator.onLine) {
             visit = crypto.randomUUID();

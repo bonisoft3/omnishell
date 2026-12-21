@@ -582,6 +582,94 @@ test("an eager public sibling cannot publish while the screen's lazy subset is i
 	});
 });
 
+// A signed-in reader's lazy rows were kept for nobody: a visit held public
+// rows only, so a signed-in route never reopened offline. Kept under a subject
+// they reopen with no request, and with no subject they still stay out.
+// Electric's client remembers a shape across tests by its handle, which the
+// mock names after the table, so each visit reads tables of its own.
+const privateVisit = (pub: string, own: string) => ({
+	carriers: FIXTURE_CARRIERS, tables: [pub, own], read: { [own]: "lazy" },
+	auth: { required: true, service: "/auth" },
+	schema: Object.fromEntries([pub, own].map((t) => [t, { durability: "live", fields: [{ name: "id", type: "string", pk: true }, { name: "owner", type: "string" }] }])),
+	access: { [pub]: { scope: "public" }, [own]: { scope: "private", owner: "owner" } },
+});
+async function keptVisit(checkpointPrivate: boolean, pub: string, own: string, arrives = false) {
+	const shape: { schema: Record<string, Record<string, { type: string }>>; rows: Record<string, Record<string, string>[]> } = {
+		schema: { [pub]: { id: { type: "text" } }, [own]: { id: { type: "text" }, owner: { type: "text" } } },
+		rows: { [pub]: [{ id: "b" }], [own]: [{ id: "n", owner: "a" }] },
+	};
+	type Kept = Record<string, { rows: { id: string }[]; receipts: unknown[] }>;
+	let kept: Kept | undefined;
+	await withBrowser({
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (new URL(String(input), at).pathname === "/auth/shape") return Response.json({ token: "shape-tok", where: "true", expires_in: 900 });
+			return await mockElectricShape(input, init, shape);
+		},
+	}, async (createScopedStore: typeof createStore) => {
+		let subject = !arrives;
+		const store = createScopedStore("", { ...privateVisit(pub, own), onPublicChange() {}, checkpointPrivate: () => checkpointPrivate && subject });
+		const stops = [store.subscribe(pub, () => {})];
+		try {
+			await store.query(pub, null, { current: true });
+			subject = true;
+			stops.push(store.subscribe(own, () => {}, { filter: "id=eq.n" }));
+			await store.query(own, null, { filter: "id=eq.n", current: true });
+			await until(() => !!(kept = store.publicCheckpoint() as Kept | undefined)?.[pub] && (!checkpointPrivate || !!kept?.[own]?.receipts.length), "visit kept");
+		} finally {
+			for (const stop of stops) stop();
+			await store.close();
+		}
+	});
+	return kept!;
+}
+
+test("a subject's lazy subset is kept in its visit and reopens with no request", async () => {
+	localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-a", user: { id: "a" } }));
+	try {
+		const kept = await keptVisit(true, "notice", "memo");
+		assert.equal(kept.memo.rows[0].id, "n");
+		const requests: string[] = [];
+		await withBrowser({
+			fetch: async (input: RequestInfo | URL) => {
+				requests.push(new URL(String(input), at).pathname);
+				throw new TypeError("offline");
+			},
+		}, async (createScopedStore: typeof createStore) => {
+			const store = createScopedStore("", { ...privateVisit("notice", "memo"), publicCheckpoint: kept, checkpointPrivate: () => true });
+			try {
+				const stop = store.subscribe("memo", () => {}, { filter: "id=eq.n" });
+				assert.deepEqual((await store.query("memo", null, { filter: "id=eq.n" })).map((row: { id: string }) => row.id), ["n"]);
+				stop();
+				assert.deepEqual(requests, []);
+			} finally {
+				await store.close();
+			}
+		});
+	} finally {
+		localStorage.removeItem("pronto-token");
+	}
+});
+
+// A guest minted or adopted after the store was made kept nothing of its
+// own: whether a visit holds private rows was decided once, at the store.
+test("a subject that arrives after the store is made keeps its lazy subset", async () => {
+	localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-a", user: { id: "a" } }));
+	try {
+		assert.equal((await keptVisit(true, "gazette", "journal", true)).journal.rows[0].id, "n");
+	} finally {
+		localStorage.removeItem("pronto-token");
+	}
+});
+
+test("a visit kept with no subject holds no private subset", async () => {
+	localStorage.setItem("pronto-token", JSON.stringify({ token: "tok-a", user: { id: "a" } }));
+	try {
+		assert.equal((await keptVisit(false, "bulletin", "diary")).diary, undefined);
+	} finally {
+		localStorage.removeItem("pronto-token");
+	}
+});
+
 test("a restored public view with a saved guest token defers private ownership reads", async () => {
 	const requests: string[] = [];
 	await withBrowser({

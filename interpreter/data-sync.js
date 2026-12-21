@@ -686,9 +686,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
-  // A public visit carries public rows only. Private offline rows are opened
-  // separately under the current subject.
+  // A visit restored without a subject carries public rows only; one kept
+  // under a subject (cfg.checkpointPrivate()) carries that subject's rows too.
+  // Eager offline rows are opened from the snapshots under the current subject.
   const publicRestore = cfg.publicCheckpoint != null;
+  const checkpointsPrivate = () => cfg.checkpointPrivate?.() === true;
+  const restoredRows = (t) => publicRestore && checkpointsPrivate() && cfg.publicCheckpoint[t] !== undefined;
   const deferPrivateReads = () => publicRestore || (subjectlessVisitor && !pendingSession && !token());
   const flagListeners = new Set();
   const visitorWaiters = new Set();
@@ -794,6 +797,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const local = cfg.local ?? {};
   const liveFlags = !!cfg.flags?.length && !cfg.staticFlags;
   const checkpointTable = t => (liveFlags && t === "pronto_client_flags") || ["offline", "live"].includes(cfg.schema?.[t]?.durability);
+  // A visit keeps what no snapshot keeps: eager offline rows of a subject are
+  // the snapshot store's, under that subject.
+  const visitTable = t => checkpointTable(t) &&
+    (cfg.access?.[t]?.scope === "public" || !(snapshots && cfg.schema?.[t]?.durability === "offline"));
+  const visitCheckpointed = t => visitTable(t) && (cfg.access?.[t]?.scope === "public" || checkpointsPrivate());
   const tables = [...(cfg.tables ?? []).filter(t => !cfg.flags || t !== "pronto_client_flags" || liveFlags), ...Object.keys(local)];
   // The carrier table the shell was served with (shell.yaml `carriers`); it
   // decides what canonical is, and the client converts into it. Bound on the
@@ -836,6 +844,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     snapshots,
     publicCheckpoint: cfg.publicCheckpoint,
     onPublicChange: cfg.onPublicChange,
+    checkpointPrivate: checkpointsPrivate,
     carriers: cfg.carriers,
     // cfg.keys names the pk of every table whose pk is not "id" (pipeline
     // sinks like note_progress key on their subject). Without it the synced
@@ -855,7 +864,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
         : cfg.schema?.[t]?.fields,
       durability: local[t],
-      checkpoint: checkpointTable(t),
+      checkpoint: visitTable(t),
       // An account-gated public declaration can have additional database
       // policies. Mint its shape token and keep its cache per account.
       access: cfg.auth?.guests === false && cfg.access?.[t]?.scope === "public" ? undefined : cfg.access?.[t],
@@ -903,7 +912,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const judged = Object.fromEntries(Object.entries(access).filter(([t]) => local[t] !== undefined));
   const canReadWithoutSessionRequest = (t) =>
     local[t] !== undefined || (!cfg.auth?.required && (!access[t] || access[t].scope === "public")) ||
-    (!!snapshots && !!userId() && cfg.schema?.[t]?.durability === "offline");
+    (!!snapshots && !!userId() && cfg.schema?.[t]?.durability === "offline") || restoredRows(t);
   const needsSessionForRead = (table, opts = {}) =>
     [table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table)]
       .some((t) => !canReadWithoutSessionRequest(t));
@@ -3547,7 +3556,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     publicCheckpoint() {
       const snapshot = client.publicCheckpoint();
       for (const t of tables) {
-        if (!checkpointTable(t) || cfg.access?.[t]?.scope !== "public") continue;
+        if (!visitCheckpointed(t)) continue;
         const collection = client.collections[t];
         if (collection.subscriberCount && (!snapshot[t] || collection.isLoadingSubset)) return;
       }

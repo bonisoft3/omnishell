@@ -25,7 +25,7 @@
 * [[dev-release-preparation|Development and release preparation]] - proposal: Traced serving paths, tested boundaries, and a staged plan reusing direct synchronization.
 * [[acquisition-release|Acquisition planning at release]] - reference: Wave batching guarantees and the remaining build/release boundary.
 * [[renderer-lifecycle|Renderer lifecycle and cache admission]] - reference: Container streaming, buffered SWR, coherence admission, cache/render ownership and target boundaries.
-* [[2026-12-20-signed-in-reads-and-offline|Signed-in reads and offline]] - proposal: One wake rule for the browser's server reads, and the offline contract for a signed-in account.
+* [[archive/2026-12-20-signed-in-reads-and-offline|Signed-in reads and offline]] - record: One wake rule for the browser's server reads, and the offline contract for a signed-in account.
 * [[ssr-acquisition|SSR and browser acquisition planning]] - proposal: Dependency and presentation boundaries, future placement constraints and measurable costs.
 
 * [The terminal and its units](terminal.md) - concept: What the terminal owns and what a unit may do — the surfaces it hands in, the unit ladder, the compartment, realm and agent seats with the agent's question and presenter roles, and the server terminal that renders documents on request.

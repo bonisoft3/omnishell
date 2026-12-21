@@ -133,6 +133,77 @@ Deno.test("public checkpoints share redirect updates, isolate releases and keep 
   }
 })
 
+// One account's visit must never be handed to another. Forgetting a subject
+// leaves the others' visits and the public ones in place. It reaches what any
+// release kept: a store a quota error closed forgot nothing, and neither did
+// a release keeping no visits or offline tables of its own. A release that
+// opened the public visits at version 2 failed every older release still
+// served during a handoff (VersionError), so they keep version 1 and hold
+// public visits only.
+Deno.test("a visit is restored for the subject it was kept under, and forgetting a subject takes only its own, from every release", async () => {
+  const source = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
+  const preloads = await Deno.readTextFile(new URL("../interpreter/preloads.js", import.meta.url))
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, req => {
+    const path = new URL(req.url).pathname
+    if (path === "/") return new Response("<title>Checkpoint</title>", { headers: { "Content-Type": "text/html" } })
+    return new Response(path === "/revalidation.js" ? source : preloads, { headers: { "Content-Type": "text/javascript" } })
+  })
+  try {
+    await withPage(async page => {
+      await page.goto(`http://127.0.0.1:${server.addr.port}`)
+      const seen = await page.evaluate(async () => {
+        const path = "/revalidation.js"
+        const { browserShapeSnapshots, forgetAccountRows, openRouteCheckpoints } = await import(path)
+        let who: string | null = "A"
+        const kept = await openRouteCheckpoints({ shell: "release-a" }, () => who)
+        await kept.write("a", ["/report/1"], { item: ["A's"] })
+        const forA = await kept.read("/report/1")
+        who = "B"
+        const forB = [await kept.read("/report/1"), await kept.read("/report/1", { pointerOnly: true })]
+        await kept.write("b", ["/report/2"], { item: ["B's"] })
+        who = null
+        await kept.write("public", ["/about"], { page: ["about"] })
+        kept.close()
+        const shapes = browserShapeSnapshots({ schema: { memo: { durability: "offline" } }, access: {} }, "app", "release-a")
+        for (const owner of ["A", "B"]) await shapes.applyBatch("memo", owner, [{ type: "insert", key: "m", value: { id: owner } }], true)
+        await shapes.close()
+        await forgetAccountRows("app", "A")
+        const reopened = await openRouteCheckpoints({ shell: "release-a" }, () => who)
+        const afterForget = [await (who = "A", reopened.read("/report/1")), await (who = "B", reopened.read("/report/2")), await (who = null, reopened.read("/about"))]
+        reopened.close()
+        const snapshotOwners = await new Promise((resolve, reject) => {
+          const open = indexedDB.open("pronto-offline-shapes:app")
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => {
+            const keys = open.result.transaction("shapes").objectStore("shapes").getAllKeys()
+            keys.onsuccess = () => { open.result.close(); resolve([...new Set(keys.result.map(key => (key as string[])[0]))]) }
+          }
+        })
+        const older = await new Promise<IDBDatabase>((resolve, reject) => {
+          const open = indexedDB.open("pronto-public-checkpoints", 1)
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => resolve(open.result)
+        })
+        const publicRoutes = await new Promise(resolve => {
+          const keys = older.transaction("routes").objectStore("routes").getAllKeys()
+          keys.onsuccess = () => resolve(keys.result.map(key => (key as string[])[1]))
+        })
+        older.close()
+        return { forA, forB, afterForget, snapshotOwners, publicRoutes }
+      })
+      expect(seen).toEqual({
+        forA: { visit: "a", collections: { item: ["A's"] } },
+        forB: [undefined, undefined],
+        afterForget: [undefined, { visit: "b", collections: { item: ["B's"] } }, { visit: "public", collections: { page: ["about"] } }],
+        snapshotOwners: ["B"],
+        publicRoutes: ["/about"],
+      })
+    })
+  } finally {
+    await server.shutdown()
+  }
+})
+
 Deno.test("a missing preload leaves the first visit usable and immutable bytes can be repaired at the origin", async () => {
   const worker = await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))
   const handoff = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
@@ -172,7 +243,10 @@ Deno.test("a missing preload leaves the first visit usable and immutable bytes c
   } finally { await server.shutdown() }
 })
 
-Deno.test("a release can boot online while its preceding offline entry stays paired with committed data", async () => {
+// An account's visit lives apart from the visitors' (interpreter/revalidation.js);
+// a worker that consulted only the visitors' dropped the account's entry at a
+// release handoff, and the account could no longer reopen it offline.
+for (const subject of [null, "A"]) Deno.test(`a release can boot online while its preceding offline entry stays paired with committed data${subject ? " for an account" : ""}`, async () => {
   const worker = await Deno.readTextFile(new URL("../offline-first-sw.js", import.meta.url))
   const checkpoints = await Deno.readTextFile(new URL("../interpreter/revalidation.js", import.meta.url))
   const retired = "/_immutable-" + "0".repeat(64) + "-boot.js"
@@ -191,14 +265,14 @@ Deno.test("a release can boot online while its preceding offline entry stays pai
   try {
     await withPage(async page => {
       const url = `http://127.0.0.1:${server.addr.port}/deck`
-      const publish = () => page.evaluate(async () => {
+      const publish = () => page.evaluate(async subject => {
         const module = "/checkpoints.js"
         const { openRouteCheckpoints, revalidateNavigation } = await import(module)
-        const db = await openRouteCheckpoints(JSON.parse(document.querySelector("#pronto-assets")!.textContent!).imports)
+        const db = await openRouteCheckpoints(JSON.parse(document.querySelector("#pronto-assets")!.textContent!).imports, () => subject)
         const release = await db.write("visit", [location.pathname], { cards: { rows: [document.body.textContent] } })
         db.close()
         await revalidateNavigation(location.href, { checkpoint: release })
-      })
+      }, subject)
       const restart = () => page.evaluate(async () => { const module = "/checkpoints.js"; await (await import(module)).purgeEntries(true) })
       const kept = () => page.evaluate(async () =>
         (await (await (await caches.open("pronto-entries-v2")).match(location.href))?.text())?.match(/<body>(.*?)<\/body>/)?.[1])

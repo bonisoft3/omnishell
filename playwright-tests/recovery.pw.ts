@@ -31,7 +31,7 @@ async function importClosure(roots: string[]): Promise<string[]> {
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | true } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "live" | true; optionalAuth?: boolean; publicNotice?: boolean } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -54,6 +54,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   ])
   const schema = { item: { id: { type: "text" }, owner: { type: "text" }, value: { type: "text" } } }
   const sources = Object.fromEntries(["A", "B"].map(owner => [owner, fakeElectric({ schema, rows: { item: [{ id: "shared", owner, value: `private ${owner}` }] } })]))
+  const notices = fakeElectric({ schema: { notice: { id: { type: "text" }, value: { type: "text" } } }, rows: { notice: [{ id: "n", value: "public notice" }] } })
   let releaseAcquisition!: () => void
   const acquisitionGate = new Promise<void>(resolve => { releaseAcquisition = resolve })
   const received: string[] = []
@@ -63,11 +64,25 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.tables = ["item"]
     config.read = transition.acquisition === "offline" ? {} : { item: "lazy" }
-    if (transition.acquisition === "offline") config.routes[1].offlineReads = "replicated"
+    if (transition.acquisition === "offline" || transition.acquisition === "live") config.routes[1].offlineReads = "replicated"
     config.access = { item: { scope: "private", owner: "owner" } }
-    config.schema = { item: { ...(transition.acquisition === "offline" && { durability: "offline" }), fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
+    config.schema = { item: { ...(transition.acquisition === "offline" && { durability: "offline" }), ...(transition.acquisition === "live" && { durability: "live" }), fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
     files.set("shell/shell.json", JSON.stringify(config))
     files.set("shell/screens/other.html", screen("other").replace("</section>", `<div data-live="item" ${transition.acquisition === "offline" ? 'data-order="id.desc"' : 'data-filter="id=eq.shared"'}><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>`))
+  }
+  if (transition.optionalAuth) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.auth = { service: "/auth" }
+    files.set("shell/shell.json", JSON.stringify(config))
+  }
+  if (transition.publicNotice) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.tables.push("notice")
+    config.read.notice = "lazy"
+    config.access.notice = { scope: "public" }
+    config.schema.notice = { durability: "live", fields: ["id", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) }
+    files.set("shell/shell.json", JSON.stringify(config))
+    files.set("shell/screens/other.html", files.get("shell/screens/other.html")!.replace("</section>", `<div data-live="notice" data-filter="id=eq.n"><template data-item><p id="public-value" data-text="{value}"></p></template></div></section>`))
   }
   if (retarget) {
     const config = JSON.parse(files.get("shell/shell.json")!)
@@ -250,6 +265,13 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       if (owner === null) throw Error(`unexpected session ${authorization}`)
       return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
     }
+    if (transition.publicNotice && path.startsWith("electric/") && new URL(req.url).searchParams.get("table") === "notice") {
+      try { return await notices.fetcher(req.url, { signal: AbortSignal.any([req.signal, stop.signal]) }) }
+      catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return new Response(null, { status: 204 })
+        throw error
+      }
+    }
     if (transition.acquisition && path.startsWith("electric/")) {
       if (holdShapes) { acquisitions.held++; await acquisitionGate }
       const owner = req.headers.get("authorization")?.replace("Bearer ", "")
@@ -280,6 +302,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     if (path === "auth/guest") return Response.json({ token: "userB", user: { id: "B", handle: "User B", guest: true } })
     // The device's session: a guest adopted, and every sign-out clearing it.
     if (path === "auth/session/adopt" || path === "auth/signout") return new Response(null, { status: 204 })
+    if (path === "auth/account" && req.method === "DELETE") return new Response(null, { status: 204 })
     if (path === "crud/unused" && req.method === "POST") return new Response("[]", { status: 201, headers: { "Content-Type": "application/json" } })
     if (!path || path === "other" || (mutationDrain && (path === "english" || path === "hebrew")) || (retarget && path.startsWith("deck/"))) return new Response(transition.acquisition && path === "other" ? entry.replace(screen("home"), files.get("shell/screens/other.html")!) : entry, { headers: { "Content-Type": "text/html", "Cache-Control": "no-cache" } })
     if (path.endsWith("-other.html")) {
@@ -400,6 +423,141 @@ it("reloads offline expenses with their pending insert", async () => {
     await context.setOffline(true)
     await reopened.reload()
     await browserExpect(reopenedRows).toHaveText(["private B"])
+  } finally {
+    await context.close()
+    await server.close()
+    await Deno.remove(profile, { recursive: true })
+  }
+})
+
+// The paths a visitor's visits were kept for (interpreter/revalidation.js).
+const keptPublic = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+  const open = indexedDB.open("pronto-public-checkpoints")
+  open.onupgradeneeded = () => open.transaction!.abort()
+  open.onerror = () => open.error?.name === "AbortError" ? resolve([]) : reject(open.error)
+  open.onsuccess = () => {
+    const db = open.result
+    const keys = db.transaction("routes").objectStore("routes").getAllKeys()
+    keys.onsuccess = () => { db.close(); resolve(keys.result.map(key => String((key as unknown[])[1]))) }
+    keys.onerror = () => reject(keys.error)
+  }
+}))
+
+// The accounts whose visits the device keeps (interpreter/revalidation.js).
+const keptAccounts = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+  const open = indexedDB.open("pronto-account-checkpoints")
+  // Not made here: a database this opened would be the app's, with no stores.
+  open.onupgradeneeded = () => open.transaction!.abort()
+  open.onerror = () => open.error?.name === "AbortError" ? resolve([]) : reject(open.error)
+  open.onsuccess = () => {
+    const db = open.result
+    const keys = db.transaction("routes").objectStore("routes").getAllKeys()
+    keys.onsuccess = () => { db.close(); resolve([...new Set(keys.result.map(key => String((key as unknown[])[1])))]) }
+    keys.onerror = () => reject(keys.error)
+  }
+}))
+
+// A visit held public rows only, so a signed-in route had nothing to reopen
+// offline. Kept under the account, it reopens for that account alone, and
+// signing out or deleting the account takes it, whether the page reloads or
+// becomes a visitor's in place.
+for (const required of [true, false]) {
+  it(`reopens a signed-in lazy read offline for its account alone, and leaving the account forgets it${required ? "" : " in place"}`, async () => {
+    const server = await serve(required, false, undefined, false, false, { acquisition: "live", optionalAuth: !required })
+    server.releaseAcquisition()
+    const profile = await Deno.makeTempDir()
+    let context = await openProfile(profile)
+    const signedIn = async (offline = false) => {
+      context = await openProfile(profile, offline)
+      const page = await context.newPage()
+      // Seeded once per opening, so signing out stays signed out.
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem("seeded")) return
+        sessionStorage.setItem("seeded", "1")
+        localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A" } }))
+      })
+      await page.goto(server.base + "/other")
+      return page
+    }
+    try {
+      await context.close()
+      const page = await signedIn()
+      await ready(page, "A")
+      await browserExpect(page.locator("#private-value")).toHaveText("private A")
+      await browserExpect.poll(() => keptAccounts(page)).toEqual(["A"])
+      await browserExpect.poll(() => page.evaluate(async () =>
+        !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
+      )).toBe(true)
+      await context.close()
+
+      const reopened = await signedIn(true)
+      await ready(reopened, "A", 5000)
+      await browserExpect(reopened.locator("#private-value")).toHaveText("private A")
+      await reopened.evaluate(() => localStorage.setItem("pronto-token", JSON.stringify({ token: "promoted", user: { id: "B" } })))
+      // B kept nothing here, so the route has nothing to reopen with: it waits
+      // for the network rather than show A's rows.
+      await reopened.reload({ waitUntil: "load" })
+      await browserExpect.poll(() => reopened.evaluate(() => !!(window as any).__prontoStore)).toBe(true)
+      expect(await reopened.locator("#private-value").allTextContents()).not.toContain("private A")
+      await context.close()
+
+      const leaving = await signedIn()
+      await ready(leaving, "A")
+      await browserExpect.poll(() => keptAccounts(leaving)).toEqual(["A"])
+      await leaving.locator("nav .shell-person").click()
+      await leaving.locator("nav .shell-signout").click()
+      await browserExpect.poll(() => keptAccounts(leaving)).toEqual([])
+      await context.close()
+
+      const deleting = await signedIn()
+      await ready(deleting, "A")
+      await browserExpect.poll(() => keptAccounts(deleting)).toEqual(["A"])
+      await deleting.locator("nav .shell-person").click()
+      await deleting.locator("nav .shell-account-security").click()
+      await Promise.all([deleting.waitForEvent("domcontentloaded"), deleting.evaluate(() => {
+        const remove = document.querySelector<HTMLElement>('[data-auth-action="delete-account"]')
+        if (remove === null) throw new Error("the account panel offers no deletion")
+        remove.click()
+        remove.click()
+      })])
+      expect(await keptAccounts(deleting)).toEqual([])
+    } finally {
+      await context.close()
+      await server.close()
+      await Deno.remove(profile, { recursive: true })
+    }
+  })
+}
+
+// A visitor's visit, with its public rows, went to the public visits; a guest
+// adopted in place then acquired its rows into the account's visits, where no
+// visit was published, so they were dropped and the route reopened without them.
+it("a guest adopted after a visitor's visit reopens that visit offline with its rows", async () => {
+  const server = await serve(false, false, undefined, false, false, { acquisition: "live", optionalAuth: true, publicNotice: true })
+  server.releaseAcquisition()
+  const profile = await Deno.makeTempDir()
+  let context = await openProfile(profile)
+  try {
+    const page = await context.newPage()
+    await page.goto(server.base + "/other")
+    await ready(page, "A")
+    await browserExpect(page.locator("#public-value")).toHaveText("public notice")
+    await browserExpect.poll(() => keptPublic(page)).toEqual(["/other"])
+    const tab = await context.newPage()
+    await tab.goto(server.base + "/missing-route")
+    await tab.evaluate(() => localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A", guest: true } })))
+    await browserExpect(page.locator("#private-value")).toHaveText("private A")
+    await browserExpect.poll(() => keptAccounts(page)).toEqual(["A"])
+    await browserExpect.poll(() => page.evaluate(async () =>
+      !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
+    )).toBe(true)
+    await context.close()
+
+    context = await openProfile(profile, true)
+    const reopened = await context.newPage()
+    await reopened.goto(server.base + "/other")
+    await ready(reopened, "A", 5000)
+    await browserExpect(reopened.locator("#private-value")).toHaveText("private A")
   } finally {
     await context.close()
     await server.close()

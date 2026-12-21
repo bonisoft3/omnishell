@@ -1,13 +1,14 @@
 # Signed-in reads and offline
 
-Status: part A built (its contract is in [[data#A region's rows]]); part B proposed.
+Status: built. Part A's contract is in [[../data#A region's rows]], part B's in
+[[../screen-updates#Reopening a route offline]].
 
 A signed-in screen pays for reads a guest screen does not, and has no offline
 promise. Both come from one boundary: the served-read path, which golaberto's
 navigation work went into, applies only while the reader is a guest
-(`canServeReads` in [[../interpreter/data-sync.js|data-sync.js]]). This record
+(`canServeReads` in [[../../interpreter/data-sync.js|data-sync.js]]). This record
 brings the browser's own read path up to what the served path gives a guest
-(part A), then extends the [[screen-updates#Proposed offline contract]] to a
+(part A), then extends the [[../screen-updates#Proposed offline contract]] to a
 signed-in account (part B). Part A comes first: part B stores the same
 answers part A keeps.
 
@@ -22,7 +23,7 @@ mechanisms produced the repeats, each confirmed in the code:
 | Wave | Mechanism |
 | --- | --- |
 | Catch-up | A server read subscribes one invalidation stream per dependency at offset `now`, and re-runs once every stream first reports up to date, whether or not anything changed while it read. |
-| Teardown | [[../../../libraries/mecha/packages/client/src/mecha-client.ts|mecha-client]] stops an invalidation stream when its last listener leaves, with none of the `SHAPE_IDLE_MS` grace a shape gets. Navigation drops and reopens every stream, so every read on the next screen pays the catch-up again: 1,818 live polls ended `499` against 625 completed. |
+| Teardown | [[../../../../libraries/mecha/packages/client/src/mecha-client.ts|mecha-client]] stops an invalidation stream when its last listener leaves, with none of the `SHAPE_IDLE_MS` grace a shape gets. Navigation drops and reopens every stream, so every read on the next screen pays the catch-up again: 1,818 live polls ended `499` against 625 completed. |
 | Bound table | A table named in `data-read-*` or `data-reads` joins the server read's dependency set. A write to it, a tab table included, refetches `/crud`, though no tab row can change what the server answers. The list's own pager writes its window back to `report_view` after each read, which costs one more. |
 
 A fourth wave was the app's own write to the parent row, removed in onfly
@@ -67,7 +68,7 @@ What holds today, and what does not:
 | Part | Today |
 | --- | --- |
 | Queued edits | The outbox keeps them per account and replays them on reconnect. |
-| Eager `offline` private tables | An account-scoped IndexedDB snapshot. The [[../playwright-tests/recovery.pw.ts|offline expense regression]] relaunches offline and checks replay and isolation. |
+| Eager `offline` private tables | An account-scoped IndexedDB snapshot. The [[../../playwright-tests/recovery.pw.ts|offline expense regression]] relaunches offline and checks replay and isolation. |
 | The document | Signed-in responses are `private`; the worker keeps none. |
 | Lazy acquisitions | Checkpointed for public collections, and only when `auth.required` is false. |
 | Sign-out | Keeps the account's stored rows. Only account deletion runs `wipeAccountData`. |

@@ -58,12 +58,79 @@ export async function checkpointRelease(imports) {
 }
 
 // Redirecting entries and their destinations must see the same committed rows and receipts.
-export async function openRouteCheckpoints(imports) {
+// A visit with no subject (`subject()` null) holds public rows and lives where
+// every release, and the worker's entry retention, reads it
+// (offline-first-sw.js). A subject's visit holds its own rows too, so it lives
+// apart, keyed by that subject, and is restored for that subject only; the
+// worker sees only that some account kept the path (`path` index).
+export async function openRouteCheckpoints(imports, subject = () => null) {
   const release = await checkpointRelease(imports);
+  const visitor = await openVisits(release, "pronto-public-checkpoints", path => [release, path]);
+  if (!visitor) return null;
+  const account = await openVisits(release, "pronto-account-checkpoints", (path, owner) => [release, owner, path], true);
+  if (!account) { visitor.close(); return null; }
+  const scope = () => {
+    const owner = subject();
+    return owner === null ? [visitor, undefined] : [account, owner];
+  };
+  return {
+    close() { visitor.close(); account.close(); },
+    read(path, options) { const [visits, owner] = scope(); return visits.read(path, owner, options); },
+    write(visit, paths, checkpoint) { const [visits, owner] = scope(); return visits.write(visit, paths, checkpoint, owner); },
+  };
+}
+
+// Everything any release kept on this device for `subject`: its visits and
+// eager snapshots, opened by name whether or not the running release keeps
+// either, and past a store that stopped writing.
+export async function forgetAccountRows(app, subject) {
+  // A host with no IndexedDB kept nothing here.
+  if (typeof indexedDB === "undefined") return;
+  await inExisting("pronto-account-checkpoints", ["routes", "visits"], tx => {
+    const visits = tx.objectStore("visits");
+    const cursor = tx.objectStore("routes").openCursor();
+    cursor.onsuccess = () => {
+      const at = cursor.result;
+      if (!at) return;
+      if (at.key[1] === subject) {
+        visits.delete([at.value.release, at.value.visit]);
+        at.delete();
+      }
+      at.continue();
+    };
+  });
+  await inExisting("pronto-offline-shapes:" + app, ["shapes"], tx => {
+    tx.objectStore("shapes").delete(IDBKeyRange.bound([subject], [subject, []]));
+  });
+}
+
+async function inExisting(name, stores, run) {
   const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open("pronto-public-checkpoints", 1);
+    const open = indexedDB.open(name);
+    open.onupgradeneeded = () => open.transaction.abort();
+    open.onerror = () => open.error.name === "AbortError" ? resolve(null) : reject(open.error);
+    open.onsuccess = () => resolve(open.result);
+  });
+  if (!db) return;
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, "readwrite");
+      run(tx);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function openVisits(release, name, routeKey, byPath = false) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore("routes").createIndex("visit", ["release", "visit"]);
+      const routes = request.result.createObjectStore("routes");
+      routes.createIndex("visit", ["release", "visit"]);
+      if (byPath) routes.createIndex("path", ["release", "path"]);
       request.result.createObjectStore("visits");
       request.result.createObjectStore("releases");
     };
@@ -80,11 +147,11 @@ export async function openRouteCheckpoints(imports) {
   db.onversionchange = close;
   return {
     close,
-    read(path, { pointerOnly = false } = {}) {
+    read(path, owner, { pointerOnly = false } = {}) {
       if (closed) return;
       return new Promise((resolve, reject) => {
         const tx = db.transaction(["routes", "visits"]);
-        const request = tx.objectStore("routes").get([release, path]);
+        const request = tx.objectStore("routes").get(routeKey(path, owner));
         let value;
         request.onsuccess = () => {
           const visit = request.result?.visit;
@@ -99,7 +166,7 @@ export async function openRouteCheckpoints(imports) {
         tx.onabort = () => reject(tx.error);
       });
     },
-    write(visit, paths, checkpoint) {
+    write(visit, paths, checkpoint, owner) {
       if (closed) return;
       return new Promise((resolve, reject) => {
         const tx = db.transaction(["routes", "visits", "releases"], "readwrite");
@@ -133,9 +200,9 @@ export async function openRouteCheckpoints(imports) {
             if (paths.length || previous.result) visits.put({ ...previous.result, ...checkpoint }, key);
           };
           for (const path of paths) {
-            const routeKey = [release, path];
-            const prior = routes.get(routeKey);
-            routes.put({ release, visit }, routeKey);
+            const at = routeKey(path, owner);
+            const prior = routes.get(at);
+            routes.put(byPath ? { release, visit, path } : { release, visit }, at);
             prior.onsuccess = () => {
               const old = prior.result?.visit;
               if (!old || old === visit) return;
@@ -246,6 +313,11 @@ export function browserShapeSnapshots(cfg, app, release) {
       wiped = true;
       acquiring.clear();
       await transact("readwrite", store => { if (subject) store.delete(range([subject])); else store.clear(); });
+    },
+    // A signed-out subject's half-done acquisitions, once its store is
+    // closed; its stored rows are forgetAccountRows'.
+    drop(subject) {
+      for (const key of acquiring.keys()) if (JSON.parse(key)[1] === subject) acquiring.delete(key);
     },
   };
 }

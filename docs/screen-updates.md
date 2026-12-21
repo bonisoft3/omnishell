@@ -221,9 +221,13 @@ same-page, same-data guarantee today. Three different things can survive a visit
 | Edits | The browser's IndexedDB outbox retains queued replicated mutations for replay. A queued edit records an intent; reconstructing a list also requires its base rows, membership and ordering. Text typed into an ordinary form has no general close-and-reopen persistence contract. |
 
 An `offline` entity gets eager acquisition. On a replicated route,
-[[../interpreter/data-sync.js|the browser shell]] can checkpoint public
-collections for the installed release, including the subsets acquired from a
-lazy `live` collection. The [[../../../libraries/mecha/packages/client/src/mecha-client.ts|Mecha client]]
+[[../interpreter/data-sync.js|the browser shell]] can checkpoint the collections
+a visit acquired for the installed release, including the subsets acquired from
+a lazy `live` collection: public ones, and with a session the subject's own.
+A visit is kept under the subject it was read as and restored for that subject
+only; each account keeps its own visit of a path. Signing out or deleting the
+account removes the visits and eager snapshots any release kept for it; the
+writes it queued stay in the outbox and replay when it signs in again. The [[../../../libraries/mecha/packages/client/src/mecha-client.ts|Mecha client]]
 also supports eager, subject-scoped shape snapshots through a SQLite bridge
 or an explicit snapshot store. The browser host supplies an IndexedDB snapshot store for eager `offline` tables.
 Each complete acquisition replaces the stored base for that app, shell configuration,
@@ -231,7 +235,14 @@ table and subject. A browser reporting offline can reopen a retained entry, quer
 those rows, and overlay pending edits from the existing outbox. A reconnect resumes
 live acquisition and replays the edits. The [[../playwright-tests/recovery.pw.ts|offline expense regression]]
 reloads a private list with a pending insert, relaunches the same profile offline, and checks replay and account isolation after reconnect.
+Its signed-in lazy regression reopens a visited private subset offline for its
+account, shows nothing of it to another account on the same profile, and
+checks that signing out forgets it.
 The entry still has to be cacheable. Account-private HTTP responses stay out of the worker cache.
+Revocation has a window: a revoked account's rows stay on the device until
+reconnect, when the gate refuses the shape and a move-out removes them at the
+first poll. Only a `replicated` route reopens offline, for every reader; a
+`server` table, a server aggregate or an offset page stays online.
 See [[data#A region's rows]] and [[data#Stored rows and a newer program]].
 
 ### Which routes can work offline
@@ -244,7 +255,7 @@ an offline workflow.
 | Emitted value | Rule | Offline adoption today |
 | --- | --- | --- |
 | `local` | No remote collections in the screen projection, including zero reads, subject to the app-wide exception below. | Adopt a kept document immediately. Device rows can restore personalization and tab rows start fresh. |
-| `replicated` | Remote collection access is limited to `offline` and `live`, with no server-computed read. | Adopt a retained entry offline when the release has a public collection checkpoint for its address. Each lazy read requires a matching acquisition receipt. |
+| `replicated` | Remote collection access is limited to `offline` and `live`, with no server-computed read. | Adopt a retained entry offline when the release has a collection checkpoint for its address under the current subject. Each lazy read requires a matching acquisition receipt. |
 | `online` | A required collection has server durability, a read is server-computed, or every registered collection in a nonempty app is server-only. | The screen has no offline workflow guarantee. |
 
 An app with zero registered collections can have local routes. Older releases
@@ -335,8 +346,8 @@ Electric acquisition receipts together in IndexedDB. A redirecting deck entry
 and its visited card addresses share those updates. The shell accepts the
 checkpoint only for its release manifest. The current and previous release
 can each reopen their own entries during an update. Once an address has a
-checkpoint, background revalidation retains its HTML until the candidate
-release has a checkpoint for that address. Publication waits for subscribed public
+checkpoint, a visitor's or an account's, background revalidation retains its
+HTML until the candidate release has a checkpoint for that address. Publication waits for subscribed public
 collections and their active query views to finish acquisition. Committing a checkpoint and presenting a route that needs none both acknowledge the URL and its ready release. A release
 change marks the retained addresses for online boot, including redirect
 sources. They keep serving the previous HTML offline. A candidate that has
@@ -361,7 +372,8 @@ when it should survive closing the tab. Pixel geometry, focus and unsaved form t
 are separate promises. A missing dependency, incomplete acquisition or
 evicted checkpoint withdraws readiness; a partial list must never appear
 as a complete empty result.
-[[2026-12-20-signed-in-reads-and-offline]] proposes it for a signed-in account.
+It holds for a signed-in account as for a visitor
+([[archive/2026-12-20-signed-in-reads-and-offline|record]]).
 
 * **Pin the render.** Bind each M-SSR request to one release manifest before
   emitting its head. Resolve its entry, config, catalogues, templates, code
