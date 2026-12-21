@@ -31,7 +31,7 @@ async function importClosure(roots: string[]): Promise<string[]> {
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | true } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "public" | true } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -64,7 +64,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     config.tables = ["item"]
     config.read = transition.acquisition === "offline" ? {} : { item: "lazy" }
     if (transition.acquisition === "offline") config.routes[1].offlineReads = "replicated"
-    config.access = { item: { scope: "private", owner: "owner" } }
+    config.access = { item: transition.acquisition === "public" ? { scope: "public" } : { scope: "private", owner: "owner" } }
     config.schema = { item: { ...(transition.acquisition === "offline" && { durability: "offline" }), fields: ["id", "owner", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) } }
     files.set("shell/shell.json", JSON.stringify(config))
     files.set("shell/screens/other.html", screen("other").replace("</section>", `<div data-live="item" ${transition.acquisition === "offline" ? 'data-order="id.desc"' : 'data-filter="id=eq.shared"'}><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>`))
@@ -294,6 +294,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   return {
     base: `http://localhost:${(server.addr as Deno.NetAddr).port}`,
     received,
+    sources,
     holdAcquisition() { holdShapes = true },
     acquisitions,
     releaseAcquisition,
@@ -1797,6 +1798,39 @@ describe("Cortex navigation", () => {
 
 })
 
+
+it("a 499 opening a prefetched shape leaves navigation and live updates working", async () => {
+  const server = await serve(true, false, undefined, false, false, { acquisition: "public" })
+  try {
+    await withPage(async page => {
+      await page.addInitScript(() => {
+        localStorage.setItem("pronto-token", JSON.stringify({ token: "A", user: { id: "A", guest: true } }))
+        // Deliver the 499 before the concurrent subset can cancel the opening fetch.
+        const fetch = window.fetch.bind(window)
+        window.fetch = async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : input, location.href)
+          if (url.pathname === "/electric/v1/shape" && url.searchParams.get("offset") === "now" && !url.searchParams.has("subset__where")) {
+            window.fetch = fetch
+            ;(window as any).failedOpening = true
+            return new Response(null, { status: 499 })
+          }
+          return fetch(input, init)
+        }
+      })
+      await page.goto(server.base)
+      await ready(page, "A")
+      await page.locator('nav a[href="/other"]').hover()
+      await page.waitForFunction(() => (window as any).failedOpening)
+      server.releaseAcquisition()
+      await page.evaluate(() => (window as any).navigate("/other").finished)
+      expect(new URL(page.url()).pathname).toBe("/other")
+      const row = page.locator("#private-value")
+      await browserExpect(row).toHaveText("private A")
+      server.sources.A.push("item", { operation: "update", value: { id: "shared", owner: "A", value: "online" }, txid: 12 })
+      await browserExpect(row).toHaveText("online")
+    })
+  } finally { await server.close() }
+})
 
 describe("principal acquisition handoff", () => {
   it("does not reuse a retired principal's delayed snapshot or receipts", async () => {
