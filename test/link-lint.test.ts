@@ -58,6 +58,10 @@ describe("linkLint stays silent on what is not an internal path", () => {
   it("a route with no holes and no params", () => {
     expect(linkLint('<a data-route="regras">Regras</a>', ROUTES)).toEqual([])
   })
+
+  it("an enabled server prefix such as /blobs/", () => {
+    expect(linkLint('<a href="/blobs/mecha-objects/{key}" download>Download</a>', ROUTES, new Set(), ["/blobs/"])).toEqual([])
+  })
 })
 
 describe("linkLint refuses a path written by hand", () => {
@@ -66,6 +70,13 @@ describe("linkLint refuses a path written by hand", () => {
       '<a href="/regras"> writes an internal path by hand: a route has one address per locale, so name it ' +
       "with data-route and let the binder compose the href",
     ])
+  })
+
+  it("a blob path when the prefix is not enabled or when an app route claims it", () => {
+    expect(linkLint('<a href="/blobs/mecha-objects/{key}">Download</a>', ROUTES).length).toEqual(1)
+    expect(
+      linkLint('<a href="/blobs/x">Override</a>', [...ROUTES, { screen: "blobs", path: "/blobs/x" }], new Set(), ["/blobs/"]).length,
+    ).toEqual(1)
   })
 
   it("the hash spelling, which the server never sees", () => {

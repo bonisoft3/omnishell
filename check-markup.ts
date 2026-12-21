@@ -101,7 +101,7 @@ type SchemaEntity = {
   uniques?: { name: string; cols: string[]; where?: string }[];
 };
 type ComponentCommand = { name: string; target: string; completion?: { success: string; failure: string } };
-type Shell = { auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; commands?: Record<string, {source: string; target: string; completion?: ComponentCommand["completion"]}>; files?: { html?: string } })[]; hostDom?: Record<string, { dom?: { effects?: { commands?: ComponentCommand[] } } }>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
+type Shell = { blobs?: boolean; auth?: {entry?: {redirect?:string}}; conversions?: { links?: Record<string, string> }; cortex?: { actors?: Record<string, unknown> }; schema?: Record<string, SchemaEntity>; routes?: (LinkRoute & { hatches?: string[]; commands?: Record<string, {source: string; target: string; completion?: ComponentCommand["completion"]}>; files?: { html?: string } })[]; hostDom?: Record<string, { dom?: { effects?: { commands?: ComponentCommand[] } } }>; units?: Record<string, UnitPorts>; actors?: Record<string, import("./interpreter/lint.ts").ObservationBinding> };
 
 
 /** The schema entry as the rules take it: they are written against a whole
@@ -143,6 +143,7 @@ export function screenFindings(
   serverRoutes: ReadonlySet<string> = new Set(),
   commands: (ComponentCommand & { hatch: string })[] = [],
   screenCommandMaps: NonNullable<Shell["routes"]>[number]["commands"][] = [],
+  serverPrefixes: readonly string[] = [],
 ): Finding[] {
   const out: Finding[] = [];
   const report = (message: string) => out.push({ severity: "error", path, message });
@@ -267,7 +268,7 @@ export function screenFindings(
   for (const why of read(() => templateArity(html)) ?? []) report(why);
   for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
   for (const why of read(() => unwitnessedControls(html, selectedHostDom, commandSources)) ?? []) report(why);
-  for (const why of read(() => linkLint(html, routes, serverRoutes)) ?? []) report(why);
+  for (const why of read(() => linkLint(html, routes, serverRoutes, serverPrefixes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];
   sites.push(...mounts);
   for (const why of hatchLint(mounts, units)) report(why);
@@ -401,6 +402,7 @@ export async function checkApp(appDir: URL): Promise<Checked> {
 
   const [available, serverRoutes] = await Promise.all([shippedModules(appDir), serverHatchRoutes(appDir)]);
   if (shell.auth?.entry?.redirect) serverRoutes.add(shell.auth.entry.redirect);
+  const serverPrefixes = shell.blobs === true ? ["/blobs/"] : [];
   const findings = schemaFindings(schema);
   const paths = new Map<string, string>();
   for (const route of routes) {
@@ -437,6 +439,7 @@ export async function checkApp(appDir: URL): Promise<Checked> {
         serverRoutes,
         commands,
         [...new Map(screenRoutes.map(route => [JSON.stringify(route.commands), route.commands])).values()],
+        serverPrefixes,
       ),
     );
   }

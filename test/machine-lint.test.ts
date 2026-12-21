@@ -261,5 +261,24 @@ describe("machineLint effects and nested states", () => {
     }
     expect(lint(bad as never, new Set())).toContain('"invalidKey" — outside the #Action subset')
   })
+
+  it("accepts guard names containing the SQL/PostgREST keyword limit", () => {
+    for (const guard of ["limit", "within-limit", "over_limit"]) {
+      const m = {
+        field: "phase",
+        initial: "idle",
+        states: {
+          idle: {
+            on: {
+              submit: [{ guard, target: "done" }, { target: "idle" }],
+            },
+          },
+          done: { type: "final" },
+        },
+      }
+      expect(machineShape(m).refs).toEqual([guard])
+      expect(lint(m, new Set([guard]))).toBe(null)
+    }
+  })
 })
 

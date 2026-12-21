@@ -127,3 +127,20 @@ Deno.test("native screen command needs an owned button and a matching machine ev
   assertEquals(findings('command="close" commandfor="another"', "archive").some(f => f.message.includes("distinct static source")), true);
   assertEquals(findings("", "other").some(f => f.message.includes("command-other")), true);
 });
+
+Deno.test("markup allows /blobs/ links only when blobs capability is enabled in shell.json", async () => {
+  const { checkApp } = await import("../check-markup.ts");
+  const directory = await Deno.makeTempDir();
+  const app = new URL(`file://${directory}/`);
+  const screen = "shell/screens/files.html";
+  try {
+    await Deno.mkdir(new URL("shell/screens/", app), { recursive: true });
+    await Deno.writeTextFile(new URL(screen, app), '<a href="/blobs/mecha-objects/{key}" download>Download</a>');
+    await Deno.writeTextFile(new URL("shell/shell.json", app), JSON.stringify({ blobs: false, schema: {}, routes: [{ path: "/files", screen: "files", files: { html: screen } }] }));
+    assertEquals((await checkApp(app)).findings.length, 1);
+    await Deno.writeTextFile(new URL("shell/shell.json", app), JSON.stringify({ blobs: true, schema: {}, routes: [{ path: "/files", screen: "files", files: { html: screen } }] }));
+    assertEquals((await checkApp(app)).findings, []);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});

@@ -693,6 +693,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const flagListeners = new Set();
   const visitorWaiters = new Set();
   const notifySessionAvailable = () => {
+    ensureGroupSubscriptions();
     for (const wake of flagListeners) wake();
     for (const wake of [...visitorWaiters]) {
       visitorWaiters.delete(wake);
@@ -921,6 +922,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // unsynced collection is empty, not authoritative.
   async function wholeCollection(table, site) {
     whole(table, site);
+    if (access[table]?.scope === "group") ensureGroupSubscriptions();
     await client.ready;
     const c = client.collections[table];
     if (c === undefined) throw new Error(`${site} reads ${table}, which has no collection`);
@@ -939,6 +941,22 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       waitingForFlags = undefined;
     }
   }, { includeInitialState: false }) : undefined;
+  // Membership rows can change outside this tab; keep synced `scope: "group"`
+  // shapes live while signed in instead of holding an unsubscribed snapshot.
+  const groupTables = Object.entries(access)
+    .filter(([t, a]) => a?.scope === "group" && local[t] === undefined && !requestOnly(t) && !lazy(t) && client.collections[t] !== undefined)
+    .map(([t]) => t);
+  const groupSubscriptions = new Map();
+  function ensureGroupSubscriptions() {
+    if (cfg.keepReads === false || userId() == null || (currentSession() === null && !pendingSession)) return;
+    const deferred = deferPrivateReads();
+    for (const t of groupTables) {
+      if (groupSubscriptions.has(t)) continue;
+      if (deferred && !canReadWithoutSessionRequest(t)) continue;
+      groupSubscriptions.set(t, client.collections[t].subscribeChanges(() => {}, { includeInitialState: false }));
+    }
+  }
+  ensureGroupSubscriptions();
   async function waitForFlags(signal) {
     if (!liveFlags) return;
     const lifetime = signal ? AbortSignal.any([signal, flagsClosed.signal]) : flagsClosed.signal;
@@ -1168,7 +1186,21 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     const rowsFor = async (edge, produced, name) => {
       // An edge from the origin reads the rows addressed to this subject, and
       // with nobody signed in there is none to address.
-      if (edge.from === "$origin" && userId() == null) return [];
+      if (edge.from === "$origin") {
+        const subject = userId();
+        if (subject == null) return [];
+        ensureGroupSubscriptions();
+        if (local[edge.table] === undefined && globalThis.navigator?.onLine !== false) {
+          const want = String(subject);
+          const at = `$origin ${edge.table} ${edge.key} ${want}`;
+          let rows = edgeIndex.get(at);
+          if (rows === undefined) {
+            rows = await readServer(edge.table, null, { filter: `${edge.key}=eq.${encodeURIComponent(want)}`, confirmed: true });
+            edgeIndex.set(at, rows);
+          }
+          return rows;
+        }
+      }
       const want = String(edge.from === "$origin" ? userId() : produced[edge.from]);
       // The rows an edge reaches are asked of the server where the tab does
       // not hold their table whole: what it holds in part is not all of them.
@@ -3566,6 +3598,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     async close() {
       flagsClosed.abort();
       if (flagSubscription) stopper(flagSubscription)();
+      for (const sub of groupSubscriptions.values()) stopper(sub)();
+      groupSubscriptions.clear();
       if (liveFlags) {
         globalThis.removeEventListener?.("offline", disconnected);
         flags?.close();

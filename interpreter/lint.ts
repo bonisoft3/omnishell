@@ -1760,13 +1760,19 @@ const holesOf = (pattern: string, { required = false } = {}): string[] =>
  *
  * An in-page fragment (`href="#top"`), an external URL — absolute or
  * protocol-relative, whose `//host` is another origin rather than a path of
- * this one — `mailto:` and `tel:` address something other than a route and stay
- * legal.
+ * this one — `mailto:` and `tel:`, and enabled non-route origin endpoints in
+ * `serverRoutes` / `serverPrefixes` (such as `/blobs/` when blobs are enabled)
+ * stay legal unless an app route declares that exact path.
  *
  * Only the FIRST segment of a pattern is translated, so the authored pattern
  * answers for the holes in every locale and this rule needs no catalogue.
  */
-export function linkLint(html: string, routes: LinkRoute[], serverRoutes: ReadonlySet<string> = new Set()): string[] {
+export function linkLint(
+  html: string,
+  routes: LinkRoute[],
+  serverRoutes: ReadonlySet<string> = new Set(),
+  serverPrefixes: readonly string[] = [],
+): string[] {
   const out: string[] = [];
   const byScreen = new Map(routes.map((r) => [r.screen, r]));
   const stripped = strip(html);
@@ -1777,8 +1783,9 @@ export function linkLint(html: string, routes: LinkRoute[], serverRoutes: Readon
     const href = attr("href");
     // One leading slash is a path of this origin; two are an authority, so
     // "//cdn.example.test/x" is somebody else's site written without a scheme.
+    const allowedServerPath = serverRoutes.has(href ?? "") || serverPrefixes.some((p) => (href ?? "").startsWith(p));
     if (href !== undefined && ((href.startsWith("/") && !href.startsWith("//")) || href.startsWith("#/")) &&
-      (!serverRoutes.has(href) || routes.some((r) => r.path === href))) {
+      (!allowedServerPath || routes.some((r) => r.path === href))) {
       out.push(
         `<${tag.toLowerCase()} href="${href}"> writes an internal path by hand: a route has one address per ` +
           `locale, so name it with data-route and let the binder compose the href`,

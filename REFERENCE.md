@@ -291,6 +291,11 @@ from the route table and the page's locale (`routeHref`,
 | `data-locale="<tag>"` | address the link in that locale instead of the page's — a language switcher is the same link in another locale |
 | `data-locale-current` | on a link naming a locale, `aria-current` (the attribute's value, or `page`) when that locale is the page's |
 
+Blob downloads served at the origin (`capabilities.blobs: true`) use
+`href="/blobs/mecha-objects/{key}"` rather than a relative path, which resolves
+against the page's `<base href="/shell/">`. `check markup` admits `/blobs/`
+links whenever `blobs` is enabled in `.pronto/shell/index.json`.
+
 Set `<html data-home="scores">` in an entry to serve the `scores` screen at
 `/` and each locale root. Hosts can share a shell config and choose a different
 home in each entry. The browser, prerenderer and request renderers read the same

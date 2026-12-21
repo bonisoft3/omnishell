@@ -463,3 +463,228 @@ Deno.test({
     });
   },
 });
+
+const PAYER_ORIGIN = `({ context, event }) => context.rows.member.some((m) => m.group_id === "payers");\n`;
+
+function groupServer(initialMembers = []) {
+  const members = [...initialMembers];
+  const payments = [];
+  let offset = members.length;
+  let subscribed = false;
+  let unsubscribed = false;
+  let authMintCount = 0;
+  let crudMemberCount = 0;
+  const fetch = (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname === "/app/shell/validations/payer.js") return Promise.resolve(new Response(PAYER_ORIGIN));
+    if (u.pathname === "/auth/shape") {
+      authMintCount++;
+      return Promise.resolve(Response.json({ token: "shape-t", where: "user_id = 'u1'", expires_in: 900 }));
+    }
+    if (u.pathname === "/electric/v1/shape") {
+      subscribed = true;
+      const isLive = u.searchParams.get("live") === "true";
+      if (isLive) {
+        return new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          const onAbort = () => {
+            unsubscribed = true;
+            reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+          };
+          if (signal?.aborted) return onAbort();
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+      const msgs = [
+        ...members.map((m) => ({
+          key: `"public"."member"/"${m.id}"`,
+          value: m,
+          headers: { operation: "insert", relation: ["public", "member"] },
+        })),
+        { headers: { control: "up-to-date", global_last_seen_lsn: String(offset) } },
+      ];
+      return Promise.resolve(new Response(JSON.stringify(msgs), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "electric-handle": "h-member",
+          "electric-offset": `0_${offset}`,
+          "electric-schema": JSON.stringify({ id: { type: "text" }, group_id: { type: "text" }, user_id: { type: "text" } }),
+          "electric-cursor": String(offset),
+        },
+      }));
+    }
+    if (u.pathname === "/crud/member") {
+      crudMemberCount++;
+      const want = u.searchParams.get("user_id")?.replace(/^eq\./, "");
+      return Promise.resolve(Response.json(members.filter((m) => m.user_id === want)));
+    }
+    if (u.pathname === "/crud/payment" && init.method === "POST") {
+      const body = JSON.parse(init.body);
+      payments.push(...(Array.isArray(body) ? body : [body]));
+      return Promise.resolve(Response.json(body));
+    }
+    return Promise.reject(new Error(`unexpected fetch ${u}`));
+  };
+  return {
+    fetch,
+    members,
+    payments,
+    get subscribed() { return subscribed; },
+    get unsubscribed() { return unsubscribed; },
+    get authMintCount() { return authMintCount; },
+    get crudMemberCount() { return crudMemberCount; },
+  };
+}
+
+function groupConfig() {
+  return {
+    carriers: FIXTURE_CARRIERS,
+    appBase: "http://localhost/app/",
+    tables: ["member"],
+    local: { payment: "tab" },
+    access: { member: { scope: "group", group: "group_id", user: "user_id" } },
+    schema: {
+      member: {
+        durability: "live",
+        fields: [
+          { name: "id", type: "string", pk: true },
+          { name: "group_id", type: "string" },
+          { name: "user_id", type: "string" },
+        ],
+      },
+      payment: {
+        durability: "tab",
+        fields: [
+          { name: "id", type: "string", pk: true },
+          { name: "amount", type: "int32" },
+        ],
+      },
+    },
+    validations: {
+      payment: {
+        payer: {
+          src: "shell/validations/payer.js",
+          on: ["insert"],
+          order: { insert: [0, 0] },
+          edges: [{ table: "member", key: "user_id", from: "$origin" }],
+        },
+      },
+    },
+  };
+}
+
+Deno.test({
+  name: "origin validation reads live server group changes without reloading the store",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
+    const srv = groupServer([]);
+    const online = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    try {
+      await withBrowser({ fetch: srv.fetch, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
+        const store = createStore("http://localhost", groupConfig());
+        try {
+          const denied = await refusal(store.add("payment", [{ id: "p1", amount: 10 }]));
+          assert(denied?.validation === "payer", `expected payer refusal before membership, got ${denied?.message}`);
+
+          // Server adds group membership while the store stays open.
+          srv.members.push({ id: "m1", group_id: "payers", user_id: "u1" });
+          const allowed = await refusal(store.add("payment", [{ id: "p1", amount: 10 }]));
+          assert(allowed === null, `expected write to succeed once user joined group, got ${allowed?.message}`);
+        } finally {
+          await store.close();
+        }
+      });
+    } finally {
+      if (online) Object.defineProperty(navigator, "onLine", online);
+      else delete navigator.onLine;
+    }
+  },
+});
+
+Deno.test({
+  name: "synced scope: group collection stays live-subscribed while signed in and unsubscribes on close",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
+    const srv = groupServer([{ id: "m1", group_id: "payers", user_id: "u1" }]);
+    const online = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    try {
+      await withBrowser({ fetch: srv.fetch, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
+        const store = createStore("http://localhost", groupConfig());
+        await until(() => srv.subscribed, "group shape started syncing at boot");
+        const allowed = await refusal(store.add("payment", [{ id: "p1", amount: 10 }]));
+        assert(allowed === null, `offline write should see synced group membership, got ${allowed?.message}`);
+        await store.close();
+        assert(srv.authMintCount >= 1 && srv.unsubscribed, "store.close() unsubscribed the group shape");
+      });
+    } finally {
+      if (online) Object.defineProperty(navigator, "onLine", online);
+      else delete navigator.onLine;
+    }
+  },
+});
+
+Deno.test({
+  name: "origin validation reuses confirmed server reads within a batch and refreshes between writes",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
+    const srv = groupServer([{ id: "m1", group_id: "payers", user_id: "u1" }]);
+    const online = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    try {
+      await withBrowser({ fetch: srv.fetch, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
+        const store = createStore("http://localhost", groupConfig());
+        try {
+          const first = await refusal(store.add("payment", [
+            { id: "p1", amount: 10 },
+            { id: "p2", amount: 20 },
+            { id: "p3", amount: 30 },
+          ]));
+          assert(first === null, `expected batch write to succeed, got ${first?.message}`);
+          assert(srv.crudMemberCount === 1, `expected 1 confirmed member fetch for 3-row batch, got ${srv.crudMemberCount}`);
+
+          srv.members.length = 0;
+          const second = await refusal(store.add("payment", [{ id: "p4", amount: 40 }]));
+          assert(second?.validation === "payer", `expected payer refusal after membership removal, got ${second?.message}`);
+          assert(srv.crudMemberCount === 2, `expected fresh confirmed member fetch on next write, got ${srv.crudMemberCount}`);
+        } finally {
+          await store.close();
+        }
+      });
+    } finally {
+      if (online) Object.defineProperty(navigator, "onLine", online);
+      else delete navigator.onLine;
+    }
+  },
+});
+
+Deno.test({
+  name: "ensureGroupSubscriptions respects deferred private reads on public-checkpoint boots",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("https://cdn.jsdelivr.net/npm/ses@2.3.0/dist/ses.umd.min.js");
+    const srv = groupServer([{ id: "m1", group_id: "payers", user_id: "u1" }]);
+    await withBrowser({ fetch: srv.fetch, storage: { "pronto-token": { token: "t", user: { id: "u1" } } } }, async (createStore) => {
+      const store = createStore("http://localhost", {
+        ...groupConfig(),
+        publicCheckpoint: { entries: [] },
+      });
+      try {
+        await store.ready;
+        await new Promise((r) => setTimeout(r, 20));
+        assert(!srv.subscribed && srv.authMintCount === 0, "private group shape must stay deferred under publicCheckpoint");
+      } finally {
+        await store.close();
+      }
+    });
+  },
+});
