@@ -2924,13 +2924,18 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     let edits = 0;
     const values = async () => {
       const ctx = wiring().getCtx();
+      const entity = form.dataset.entity;
+      const isTypedColumn = (name) => {
+        const type = cfg.schema?.[entity]?.fields?.find((f) => f.name === name)?.type;
+        return type !== undefined && type !== "string" && type !== "text";
+      };
       const out = {};
       for (const input of rendererElements(form, "[name]")) {
         const adapter = adapterOf(input, screenCtx);
         if (input.type === "radio") {
           // A radio group shares one name; only the checked member speaks
           // (iterating all would leave the last radio's value).
-          if (input.checked) out[input.name] = input.value;
+          if (input.checked) out[input.name] = input.value === "" && isTypedColumn(input.name) ? null : input.value;
         } else if (input === picker) {
           if (image()) out[input.name] = image();
         } else if (input.hasAttribute("data-file-caption") && image?.() && !input.value.trim()) {
@@ -2965,7 +2970,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // and nothing to wait for. The modules and the zone are the screen's
           // — a form's own ctx carries the row it writes, and nothing else.
           out[input.name] = input.value === "" ? null : adapter.parse(input.value, { zone: screenCtx.timeZone, locale: localeOf(screenCtx) });
-        } else out[input.name] = input.value === null ? null : input.value.trim();
+        } else {
+          const value = input.value === null ? null : input.value.trim();
+          out[input.name] = value === "" && isTypedColumn(input.name) ? null : value;
+        }
       }
       return out;
     };
