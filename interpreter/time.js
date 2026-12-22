@@ -1,6 +1,6 @@
 // A manual advance delivers the waits already owed, once. Work those waits
 // starts can arm another deadline; the driver observes it before advancing again.
-export function createTime({ manual = false, epoch = Date.now() } = {}) {
+export function createTime({ manual = false, epoch = Date.now(), progress = () => {} } = {}) {
   if (!Number.isFinite(epoch)) throw new Error("Invalid clock epoch");
   let instant = epoch;
   const pending = new Set();
@@ -15,7 +15,10 @@ export function createTime({ manual = false, epoch = Date.now() } = {}) {
       if (label?.kind === undefined) throw new Error(`a held wait of ${ms}ms names no kind`);
       const wait = { at: instant + ms, fire, label };
       pending.add(wait);
-      return () => pending.delete(wait);
+      progress();
+      return () => {
+        if (pending.delete(wait)) progress();
+      };
     },
   };
   const clock = {
@@ -28,6 +31,7 @@ export function createTime({ manual = false, epoch = Date.now() } = {}) {
         pending.delete(wait);
         wait.fire();
       }
+      progress();
       return pending.size;
     },
     due: () => [...pending].map(wait => ({ in: wait.at - instant, label: wait.label })).sort((a, b) => a.in - b.in),

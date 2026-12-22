@@ -37,3 +37,15 @@ Deno.test("manual time honors cancellation during delivery and refuses invalid t
   expect(fired).toBe(false);
   expect(clock.due()).toEqual([]);
 });
+
+Deno.test("manual wait changes wake a driver even without a rendered update", () => {
+  const observed: number[][] = [];
+  const progress = () => observed.push(clock.due().map(wait => wait.in));
+  const { clock, time } = createTime({ manual: true, progress });
+  const cancel = time.after(50, () => {}, { kind: "first" });
+  time.after(80, () => {}, { kind: "second" });
+  cancel();
+  cancel();
+  clock.advance(80);
+  expect(observed).toEqual([[50], [50, 80], [80], []]);
+});

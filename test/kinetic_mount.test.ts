@@ -2,7 +2,7 @@
 // presenter that draws nothing and the terminal's own input mappers: what the
 // row hands in (seed, input, clock) and what the race hands out (milestones,
 // menu presses) as events on the mount.
-import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { kineticChild } from "../interpreter/kinetic-mount.js";
 import { ProgramError } from "../interpreter/fragment.js";
 import { createKineticInput } from "../interpreter/kinetic.js";
@@ -431,4 +431,29 @@ Deno.test("an online race uses dynamic ICE servers from /rtc-ice when available"
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+Deno.test("kinetic waits distinguish a committed tick from a draw and expire with the race", async () => {
+  const { child } = mount();
+  child.update({ seed: "7", laps: "3", input: "car", clock: "hold" });
+  const signal = AbortSignal.timeout(1000);
+  const tick = child.whenTick(1, signal);
+  let drawn = false;
+  const draw = child.whenDrawn(child.frames + 1, signal).then(() => drawn = true);
+  child.host.stepTick({ up: false }, { render: false });
+  await tick;
+  assert(!drawn);
+  child.host.stepTick();
+  await draw;
+  await child.whenDrawn(child.frames, signal);
+  const controller = new AbortController();
+  const aborted = child.whenTick(3, controller.signal);
+  controller.abort(new Error("deadline"));
+  await assertRejects(() => aborted, Error, "deadline");
+  const replaced = child.whenTick(3, signal);
+  child.update({ seed: "8", laps: "3", input: "car", clock: "hold" });
+  await assertRejects(() => replaced, Error, "race replaced");
+  const stopped = child.whenDrawn(child.frames + 1, signal);
+  child.destroy();
+  await assertRejects(() => stopped, Error, "child destroyed");
 });

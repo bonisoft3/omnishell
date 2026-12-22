@@ -2604,9 +2604,13 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     let batch = [];
     let unattributed = false;
     let cancel;
-    const wake = () => {
+    // Even a discarded wake can be the last work a browser driver is waiting on.
+    const unschedule = () => {
       cancel?.();
-      notifications.delete(wake);
+      if (notifications.delete(wake) && !notifications.size) globalThis.__prontoProgress?.dispatchEvent(new Event("change"));
+    };
+    const wake = () => {
+      unschedule();
       if (stopped || (batch.length === 0 && !unattributed)) return;
       if (holding()) return;
       const changes = unattributed ? undefined : batch;
@@ -2642,13 +2646,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       discard: () => {
         batch = [];
         unattributed = false;
-        cancel?.();
-        notifications.delete(wake);
+        unschedule();
       },
       stop: () => {
         stopped = true;
-        cancel?.();
-        notifications.delete(wake);
+        unschedule();
       },
     };
   }

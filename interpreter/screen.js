@@ -300,7 +300,10 @@ if (TEMPO > 1 && typeof globalThis.document?.addEventListener === "function") {
 // lands there.
 const MANUAL = params.get("clock") === "manual";
 const epoch = params.get("epoch");
-const { time, clock } = createTime({ manual: MANUAL, epoch: epoch === null ? Date.now() : Date.parse(epoch) });
+// A browser driver can subscribe before reading __prontoBusy. Completing
+// a write, discarding a store wake or arming a delay need not touch the DOM.
+const progress = () => globalThis.__prontoProgress?.dispatchEvent(new Event("change"));
+const { time, clock } = createTime({ manual: MANUAL, epoch: epoch === null ? Date.now() : Date.parse(epoch), progress });
 
 // How much the terminal still has in flight, for a driver outside the page.
 //
@@ -2135,6 +2138,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       work.delete(tracked);
       inFlight.set(store, inFlight.get(store) - 1);
       share.count -= 1;
+      if (!share.count) progress();
     };
     const tracked = promise.then((value) => {
       done();
@@ -2608,6 +2612,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           get host() {
             return child?.host;
           },
+          whenDrawn: (target, signal) => child.whenDrawn(target, signal),
+          whenTick: (target, signal) => child.whenTick(target, signal),
           get frames() {
             return child?.frames ?? 0;
           },
@@ -5631,6 +5637,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     if (held === "stopped") return;
     held = "stopped";
     mounts.delete(share);
+    if (share.count) progress();
     releaseNamedReads();
     const errors = [];
     for (const stop of [...regions.map(r => () => r.stop()), ...cleanups.splice(0)]) {
@@ -5798,6 +5805,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       if (!preservePresentation) hostDom.stop();
       if (held !== "shown") return;
       held = "paused";
+      if (share.count) progress();
       for (const r of regions) r.pause();
       releaseNamedReads();
       return Promise.allSettled([...mutationWrites]);

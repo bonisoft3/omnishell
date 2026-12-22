@@ -321,18 +321,27 @@ describe("a screen's present work", () => {
   })
 
   it("reports a held screen's unfinished write only while it is shown", async () => {
-    // A screen held for a back press is not the one the driver is reading.
     const app = await boot(withForm())
+    const scope = globalThis as typeof globalThis & { __prontoProgress?: EventTarget }
+    const saved = scope.__prontoProgress
+    const progress = scope.__prontoProgress = new EventTarget()
     try {
       await app.handle.settle()
       app.store.add = () => new Promise(() => {})
       submit(app.document)
       expect(busy().regions).toBeGreaterThan(0)
-      await app.handle.pause()
+      let settled = false
+      progress.addEventListener("change", () => { settled = busy().regions === 0 })
+      await app.handle.pause({ preservePresentation: true })
+      expect(settled).toBe(true)
       expect(busy().regions).toBe(0)
       await Promise.race([app.handle.resume(), new Promise((r) => setTimeout(r, 50))])
       expect(busy().regions).toBeGreaterThan(0)
-    } finally { app.stop() }
+    } finally {
+      if (saved) scope.__prontoProgress = saved
+      else delete scope.__prontoProgress
+      app.stop()
+    }
     expect(busy().regions).toBe(0)
   })
 

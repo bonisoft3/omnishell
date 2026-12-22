@@ -65,6 +65,32 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   let props = {};
   let race = null;
   let frames = 0;
+  // A single render can commit several ticks, and playback can draw without
+  // advancing the local race. Drivers subscribe to the counter they need.
+  const draws = new Set();
+  const ticks = new Set();
+  const reach = (pending, value, error = undefined) => {
+    for (const wait of pending) {
+      if (error || value >= wait.target) wait.finish(error);
+    }
+  };
+  const when = (pending, current, target, signal) => new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    if (disposed) throw new Error("kinetic child destroyed");
+    if (current >= target) return resolve();
+    const abort = () => wait.finish(signal.reason ?? new Error("kinetic wait aborted"));
+    const wait = {
+      target,
+      finish(error) {
+        pending.delete(wait);
+        signal.removeEventListener("abort", abort);
+        if (error !== undefined) reject(error);
+        else resolve();
+      },
+    };
+    pending.add(wait);
+    signal.addEventListener("abort", abort, { once: true });
+  });
   let holding = false;
   let disposed = false;
   // The duel raced over a channel, while the row races one.
@@ -130,7 +156,8 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const render = (prev, curr, alpha, frame, historical) => {
     presenter.frame({ frame, state: view(curr ?? prev), prev: view(prev), alpha, historical, levels: sound ? sound.levels() : [] });
     frames++;
-    if (frames > 1 && presenter.reading === 0) el.dataset.kineticReady = "";
+    if (draws.size) reach(draws, frames);
+    if (frames > 1 && presenter.reading === 0 && el.dataset.kineticReady === undefined) el.dataset.kineticReady = "";
   };
   const host = createKineticHost({
     engine,
@@ -155,7 +182,10 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       }
       return hotseat() ? seats.map((seat) => engine.commandOf(seat.poll())) : engine.commandOf(car.poll());
     },
-    onCommit: (state) => committed(state, () => host.pause()),
+    onCommit: (state, tick) => {
+      committed(state, () => host.pause());
+      if (ticks.size) reach(ticks, tick);
+    },
     onRender: render,
   });
 
@@ -332,6 +362,8 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
 
   return {
     host,
+    whenDrawn: (target, signal) => when(draws, frames, target, signal),
+    whenTick: (target, signal) => when(ticks, host.getCurrentTick(), target, signal),
     get frames() {
       return frames;
     },
@@ -351,6 +383,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
         race = Number(next.seed);
         if (!Number.isInteger(race)) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: seed ${JSON.stringify(next.seed)} is no integer`);
         leave();
+        if (ticks.size) reach(ticks, 0, new Error("kinetic race replaced"));
         host.reset(race, engine.optionsOf(next));
         // The grid stands drawn until the session takes its first frame.
         if (next.mode === "online") duel = goOnline(race);
@@ -365,6 +398,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     },
     destroy() {
       disposed = true;
+      for (const pending of [draws, ticks]) reach(pending, 0, new Error("kinetic child destroyed"));
       stopReplay();
       leave();
       untick(polling);
