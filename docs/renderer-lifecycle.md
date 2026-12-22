@@ -20,7 +20,7 @@ integration supplies simulator ports and its CA. The checks are ordinary failing
 gates, not release-time optimizer work. Golaberto asserts bounded nested goal
 fanout; Truco requires both visible presentation and a contentful-paint event.
 Polyrepo adoption requires pinning an Omnishell release containing these test
-entrypoints, just as other `#Harness` consumers require their installed harness.
+entrypoints, like other `#ScreenBattery` consumers.
 This branch's monorepo override supplies them; no tool release is published here.
 
 Data settlement, visible presentation and document cache admission are separate
