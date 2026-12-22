@@ -43,8 +43,14 @@ listener stays up for the client's idle grace (`shapeIdleMs`, 5 s), so the
 next screen's reads find their streams caught up. A `server` entity read
 alone has no stream: a region mounting on it asks again once, and this tab's
 writes to it drop the answer. A table named in `data-reads` or `data-read-*`
-and in no input above re-runs the region over the answer held; a tab table
-can never move what the server returns.
+that is not browser-local (`tab` or `device`) is an input of the server read:
+its invalidation stream counts in the held answer's stamp, its changes
+invalidate served copies, and this tab's writes to it drop the held answer —
+including when the base table is `server`. Binding a `server` or `synced`
+table is the supported way to declare that dependency (views, computed
+columns, or commands whose effects land in another table). A browser-local
+(`tab` or `device`) bound table can never move what the server returns and
+keeps re-running the region over the answer held with no request.
 Grant families retain their authorized collection union, since their visibility
 already requires that state. Each wake re-reads and [[screen-updates#When data changes|patches by key]].
 

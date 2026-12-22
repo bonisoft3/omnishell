@@ -4647,6 +4647,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const order = region.dataset.order === undefined ? undefined : parseOrder(region.dataset.order, table);
     if (region.dataset.order) opts.order = orderOf(order, ctx, table);
     if (templates.length === 0) opts.singleton = true;
+    const dependencies = new Set([
+      ...(region.dataset.reads ?? "").split(",").map((table) => table.trim()).filter(Boolean),
+      ...[...region.attributes].filter((attr) => attr.name.startsWith("data-read-"))
+        .map((attr) => parseReadSpec(attr.value).table),
+    ]);
+    if (dependencies.size) opts.reads = [...dependencies];
     // The machine is the writer of the initial fact: without data-empty-row a
     // singleton machine region binds a row synthesized from the filter's
     // equalities — facts about any row this region can ever show — plus
@@ -5576,11 +5582,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       if (!wasRunning) refreshes.set(region, pass);
       return pass;
     };
-    const dependencies = new Set([
-      ...(region.dataset.reads ?? "").split(",").map((table) => table.trim()).filter(Boolean),
-      ...[...region.attributes].filter((attr) => attr.name.startsWith("data-read-"))
-        .map((attr) => parseReadSpec(attr.value).table),
-    ]);
     for (const dependency of dependencies) {
       const readers = derived.get(dependency) ?? new Set();
       readers.add(guarded);
@@ -5592,7 +5593,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     };
     const subOpts = {
       ...opts,
-      ...(dependencies.size ? { reads: [...dependencies] } : {}),
       onError(err) {
         failed(err);
         report(err);

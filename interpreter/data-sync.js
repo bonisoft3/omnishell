@@ -2091,28 +2091,78 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (keepsReads) keep(recalled, key, { rows, tables: readDeps(table, opts) });
     return rows;
   }
-  const readDeps = (table, opts) => new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table), ...foldSourceOf(table)]);
-  // Where the streams of a server answer's inputs stood, or null while one of
-  // them is not caught up. An answer taken at a stamp still equal to the
-  // streams' is current: nothing that can move it has been reported since.
-  // A request-only input read alone has no stream: this tab's own writes to
-  // it forget the answer, and a region mounting on it asks again (subscribe).
-  // Embedded in a streamed read, it has one, which counts as any other.
-  const stampOf = (tables) => {
-    const at = [];
-    for (const t of tables) {
-      if (local[t] !== undefined) continue;
-      const epoch = client.invalidationEpoch(t);
-      if (epoch === null && requestOnly(t)) {
-        at.push(`${t}:-`);
-        continue;
+  const isBoundServerDep = (t) => local[t] === undefined && !interactions.has(t) && !(cfg.flags && t === "flags");
+  // Non-local tables bound by live subscriptions on each memo key, ref-counted
+  // so retiring a reader drops its bound inputs from shared server answers.
+  const activeBoundReads = new Map();
+  const retainBoundReads = (key, tables) => {
+    if (tables.length === 0) return () => {};
+    let counts = activeBoundReads.get(key);
+    if (counts === undefined) activeBoundReads.set(key, counts = new Map());
+    for (const t of tables) counts.set(t, (counts.get(t) ?? 0) + 1);
+    return () => {
+      const live = activeBoundReads.get(key);
+      if (live === undefined) return;
+      const retired = [];
+      for (const t of tables) {
+        const next = (live.get(t) ?? 1) - 1;
+        if (next <= 0) {
+          live.delete(t);
+          retired.push(t);
+        } else live.set(t, next);
       }
-      if (epoch === null) return null;
-      at.push(epoch);
-    }
-    return at.join(",");
+      if (live.size === 0) activeBoundReads.delete(key);
+      const held = answered.get(key);
+      if (held && retired.length > 0) {
+        for (const t of retired) {
+          if (!held.baseTables?.has(t)) {
+            held.tables.delete(t);
+            held.stamps?.delete(t);
+          }
+        }
+      }
+    };
   };
-  const current = (held) => held.seen !== null && held.seen === stampOf(held.tables);
+  const activeBoundOf = (key) => activeBoundReads.get(key)?.keys() ?? [];
+  const readDeps = (table, opts) => new Set([
+    table,
+    ...embedDeps(opts.select, table, cfg.schema),
+    ...accessDeps(table),
+    ...foldSourceOf(table),
+    ...(opts.reads ?? []).filter(isBoundServerDep),
+  ]);
+  // Where one input's invalidation stream stood, or null while it is not
+  // caught up. A request-only read opens no remote streams for its bound
+  // `opts.reads` inputs, so those carry `${t}:-` when unstreamed; an embedded
+  // synced table in `baseTables` still returns null so stale-while-revalidate
+  // refreshes it.
+  const stampFor = (t, baseTables) => {
+    if (local[t] !== undefined) return undefined;
+    const epoch = client.invalidationEpoch(t);
+    const baseTable = baseTables.values().next().value;
+    if (epoch === null && (requestOnly(t) || (requestOnly(baseTable) && !baseTables.has(t)))) return `${t}:-`;
+    return epoch;
+  };
+  const stampsOf = (tables, baseTables = tables) => {
+    const stamps = new Map();
+    for (const t of tables) {
+      const stamp = stampFor(t, baseTables);
+      if (stamp === undefined) continue;
+      if (stamp === null) return null;
+      stamps.set(t, stamp);
+    }
+    return stamps;
+  };
+  const current = (held, tables = held.tables) => {
+    if (held.stamps === null) return false;
+    const baseTables = held.baseTables ?? tables;
+    for (const t of tables) {
+      const stamp = stampFor(t, baseTables);
+      if (stamp === undefined) continue;
+      if (stamp === null || !held.stamps.has(t) || held.stamps.get(t) !== stamp) return false;
+    }
+    return true;
+  };
   // One spelling per address, the one a carried read is recorded under
   // (readKey): search() writes a query as the program stated it, a recorded
   // one is URL-serialized, and a non-ASCII value spells the two differently.
@@ -2147,10 +2197,16 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     clearAllServed();
     for (const entry of answered.values()) entry.servedAt = null;
   }
-  function refresh(key, url, held) {
-    if (held.refreshing) return;
+  function refresh(key, url, held, tables = held.tables) {
+    if (held.refreshing) {
+      held.pendingRefresh = true;
+      return;
+    }
     dropHeldServed(url);
-    held.seen = stampOf(held.tables);
+    const active = new Set([...(held.baseTables ?? []), ...tables, ...activeBoundOf(key)]);
+    held.tables = active;
+    held.stamps = stampsOf(active, held.baseTables ?? active);
+    held.pendingRefresh = false;
     held.refreshing = fetchServer(url).then(({ body }) => {
       if (answered.get(key) !== held || unchanged(url, body, held.body)) return;
       held.body = body;
@@ -2159,7 +2215,17 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // Resolved, not dropped: the rows on show stay as they were read, and
       // the next read asks the door and meets the failure itself.
       if (answered.get(key) === held) answered.delete(key);
-    }).finally(() => { held.refreshing = null; });
+    }).finally(() => {
+      const pending = held.pendingRefresh;
+      held.refreshing = null;
+      held.pendingRefresh = false;
+      if (!pending || answered.get(key) !== held) return;
+      // Reconstruct from surviving readers and only follow up while streams are ready.
+      const next = new Set([...(held.baseTables ?? held.tables), ...activeBoundOf(key)]);
+      if (stampsOf(next, held.baseTables ?? next) !== null && !current(held, next)) {
+        refresh(key, url, held, next);
+      }
+    });
   }
 
   let activeSeed = null;
@@ -2246,7 +2312,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
         pageReads.set(readKey(address, at), body);
         if (globalThis.location?.href === at) answered.delete(key);
       } else if (!answered.has(key)) {
-        keep(answered, key, { body, tables, refreshing: null, servedAt: null, seen: null });
+        keep(answered, key, { body, tables, baseTables: tables, refreshing: null, pendingRefresh: false, servedAt: null, stamps: null });
       }
       notifySeeded(key);
     }
@@ -2295,19 +2361,40 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       return (await withSignal(fetchServer(url), signal)).rows;
     }
     // Each answer is its own copy: a reader may sort or edit what it is given.
+    const baseTables = readDeps(table, { ...opts, reads: [] });
+    const beforeBound = new Set(activeBoundOf(key));
+    const tables = new Set([...readDeps(table, opts), ...beforeBound]);
     if (held !== undefined && (!fromServed || isServedAtPage(held.servedAt))) {
-      if (!current(held) && (requestOnly(table) || !isServedAtPage(held.servedAt))) {
-        refresh(key, url, held);
+      if (!current(held, tables) && (requestOnly(table) || !isServedAtPage(held.servedAt))) {
+        refresh(key, url, held, tables);
       }
       return JSON.parse(held.body);
     }
     const at = fromServed ? globalThis.location?.href ?? null : null;
-    const tables = readDeps(table, opts);
     const before = generations(tables);
     // A document's answer was drawn before this tab's streams began.
-    const seen = fromServed ? null : stampOf(tables);
+    const stamps = fromServed ? null : stampsOf(tables, baseTables);
     const { rows, body } = await withSignal(fetchServer(url), signal);
-    if (generations(tables) === before) keep(answered, key, { body, tables, refreshing: null, servedAt: at, seen });
+    if (generations(tables) === before) {
+      const prev = answered.get(key);
+      const liveBound = new Set(activeBoundOf(key));
+      const mergedTables = new Set([
+        ...baseTables,
+        ...liveBound,
+        ...(opts.reads ?? []).filter((t) => isBoundServerDep(t) && (!beforeBound.has(t) || liveBound.has(t))),
+      ]);
+      if (prev && prev.servedAt === null && at === null) {
+        for (const t of prev.tables) mergedTables.add(t);
+      }
+      if (stamps !== null) {
+        for (const t of beforeBound) {
+          if (!liveBound.has(t) && !mergedTables.has(t)) stamps.delete(t);
+        }
+      }
+      // Keep only stamps observed by this response: borrowing prev.stamps
+      // could certify an older body as current for a bound dependency.
+      keep(answered, key, { body, tables: mergedTables, baseTables, refreshing: null, pendingRefresh: false, servedAt: at, stamps });
+    }
     return rows;
   }
 
@@ -2689,6 +2776,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       };
     }
     const readDeps = [...new Set(opts.reads ?? [])].filter((t) => t !== table);
+    const boundReadDeps = readDeps.filter(isBoundServerDep);
     const syncedReadDeps = readDeps.filter((t) => !requestOnly(t));
     // Local controls can change a query address, not the server's answer at
     // that address. Embedded and declared remote dependencies still invalidate.
@@ -2702,12 +2790,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // Another session's writes reach a request-only read only when a region
       // asks for it again, so the answer held from an earlier visit is
       // revalidated once for this one, not again at every wake of it.
-      const held = answered.get(memoKey(`${crud(table)}?${search(opts.order, opts)}`));
-      if (held !== undefined) held.seen = null;
+      const mKey = memoKey(`${crud(table)}?${search(opts.order, opts)}`);
+      const releaseBound = retainBoundReads(mKey, boundReadDeps);
+      const held = answered.get(mKey);
+      if (held !== undefined) held.stamps = null;
       const deps = [...new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...readDeps])];
       for (const t of deps) settleListeners.set(t, (settleListeners.get(t) ?? new Set()).add(wakes.widened));
       return () => {
         wakes.stop();
+        releaseBound();
         for (const t of deps) settleListeners.get(t).delete(wakes.widened);
       };
     }
@@ -2887,9 +2978,17 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       let uncaught = deps.filter((t) => local[t] === undefined && (!deferPrivateReads() || canReadWithoutSessionRequest(t))).length;
       // Which tables a served read not yet asked for depends on is not known
       // here, so a change that would wake any server read drops them all.
-      // A table bound for the handler alone re-runs it over the answer held:
-      // no row of it is an input of the server's answer.
-      const inputs = new Set([table, ...embedDeps(opts.select, table, cfg.schema), ...accessDeps(table), ...foldSourceOf(table)]);
+      const mKey = memoKey(`${crud(table)}?${search(opts.order, opts)}`);
+      const releaseBound = retainBoundReads(mKey, boundReadDeps);
+      // Only a browser-local (tab/device) bound table re-runs over the answer
+      // held; a bound server or synced table can move what the server returns.
+      const inputs = new Set([
+        table,
+        ...embedDeps(opts.select, table, cfg.schema),
+        ...accessDeps(table),
+        ...foldSourceOf(table),
+        ...boundReadDeps,
+      ]);
       const moved = (wake, t) => inputs.has(t) ? (changes) => (invalidate(), wake(changes)) : wake;
       const stops = deps.map((t) => {
         const wake = filtered(t) ? own : wakes.widened;
@@ -2912,6 +3011,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       }
       return () => {
         wakes.stop();
+        releaseBound();
         for (const stop of stops) stop();
         for (const t of settleDeps) settleListeners.get(t).delete(wakes.widened);
       };
