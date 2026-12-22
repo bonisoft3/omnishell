@@ -479,6 +479,14 @@ export function machineCandidates(value) {
  * is looked up and no checker demands one for them there. */
 export const RESERVED_LEAVES = new Set(["event"]);
 
+/** What a machine may read off the event that fired it (machine.cue #EventRef). */
+export const EVENT_FIELDS = new Set([
+  "value", "checked", "valueAsNumber", "key", "pointerX", "pointerY",
+  "scrollY", "scrollX", "atEnd", "atStart",
+]);
+
+export const SCROLL_EVENTS = new Set(["scroll", "scrollend"]);
+
 /** Event leaves whose value the terminal has to MEASURE. Reading one costs a
  * synchronous layout, so a chart says whether it wants that by reading it: a
  * click carries clientX in every browser, and measuring on all of them would

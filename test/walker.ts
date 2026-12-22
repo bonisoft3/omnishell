@@ -21,7 +21,7 @@
 // lockdown() never settles; module load happens before any test body runs.
 
 import { createMachine, initialTransition, transition } from "npm:xstate@5.33.4";
-import { machineShape } from "../interpreter/fragment.js";
+import { EVENT_FIELDS, machineShape, SCROLL_EVENTS } from "../interpreter/fragment.js";
 import { canonical, guardNames, type Machine, type StateNode } from "./canonical.ts";
 
 export type Arrow = { state: string; key: string; index: number; to?: string };
@@ -57,7 +57,7 @@ type Stimulus = { type: string; from?: string; init?: Record<string, unknown>; r
  * guess. A param named anything else is the guard's own data and says nothing
  * about the event; one named after a column of the row says which row selects
  * the arrow (`rowInit`). */
-const EVENT_FIELDS = new Set(["value", "checked", "valueAsNumber", "key", "pointerX", "pointerY"]);
+/** The event leaves a guard's params name (machine.cue #EventRef). */
 
 /** The plural of the event field `key`: a SEQUENCE of keystrokes, one per
  * character, delivered in order.
@@ -195,6 +195,12 @@ const initsUnder = (machine: Machine, key: string): (Record<string, unknown> | u
     if (key.startsWith("after:") && node?.after?.[key.slice(6)] !== undefined) {
       add(node.after[key.slice(6)]);
     }
+  }
+  const baseType = key.includes("@") ? key.slice(0, key.indexOf("@")) : key;
+  if (SCROLL_EVENTS.has(baseType)) {
+    if (!out.some((init) => init?.atStart === true)) out.push({ atStart: true, atEnd: false });
+    if (!out.some((init) => init?.atEnd === false && init?.atStart !== true)) out.push({ atStart: false, atEnd: false });
+    if (!out.some((init) => init?.atEnd === true)) out.push({ atStart: false, atEnd: true });
   }
   return out.length === 0 ? [undefined] : out;
 };

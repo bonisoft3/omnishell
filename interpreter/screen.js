@@ -17,6 +17,7 @@ import {
   binding,
   compareBy,
   directionOf,
+  EVENT_FIELDS,
   fillFilter,
   machineCandidates,
   machineShape,
@@ -32,6 +33,7 @@ import {
   ClientFlagsPending,
   routeHref,
   routeParams,
+  SCROLL_EVENTS,
   Unanswered,
   IMAGE_WIDTHS,
 } from "./fragment.js";
@@ -693,17 +695,67 @@ const WHOLE_PLACEHOLDER = new RegExp(`^${PLACEHOLDER.source}$`);
 // The key a slot's own entry is kept under, beside a list's rows.
 const SLOT = Symbol("slot");
 
-// What a machine may read off the event that fired it (machine.cue #EventRef).
-const EVENT_FIELDS = new Set([
-  "value", "checked", "valueAsNumber", "key", "pointerX", "pointerY",
-]);
+// Parts per thousand of the box or range, as an integer: no rounding to decide
+// and no float to compare, so a replay reproduces the column exactly rather
+// than nearly. The stylesheet divides it back out, which is where pixels belong.
+const POINTER_SCALE = 1000;
+const perMille = (n) => Math.min(POINTER_SCALE, Math.max(0, Math.round(n * POINTER_SCALE)));
+const registeredScrollReach = new WeakSet();
+
+function ensureScrollReachProperty(doc) {
+  const css = doc?.defaultView?.CSS ?? globalThis.CSS;
+  if (typeof css?.registerProperty !== "function" || registeredScrollReach.has(css)) return;
+  try {
+    css.registerProperty({
+      name: "--scroll-reach",
+      syntax: "<length>",
+      inherits: false,
+      initialValue: "0px",
+    });
+  } catch (err) {
+    if (err?.name !== "InvalidModificationError") throw err;
+  }
+  registeredScrollReach.add(css);
+}
+
+/**
+ * Scroll offset as parts per thousand of the scrollable range, plus block-axis
+ * proximity booleans against the stylesheet's `--scroll-reach` (plus 1 px to
+ * absorb fractional scrollTop against integer scrollHeight/clientHeight).
+ * Offsets are normalized for RTL and vertical writing modes per CSSOM View.
+ */
+function scrollIn(el) {
+  ensureScrollReachProperty(el?.ownerDocument);
+  const view = el?.ownerDocument?.defaultView ?? globalThis;
+  const style = view?.getComputedStyle?.(el);
+  const rawReach = style?.getPropertyValue?.("--scroll-reach")?.trim() ?? "";
+  const parsedReach = Number.parseFloat(rawReach);
+  const reach = Number.isFinite(parsedReach) && parsedReach > 0 ? parsedReach : 0;
+  const direction = style?.direction || style?.getPropertyValue?.("direction")?.trim() || "ltr";
+  const writingMode = style?.writingMode || style?.getPropertyValue?.("writing-mode")?.trim() || "horizontal-tb";
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const scrollTop = num(el?.scrollTop);
+  const scrollLeft = num(el?.scrollLeft);
+  const maxY = Math.max(0, num(el?.scrollHeight) - num(el?.clientHeight));
+  const maxX = Math.max(0, num(el?.scrollWidth) - num(el?.clientWidth));
+  const horizontal = writingMode === "horizontal-tb" || writingMode === "";
+  const verticalRl = writingMode === "vertical-rl" || writingMode === "sideways-rl";
+  const sidewaysLr = writingMode === "sideways-lr";
+  const rtl = direction === "rtl";
+  const offsetX = ((horizontal && rtl) || verticalRl) ? -scrollLeft : scrollLeft;
+  const offsetY = (!horizontal && (sidewaysLr ? !rtl : rtl)) ? -scrollTop : scrollTop;
+  const blockOffset = horizontal ? offsetY : offsetX;
+  const blockMax = horizontal ? maxY : maxX;
+  return {
+    scrollY: maxY > 0 ? perMille(offsetY / maxY) : 0,
+    scrollX: maxX > 0 ? perMille(offsetX / maxX) : 0,
+    atEnd: (blockMax - blockOffset) <= reach + 1,
+    atStart: blockOffset <= reach + 1,
+  };
+}
 // Types whose default action and an app's answer cannot both stand. Closed, and
 // the cancel is the arrow's: answering one IS the markup declaring the gesture.
 const DISPLACING_EVENTS = new Set(["contextmenu"]);
-// Parts per thousand of the box, as an integer: no rounding to decide and no
-// float to compare, so a replay reproduces the column exactly rather than
-// nearly. The stylesheet divides it back out, which is where pixels belong.
-const POINTER_SCALE = 1000;
 
 /**
  * Where in the affordance's own box the pointer was.
@@ -721,10 +773,9 @@ function pointerIn(e, el) {
   // A zero-width box has no interior to be a fraction of, and dividing by it
   // would write Infinity into the row and call it a position.
   if (!box || !(box.width > 0) || !(box.height > 0)) return {};
-  const at = (n) => Math.min(POINTER_SCALE, Math.max(0, Math.round(n * POINTER_SCALE)));
   return {
-    pointerX: at((e.clientX - box.left) / box.width),
-    pointerY: at((e.clientY - box.top) / box.height),
+    pointerX: perMille((e.clientX - box.left) / box.width),
+    pointerY: perMille((e.clientY - box.top) / box.height),
   };
 }
 // data-read-* is a prefix family, so membership is a function rather than the
@@ -2083,6 +2134,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // on show is replaced and nothing the reader has done to it is lost.
   const served = opts.served;
   if (opts.mountHostDom !== false) ensureHydrationStyle(document);
+  ensureScrollReachProperty(document);
   const isMountVisible = () => !mount.hidden && (!mount.ownerDocument?.body || mount.ownerDocument.body.contains(mount));
   const isMountActive = () => !mount.inert && isMountVisible();
   await installStyle(document, styleId, css, isMountVisible);
@@ -2132,6 +2184,44 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // This mount's present work, as __prontoBusy reports it (see `mounts`);
   // registered once its screen element exists.
   const share = { count: 0, shown: () => held === "shown", attached: () => false };
+  const scrollFrames = new Set();
+  const scheduleScrollFrame = (pendingMap, target, run) => {
+    if (pendingMap.has(target)) return;
+    share.count += 1;
+    let active = true;
+    const hasRaf = typeof globalThis.requestAnimationFrame === "function";
+    let handle;
+    const finish = () => {
+      if (!active) return false;
+      active = false;
+      pendingMap.delete(target);
+      scrollFrames.delete(entry);
+      share.count -= 1;
+      return true;
+    };
+    const clearScheduled = () => {
+      if (hasRaf) globalThis.cancelAnimationFrame?.(handle);
+      else clearTimeout(handle);
+    };
+    const cancel = () => {
+      if (!finish()) return;
+      clearScheduled();
+    };
+    const flush = () => {
+      if (!finish()) return;
+      clearScheduled();
+      return run();
+    };
+    const entry = { cancel, flush };
+    pendingMap.set(target, entry);
+    scrollFrames.add(entry);
+    handle = hasRaf
+      ? globalThis.requestAnimationFrame(() => { if (finish()) run(); })
+      : setTimeout(() => { if (finish()) run(); }, 0);
+  };
+  cleanups.push(() => {
+    for (const entry of [...scrollFrames]) entry.cancel();
+  });
   const track = (promise) => {
     share.count += 1;
     const done = () => {
@@ -3438,6 +3528,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       await step(reduce, carried, depth + 1, pause, seat, automatic);
     };
 
+    const pendingScroll = new Map();
     const bind = (el, id) => {
       if (handlers.size === 0) return;
       for (const { event, name } of onAttrs(el)) {
@@ -3449,47 +3540,56 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         const once = `_prontoOn_${event}`;
         if (el[once]) continue;
         el[once] = true;
-        el.addEventListener(event, async (e) => {
+        const isScroll = SCROLL_EVENTS.has(event);
+        const deliver = async (e, snapshot) => {
           const reduce = handlers.get(el.getAttribute(`data-on-${event}`));
           if (!reduce) return;
           const began = performance.now();
           try {
             const fired = { type: event };
             if (id !== undefined) fired.id = id;
-            // Which element fired, by the name it already has. A region binds
-            // one handler and a screen has more than one affordance on it —
-            // three answers to a raise are three buttons and one reduce — so
-            // an event that says only that a click happened says too little.
-            // The DOM id and not the class: the class is how a thing looks,
-            // and a reduce that branched on it would be reading the styling.
-            if (el.id !== "") fired.from = el.id;
             if (el.hasAttribute?.("command") || el.hasAttribute?.("data-command")) {
               fired.command = el.getAttribute("command") || el.getAttribute("data-command");
             }
             if (el.hasAttribute?.("commandfor") || el.hasAttribute?.("data-commandfor")) {
               fired.commandfor = el.getAttribute("commandfor") || el.getAttribute("data-commandfor");
             }
-            if (event === "click") announceCommand(e, el);
-            if ((event === "input" || event === "change" || event === "keydown") && typeof el.value === "string") {
-              fired.value = el.value;
+            if (isScroll) {
+              if (el.id === "") {
+                throw new ProgramError(`data-on-${event} requires an id on the scrolling element`);
+              }
+              fired.from = el.id;
+              Object.assign(fired, snapshot ?? scrollIn(el));
+            } else {
+              // Which element fired, by the name it already has. A region binds
+              // one handler and a screen has more than one affordance on it —
+              // three answers to a raise are three buttons and one reduce — so
+              // an event that says only that a click happened says too little.
+              // The DOM id and not the class: the class is how a thing looks,
+              // and a reduce that branched on it would be reading the styling.
+              if (el.id !== "") fired.from = el.id;
+              if (event === "click") announceCommand(e, el);
+              if ((event === "input" || event === "change" || event === "keydown") && typeof el.value === "string") {
+                fired.value = el.value;
+              }
+              if (event === "keydown" && typeof e?.key === "string") {
+                fired.key = e.key;
+                fired.modified = Boolean(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey);
+                for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) fired[modifier] = Boolean(e[modifier]);
+              }
+              // Which animation ended, when one did. A screen runs more than one
+              // clock — the terminal's own item arrivals among them — and they
+              // all bubble to a region that declared this event, so a reduce
+              // that means one of them has to be able to say which.
+              // The field wears AnimationEvent's own property name.
+              if (typeof e?.animationName === "string") fired.animationName = e.animationName;
+              // What a unit answered. The only CustomEvent on this path is a
+              // unit's named event, re-dispatched on its mount by bindHatches —
+              // its detail was parsed against a fixed grammar and frozen at the
+              // boundary, so what a reduce reads here is strings the terminal
+              // built and never the unit's own object.
+              if (e?.detail !== null && typeof e?.detail === "object") fired.detail = e.detail;
             }
-            if (event === "keydown" && typeof e?.key === "string") {
-              fired.key = e.key;
-              fired.modified = Boolean(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey);
-              for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) fired[modifier] = Boolean(e[modifier]);
-            }
-            // Which animation ended, when one did. A screen runs more than one
-            // clock — the terminal's own item arrivals among them — and they
-            // all bubble to a region that declared this event, so a reduce
-            // that means one of them has to be able to say which.
-            // The field wears AnimationEvent's own property name.
-            if (typeof e?.animationName === "string") fired.animationName = e.animationName;
-            // What a unit answered. The only CustomEvent on this path is a
-            // unit's named event, re-dispatched on its mount by bindHatches —
-            // its detail was parsed against a fixed grammar and frozen at the
-            // boundary, so what a reduce reads here is strings the terminal
-            // built and never the unit's own object.
-            if (e?.detail !== null && typeof e?.detail === "object") fired.detail = e.detail;
             await gesture((pause) => step(reduce, fired, 0, pause));
             // Flush only a short, complete fold: another screen's half-applied
             // writes must not reach regions through this store-wide wake.
@@ -3498,7 +3598,22 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             report(err);
             setState("network-error");
           }
-        });
+        };
+        if (!isScroll) {
+          el.addEventListener(event, deliver);
+        } else if (event === "scroll") {
+          el.addEventListener(event, (e) => {
+            if (e.target === el) scheduleScrollFrame(pendingScroll, el, () => deliver(e));
+          }, { passive: true });
+        } else {
+          el.addEventListener(event, async (e) => {
+            if (e.target !== el) return;
+            const snapshot = scrollIn(el);
+            const pending = pendingScroll.get(el);
+            if (pending) await pending.flush();
+            await deliver(e, snapshot);
+          }, { passive: true });
+        }
       }
     };
     // An app's own command is an action as a submitted form is (wireForm):
@@ -4183,13 +4298,50 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
       const SYNTHESIZED_EVENTS = new Set(["refused", "sync_ack"]);
       const shape = machineShape(machine);
+      const pendingMachineScroll = new Map();
       for (const type of shape.handled) {
         // Synthesized by the terminal, never dispatched by the DOM.
         if (SYNTHESIZED_EVENTS.has(type)) continue;
         const once = mine(`on:${type}`);
         if (region[once]) continue;
         region[once] = true;
+        const isScroll = SCROLL_EVENTS.has(type);
+        const hasUnnarrowedScroll = isScroll && shape.arrows.some((a) => a.key === type);
         region.addEventListener(type, (e) => {
+          if (isScroll) {
+            try {
+              if (!enabled()) return;
+              const target = e.target;
+              if (!target || target.nodeType !== 1 || !region.contains(target)) return;
+              if (!target.id) {
+                if (hasUnnarrowedScroll) {
+                  throw new ProgramError(`${type} target inside machine region must carry its own id`);
+                }
+                return;
+              }
+              const deliverMachineScroll = () => {
+                try {
+                  if (!enabled()) return;
+                  const fired = stamped({ type, from: target.id, ...scrollIn(target) });
+                  const current = region[mine("chart")];
+                  current.send({ kind: "event", event: fired, keys: eventKeys(fired) });
+                } catch (err) {
+                  report(err);
+                  setState("network-error");
+                }
+              };
+              if (type === "scroll") {
+                scheduleScrollFrame(pendingMachineScroll, target, deliverMachineScroll);
+              } else {
+                pendingMachineScroll.get(target)?.flush();
+                deliverMachineScroll();
+              }
+            } catch (err) {
+              report(err);
+              setState("network-error");
+            }
+            return;
+          }
           const initial = type.startsWith("command-") && e.target === region && e.commandResult === null;
           const receipt = initial ? commandReceipt(e.detail?.completion) : undefined;
           if (receipt) e.commandResult = receipt.result;
@@ -4252,7 +4404,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             report(err);
             setState("network-error");
           }
-        });
+        }, isScroll ? { capture: true, passive: true } : undefined);
       }
       if (shape.handled.includes("refused")) {
         machineRefused.push((fired) => send({ kind: "event", event: fired, keys: eventKeys(fired) }));

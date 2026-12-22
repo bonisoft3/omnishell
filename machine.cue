@@ -75,9 +75,13 @@ package terminal
 // and no chart can reach the geometry the value was measured against. An
 // integer because a column a replay must reproduce exactly should not be a
 // float, and because the stylesheet is where the pixels come back.
+// scrollY/scrollX are the scroller's offset in parts per thousand of its
+// scrollable range (0 when there is no range); atEnd/atStart are booleans
+// testing whether the remaining distance to the end or start of the block
+// axis is within the element's computed --scroll-reach plus one pixel.
 #EventRef: close({
 	type:   "event"
-	params: close({field: "value" | "checked" | "valueAsNumber" | "key" | "pointerX" | "pointerY"})
+	params: close({field: "value" | "checked" | "valueAsNumber" | "key" | "pointerX" | "pointerY" | "scrollY" | "scrollX" | "atEnd" | "atStart"})
 })
 
 #AnyRef: #EventRef | #Ref

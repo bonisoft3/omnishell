@@ -34,7 +34,7 @@
 import { machineRegions, resolveMachineMarkup, paramPlans } from "./interpreter/lint.ts";
 
 import { optionalSegment } from "./interpreter/fragment.js";
-import { ABSENT, binding, fillFilter, machineShape, PLACEHOLDER, PLACEHOLDERS } from "./interpreter/fragment.js";
+import { ABSENT, binding, fillFilter, machineShape, PLACEHOLDER, PLACEHOLDERS, SCROLL_EVENTS } from "./interpreter/fragment.js";
 import { seedQuery, selectWithFields } from "./test/seed-query.ts";
 import { cssRules, hasSurfaceRules, mergeSheets, routeSheet, unstyledWidgets, type VRoot } from "./test/visibility.ts";
 import { walkMachine, type WalkHarness } from "./test/walker.ts";
@@ -55,6 +55,7 @@ import {
   appUnits,
   appHostDom,
   boxOf,
+  scrollOf,
   type Cluster,
   type El,
   type I18n,
@@ -296,7 +297,33 @@ function harnessFor(m: Mounted, region: El, machine: Machine, params: Record<str
         m.refuse(region, table, error);
         return;
       }
-      const el = from === undefined ? (production && type.startsWith("composition") ? region.querySelectorAll("input,textarea")[0] ?? region : region) : m.one(`[id="${from}"]`);
+      const isScroll = SCROLL_EVENTS.has(type);
+      const el = from === undefined
+        ? (isScroll
+          ? (region.getAttribute("id") ? region : region.querySelectorAll("[id]")[0] ?? region)
+          : (production && type.startsWith("composition") ? region.querySelectorAll("input,textarea")[0] ?? region : region))
+        : m.one(`[id="${from}"]`);
+      if (isScroll) {
+        const scrollTop = typeof init?.scrollY === "number"
+          ? init.scrollY
+          : init?.atEnd === true
+          ? 1000
+          : init?.atStart === true
+          ? 0
+          : 500;
+        const scrollLeft = typeof init?.scrollX === "number" ? init.scrollX : 0;
+        scrollOf(el, {
+          clientHeight: 100,
+          scrollHeight: 1100,
+          clientWidth: 100,
+          scrollWidth: 1100,
+          scrollTop,
+          scrollLeft,
+        });
+        m.fire(el, type, { bubbles: false });
+        if (type === "scroll") await m.quiet();
+        return;
+      }
       // The synthetic event carries every leaf a real one could. An assign
       // reading a field the event does not have declines the whole transition —
       // deliberately, so a select firing an arrow written for a checkbox writes

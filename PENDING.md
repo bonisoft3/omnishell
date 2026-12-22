@@ -218,7 +218,10 @@ local collections; a six-character id a screenshot can carry; a loader
 in the browser and in linkedom, so a wedge is found by bisecting the inputs;
 and the ir's sha pinned, so a replay against another emission fails loudly. The
 design names the recording in the hash while the terminal routes on the
-Navigation API over path URLs, so where the name rides is undecided.
+Navigation API over path URLs, so where the name rides is undecided. Scroll
+observation replay re-imposition (setting recorded per-mille offsets before
+dispatch while suppressing live scroll observation) waits on this recorder and
+replayer.
 
 **The reader's zone and locale are inputs too.** Every event carries the
 instant it happened (`at`), so time already crosses as part of each input; the

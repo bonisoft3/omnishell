@@ -14,7 +14,7 @@
 import { productionStore } from "./production-store.ts";
 import { parseHTML } from "npm:linkedom@0.18.15";
 import "npm:fake-indexeddb@6.2.8/auto";
-import { screenEnv } from "../interpreter/fragment.js";
+import { screenEnv, SCROLL_EVENTS } from "../interpreter/fragment.js";
 import { type Call, fakeDataSync, type FakeDataSync } from "./data-sync-fake.ts";
 import "../interpreter/vendor/ses.umd.min.js";
 import { ensureSes } from "../interpreter/jessie.js";
@@ -559,6 +559,182 @@ export function boxOf(el: unknown, box: Box): void {
   ;(el as { _prontoBox?: Box })._prontoBox = box
 }
 
+export type ScrollBox = {
+  scrollTop?: number;
+  scrollLeft?: number;
+  scrollHeight?: number;
+  clientHeight?: number;
+  scrollWidth?: number;
+  clientWidth?: number;
+  reach?: string | number;
+  direction?: "ltr" | "rtl";
+  writingMode?: string;
+};
+
+/** States scroll geometry and `--scroll-reach` on an element for linkedom tests. */
+export function scrollOf(el: unknown, box: ScrollBox): void {
+  const target = el as Record<string, unknown>;
+  for (const key of ["scrollTop", "scrollLeft", "scrollHeight", "clientHeight", "scrollWidth", "clientWidth"] as const) {
+    if (box[key] !== undefined) target[key] = box[key];
+  }
+  if (box.reach !== undefined) {
+    target._prontoScrollReach = typeof box.reach === "number" ? `${box.reach}px` : box.reach;
+  }
+  if (box.direction !== undefined) target._prontoDirection = box.direction;
+  if (box.writingMode !== undefined) target._prontoWritingMode = box.writingMode;
+}
+
+function scrollGeometry(document: unknown): void {
+  const doc = document as {
+    defaultView?: Record<string, unknown>;
+    createElement(tag: string): object;
+  };
+  const proto = Object.getPrototypeOf(doc.createElement("div")) as Record<string, unknown>;
+  for (const key of ["scrollTop", "scrollLeft", "scrollHeight", "clientHeight", "scrollWidth", "clientWidth"]) {
+    if (Object.getOwnPropertyDescriptor(proto, key) === undefined) {
+      Object.defineProperty(proto, key, {
+        configurable: true,
+        writable: true,
+        value: 0,
+      });
+    }
+  }
+  type Styled = {
+    _prontoScrollReach?: string;
+    _prontoDirection?: string;
+    _prontoWritingMode?: string;
+    style?: { getPropertyValue?(p: string): string };
+    getAttribute?(name: string): string | null;
+  };
+  const getComputedStyle = (el: Styled) => {
+    const inline = el?.getAttribute?.("style") ?? "";
+    const inlineProp = (name: string) => {
+      const match = new RegExp(`${name}\\s*:\\s*([^;]+)`).exec(inline);
+      return match ? match[1].trim() : undefined;
+    };
+    const direction = el?._prontoDirection ?? inlineProp("direction") ?? "ltr";
+    const writingMode = el?._prontoWritingMode ?? inlineProp("writing-mode") ?? "horizontal-tb";
+    return {
+      direction,
+      writingMode,
+      getPropertyValue(prop: string) {
+        if (prop === "--scroll-reach") return el?._prontoScrollReach ?? inlineProp("--scroll-reach") ?? "0px";
+        if (prop === "direction") return direction;
+        if (prop === "writing-mode") return writingMode;
+        return el?.style?.getPropertyValue?.(prop) ?? inlineProp(prop) ?? "";
+      },
+    };
+  };
+  if (doc.defaultView && typeof doc.defaultView.getComputedStyle !== "function") {
+    doc.defaultView.getComputedStyle = getComputedStyle;
+  } else if (doc.defaultView) {
+    const original = doc.defaultView.getComputedStyle as (el: unknown) => { getPropertyValue(prop: string): string };
+    doc.defaultView.getComputedStyle = (el: unknown) => {
+      const target = el as Styled;
+      if (target?._prontoScrollReach !== undefined || target?._prontoDirection !== undefined || target?._prontoWritingMode !== undefined) {
+        return getComputedStyle(target);
+      }
+      return original.call(doc.defaultView, el);
+    };
+  }
+}
+
+/** Linkedom skips capture-phase ancestor listeners for non-bubbling events and
+ * runs capture listeners after target listeners. Intercept `{ capture: true }`
+ * registrations and dispatch them top-down before native target/bubble delivery. */
+function captureDispatch(document: unknown): void {
+  const doc = document as { createElement(tag: string): object };
+  const elProto = Object.getPrototypeOf(doc.createElement("div")) as Record<string, unknown>;
+  const docProto = Object.getPrototypeOf(doc) as Record<string, unknown>;
+  const captures = new WeakMap<object, Map<string, Set<{ fn: unknown; once: boolean }>>>();
+  const isCapture = (opts: unknown) =>
+    opts === true || (typeof opts === "object" && opts !== null && Boolean((opts as { capture?: unknown }).capture));
+  const isOnce = (opts: unknown) =>
+    typeof opts === "object" && opts !== null && Boolean((opts as { once?: unknown }).once);
+
+  const patch = (proto: Record<string, unknown>) => {
+    if ((proto as { _prontoCapturePatched?: boolean })._prontoCapturePatched) return;
+    const origAdd = proto.addEventListener as (type: string, fn: unknown, opts?: unknown) => void;
+    const origRemove = proto.removeEventListener as (type: string, fn: unknown, opts?: unknown) => void;
+    const origDispatch = proto.dispatchEvent as (ev: Record<string, unknown>) => boolean;
+    if (typeof origAdd !== "function" || typeof origDispatch !== "function") return;
+    Object.defineProperty(proto, "_prontoCapturePatched", { value: true });
+
+    proto.addEventListener = function (this: object, type: string, fn: unknown, opts?: unknown) {
+      if (!isCapture(opts)) return origAdd.call(this, type, fn, opts);
+      let byType = captures.get(this);
+      if (!byType) captures.set(this, byType = new Map());
+      let set = byType.get(type);
+      if (!set) byType.set(type, set = new Set());
+      for (const entry of set) if (entry.fn === fn) return;
+      set.add({ fn, once: isOnce(opts) });
+    };
+
+    proto.removeEventListener = function (this: object, type: string, fn: unknown, opts?: unknown) {
+      if (!isCapture(opts)) return origRemove.call(this, type, fn, opts);
+      const set = captures.get(this)?.get(type);
+      if (!set) return;
+      for (const entry of set) {
+        if (entry.fn === fn) {
+          set.delete(entry);
+          break;
+        }
+      }
+    };
+
+    proto.dispatchEvent = function (this: { parentElement?: unknown; ownerDocument?: unknown }, ev: Record<string, unknown>) {
+      if (!ev || typeof ev.type !== "string") return origDispatch.call(this, ev);
+      if (ev.target === null || ev.target === undefined) {
+        try {
+          Object.defineProperty(ev, "target", { configurable: true, value: this });
+        } catch {
+          // Non-configurable target already set.
+        }
+      }
+      const path: object[] = [];
+      let cur: { parentElement?: unknown; ownerDocument?: unknown } | undefined = this;
+      while (cur) {
+        path.push(cur);
+        cur = (cur.parentElement ?? (cur !== cur.ownerDocument ? cur.ownerDocument : undefined)) as typeof cur;
+      }
+      path.reverse();
+      for (const node of path) {
+        const set = captures.get(node)?.get(ev.type);
+        if (!set || set.size === 0) continue;
+        const prevCurrentTarget = Object.getOwnPropertyDescriptor(ev, "currentTarget");
+        try {
+          Object.defineProperty(ev, "currentTarget", { configurable: true, writable: true, value: node });
+        } catch {
+          // Ignore non-configurable currentTarget.
+        }
+        try {
+          for (const entry of [...set]) {
+            if (entry.once) set.delete(entry);
+            if (typeof entry.fn === "function") {
+              entry.fn.call(node, ev);
+            } else if (typeof (entry.fn as { handleEvent?: (e: unknown) => void })?.handleEvent === "function") {
+              (entry.fn as { handleEvent: (e: unknown) => void }).handleEvent(ev);
+            }
+            if (ev.cancelBubble) break;
+          }
+        } finally {
+          try {
+            if (prevCurrentTarget) Object.defineProperty(ev, "currentTarget", prevCurrentTarget);
+            else delete ev.currentTarget;
+          } catch {
+            // Ignore non-configurable currentTarget.
+          }
+        }
+        if (ev.cancelBubble) return !ev.defaultPrevented;
+      }
+      return origDispatch.call(this, ev);
+    };
+  };
+
+  patch(elProto);
+  if (docProto !== elProto) patch(docProto);
+}
+
 /** Every store call a mount made that was not a read. */
 export const writes = (m: Mounted): Call[] => m.store.calls.filter((c) => c.op !== "query");
 
@@ -581,6 +757,8 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
   controlProperties(document);
   templateIsolation(document);
   layoutBoxes(document);
+  scrollGeometry(document);
+  captureDispatch(document);
   topLayer(document, Event as new (t: string, i: object) => object);
 
   // The interpreter answers every one of its own seams — a handler, a machine
@@ -733,7 +911,8 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
     all: (selector) => [...mount.querySelectorAll(selector)],
     fire(target, type = "click", init) {
       const el = typeof target === "string" ? one(target) : target;
-      const { bubbles = true, cancelable = false, ...rest } = (init ?? {}) as {
+      const defaultBubbles = !SCROLL_EVENTS.has(type);
+      const { bubbles = defaultBubbles, cancelable = false, ...rest } = (init ?? {}) as {
         bubbles?: boolean;
         cancelable?: boolean;
         [field: string]: unknown;

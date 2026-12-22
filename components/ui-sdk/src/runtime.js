@@ -50,6 +50,12 @@ function mountTokenEditor({root: editor, signal, onDispose}, screen, {store, cal
     delete editor.dataset.packageReady;
   });
   editor.renderToken = render;
+  onDispose(store.subscribe(spec.mentions.table, () => {
+    const api = menu.api;
+    if (!signal.aborted && api?.isOpen?.() && api.getMatch?.()?.trigger === spec.mentions.char) {
+      api.open({trigger: spec.mentions.char});
+    }
+  }, {}));
   menu.triggers = [{
     char: spec.mentions.char,
     type: spec.mentions.type,

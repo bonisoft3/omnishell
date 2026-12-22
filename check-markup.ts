@@ -47,6 +47,7 @@ import {
   linkLint,
   type LinkRoute,
   machineLint,
+  scrollLint,
   machineRegions,
   resolveMachineMarkup,
   machineWrites,
@@ -268,6 +269,7 @@ export function screenFindings(
   for (const why of read(() => templateArity(html)) ?? []) report(why);
   for (const why of read(() => comparisonBindings(html)) ?? []) report(why);
   for (const why of read(() => unwitnessedControls(html, selectedHostDom, commandSources)) ?? []) report(why);
+  for (const why of read(() => scrollLint(html)) ?? []) report(why);
   for (const why of read(() => linkLint(html, routes, serverRoutes, serverPrefixes)) ?? []) report(why);
   const mounts = read(() => hatchSites(html)) ?? [];
   sites.push(...mounts);

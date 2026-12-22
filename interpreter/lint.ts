@@ -1090,6 +1090,24 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
   return out;
 }
 
+/** A scroller whose scroll or scrollend is heard must carry its own id so
+ * `from` identifies that scroller rather than an ancestor it shares with a
+ * sibling. */
+export function scrollLint(html: string): string[] {
+  const out: string[] = [];
+  walkTags<{ tag: string }>(html, (tag, attrText) => {
+    const { attr, has } = attrsOf(attrText);
+    const id = attr("id");
+    for (const name of ["data-on-scroll", "data-on-scrollend"]) {
+      if (has(name) && !id) {
+        out.push(`${label(tag, attr)} declares ${name} without an id; a heard scroller must carry its own id`);
+      }
+    }
+    return { tag };
+  });
+  return out;
+}
+
 /** One `data-hatch` mount: the unit it names, the table of the nearest
  * region — whose row its `data-prop-*` are read off, and so what the unit is
  * handed — the tables that region reads, and the events its own `data-on-*`

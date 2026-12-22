@@ -1,11 +1,13 @@
 import fc from "npm:fast-check@4.11.0";
 import { type EntityDef, type FieldBounds, type FieldDef, arbitraryField, arbitraryRow, arbitraryShape, boundsOf } from "./arbitrary.ts";
 import type { CallSite } from "./check-battery.ts";
-import { parseFilterSpec } from "./interpreter/fragment.js";
+import { parseFilterSpec, SCROLL_EVENTS } from "./interpreter/fragment.js";
 
 type Input = { state: unknown; event: unknown };
 const coordinate = fc.integer({ min: 0, max: 1000 });
 const pointer = fc.record({ pointerX: coordinate, pointerY: coordinate });
+const scroll = fc.record({ scrollY: coordinate, scrollX: coordinate, atEnd: fc.boolean(), atStart: fc.boolean() });
+const isScrollEvent = (type: string) => SCROLL_EVENTS.has(type);
 const keys = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "Enter", "Escape", " ", "Tab", "a"];
 
 function records(value: unknown): Record<string, unknown>[] {
@@ -118,7 +120,7 @@ export function machineInputs(inputs: fc.Arbitrary<Input>, entity: EntityDef, si
       const origins = originsOf(site, current);
       const from = selectedFrom === undefined ? origins.length ? fc.option(fc.constantFrom(...origins), { nil: undefined }) : fc.constant(undefined) : fc.constant(selectedFrom);
       const modifiers = fc.oneof({ weight: 8, arbitrary: fc.constant([false, false, false, false]) }, { weight: 2, arbitrary: fc.constant([true, false, false, false]) }, { weight: 1, arbitrary: fc.tuple(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean()) });
-      return fc.tuple(from, fc.constantFrom(...keys), modifiers, type.startsWith("pointer") ? pointer : fc.constant({})).map(([from, key, flags, point]) => ({
+      return fc.tuple(from, fc.constantFrom(...keys), modifiers, type.startsWith("pointer") ? pointer : isScrollEvent(type) ? scroll : fc.constant({})).map(([from, key, flags, point]) => ({
         state: { ...held, items: [current] },
         event: {
           ...(event as Record<string, unknown>), type, ...point, ...(from === undefined ? {} : { from }),
@@ -136,6 +138,11 @@ function keyGesture(key: string, shiftKey = false) {
 function* gestureWitnesses(type: string) {
   if (type.startsWith("pointer")) {
     for (const point of [0, 500, 1000]) yield { pointerX: point, pointerY: point };
+  } else if (isScrollEvent(type)) {
+    yield { scrollY: 0, scrollX: 0, atStart: true, atEnd: false };
+    yield { scrollY: 500, scrollX: 0, atStart: false, atEnd: false };
+    yield { scrollY: 1000, scrollX: 0, atStart: false, atEnd: true };
+    yield { scrollY: 0, scrollX: 0, atStart: true, atEnd: true };
   } else if (type.startsWith("key")) {
     for (const key of keys) {
       for (const shiftKey of [false, true]) yield keyGesture(key, shiftKey);

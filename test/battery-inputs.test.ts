@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import fc from "npm:fast-check@4.11.0";
 import { sharedInputs } from "../battery-inputs.ts";
 import { machineInputs, machineWitnesses } from "../machine-battery-inputs.ts";
-import { callSites, checkApp, exercise } from "../check-battery.ts";
+import { type CallSite, callSites, checkApp, exercise } from "../check-battery.ts";
+import type { EntityDef } from "../arbitrary.ts";
 
 Deno.test("shared draws preserve seeded coverage and generate each input only once", () => {
   const inputs = fc.array(fc.integer(), { maxLength: 5 }).chain((rows) => fc.record({ rows: fc.constant(rows), extra: fc.integer() }));
@@ -330,6 +331,31 @@ Deno.test("pointer gestures exercise the normalized chart bounds and interior", 
   const witnesses = machineWitnesses(entity, site);
   for (const x of [0, 500, 1000]) {
     assert.deepEqual(witnesses.next().value?.event, { type: "pointermove", from: "chart", pointerX: x, pointerY: x });
+  }
+});
+
+Deno.test("scroll inputs and witnesses stay within normalized bounds", () => {
+  const entity: EntityDef = { table: "item", durability: "tab", fields: [{ name: "id", type: "string" }] };
+  for (const event of ["scroll", "scrollend"]) {
+    const site: CallSite = { role: "guard", event: `${event}@list` } as CallSite;
+    const samples = fc.sample(
+      machineInputs(fc.constant({ state: { items: [{ id: "a" }] }, event: { type: event } }), entity, site),
+      { seed: 7, numRuns: 20 },
+    );
+    for (const sample of samples) {
+      const ev = sample.event as Record<string, unknown>;
+      assert.equal(ev.type, event);
+      assert.equal(ev.from, "list");
+      assert.ok(Number.isInteger(ev.scrollY) && (ev.scrollY as number) >= 0 && (ev.scrollY as number) <= 1000);
+      assert.ok(Number.isInteger(ev.scrollX) && (ev.scrollX as number) >= 0 && (ev.scrollX as number) <= 1000);
+      assert.equal(typeof ev.atEnd, "boolean");
+      assert.equal(typeof ev.atStart, "boolean");
+    }
+    const witnesses = [...machineWitnesses(entity, site)].map((w) => w.event as Record<string, unknown>);
+    assert.ok(witnesses.some((e) => e.atStart === true && e.atEnd === false && e.scrollY === 0));
+    assert.ok(witnesses.some((e) => e.atStart === false && e.atEnd === false && e.scrollY === 500));
+    assert.ok(witnesses.some((e) => e.atStart === false && e.atEnd === true && e.scrollY === 1000));
+    assert.ok(witnesses.some((e) => e.atStart === true && e.atEnd === true && e.scrollY === 0));
   }
 });
 

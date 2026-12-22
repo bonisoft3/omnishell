@@ -25,6 +25,7 @@
 * [[dev-release-preparation|Development and release preparation]] - proposal: Traced serving paths, tested boundaries, and a staged plan reusing direct synchronization.
 * [[acquisition-release|Acquisition planning at release]] - reference: Wave batching guarantees and the remaining build/release boundary.
 * [[renderer-lifecycle|Renderer lifecycle and cache admission]] - reference: Container streaming, buffered SWR, coherence admission, cache/render ownership and target boundaries.
+* [[archive/2026-12-22-scroll-observations|Scroll observations]] - record: Scroll and scrollend carry per-mille offset and an at-end boolean against a stylesheet reach, so a pure reduce can load more with no hatch (native scrollend only; replay re-imposition deferred to session recorder).
 * [[archive/2026-12-20-signed-in-reads-and-offline|Signed-in reads and offline]] - record: One wake rule for the browser's server reads, and the offline contract for a signed-in account.
 * [[ssr-acquisition|SSR and browser acquisition planning]] - proposal: Dependency and presentation boundaries, future placement constraints and measurable costs.
 

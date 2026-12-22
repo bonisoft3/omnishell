@@ -308,6 +308,10 @@ the HTML is the contract the reader touches, run the same however it was made.
 
 A keyboard event supplies `key`, the compatibility flag `modified`, and explicit boolean `shiftKey`, `altKey`, `ctrlKey` and `metaKey` fields to machine leaves and `data-on-keydown` handlers. `modified` is the OR of those four flags. These are copied scalar observations; the native event, DOM target and cancellation methods are not endowed. A component can distinguish Shift range selection from platform shortcuts while the terminal keeps synchronous cancellation ownership.
 
+## Scroll observations
+
+A `scroll` or `scrollend` event supplies `scrollY` and `scrollX` (integer parts per thousand of the scrollable range, `0` when there is no range) plus `atEnd` and `atStart` (booleans comparing the remaining block-axis distance against the element's computed `--scroll-reach` custom property plus `1px` to absorb fractional `scrollTop`). The terminal registers `--scroll-reach` as a non-inherited `<length>` defaulting to `0px`, so `rem` and `calc()` resolve to pixels before reading. `scroll` is coalesced to one delivery per animation frame on the terminal's mount lifetime; `scrollend` is native only (no quiet-interval fallback timer). Both are passive and gated on declaration: nothing is measured unless `data-on-scroll`, `data-on-scrollend`, or a machine arrow declares it. Because scroll events do not bubble, machine regions attach capture-phase listeners and set `from` strictly to the scrolling target's own `id` (never an ancestor's). `scrollLint` rejects `data-on-scroll` and `data-on-scrollend` without an `id`, and an un-narrowed machine arrow fails loudly on an unnamed scroller; narrowed arrows (`scrollend@listbox`) ignore unrelated unnamed scrollers.
+
 
 ## Component walk inputs
 

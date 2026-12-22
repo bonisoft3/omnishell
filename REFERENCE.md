@@ -345,8 +345,16 @@ A chart's grammar is `#Machine` in [`machine.cue`](machine.cue), vetted by
   literal or a Jessie module called `({context, event}, params?)` with literal
   `params`; an assign string is a module reference exactly when it names a
   declared module. `{type: "event", params: {field}}` reads the event's
-  `value`, `checked`, `valueAsNumber`, `key`, or `pointerX`/`pointerY` in
-  integer parts per thousand of the affordance's own box.
+  `value`, `checked`, `valueAsNumber`, `key`, `pointerX`/`pointerY` in
+  integer parts per thousand of the affordance's own box, `scrollY`/`scrollX`
+  in integer parts per thousand of the scroller's scrollable range (`0` when
+  there is no range), or `atEnd`/`atStart` (booleans: block-axis remaining
+  distance within the element's computed `--scroll-reach` plus `1px`).
+  `scroll` is coalesced to one delivery per animation frame; `scrollend`
+  uses native browser `scrollend` with no synthetic fallback timer.
+  Both listen passively; machine regions listen in capture phase for nested
+  scrollers and identify each scroller by its own `id` (`scrollLint` refuses
+  `data-on-scroll`/`data-on-scrollend` without one).
 - **Beyond the key sets**, `<type>@<dom-id>` narrows an arrow to one affordance
   and a target prefixed `.` resolves against the enclosing compound state.
   `raise` is delivered after the writes through the reduce's `step()`, under
