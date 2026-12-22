@@ -593,7 +593,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			verb:      "lint" | "test" | "integrate"
 			cmds:      [...string]
 			note:      string
-			if verb == "test" {unit?: {files: [...string], seeded?: bool}}
+			if verb == "test" {unit?: {files: [...string], seeded?: bool, env?: [...string]}}
 		}
 		checks: visual: {
 			// A laid-out page over real content, so the cluster has to be up
@@ -604,6 +604,8 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			cmds: [(#BkidCheck & {runner: "ci-visual"}).out]
 			note: "DOM checks over every route at two viewports, run in a container beside the app; only critical findings fail"
 		}
+		let deterministicUnit = {files: [], seeded: false, env: []}
+
 		// The four checks below are COMMANDS: which interpreter runs a
 		// checker, on which lockfile and type-check policy, reaching which
 		// files and which of the environment, is the terminal's own business
@@ -611,14 +613,14 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// states is the leaf and the directory to answer for.
 		checks: machines: {
 			verb: "test"
-			unit: {files: [], seeded: false}
+			unit: deterministicUnit
 			cmds: [T.surface._command["check machines"]]
 			note: "every arrow of every emitted chart fires, and XState agrees where each one lands"
 		}
 		if len(T.surface.messages) > 0 {
 			checks: i18n: {
 				verb: "test"
-				unit: {files: [], seeded: false}
+				unit: deterministicUnit
 				cmds: [T.surface._command["check i18n"]]
 				note: "every route and state hydrates under every declared locale without unlocalized leaks or un-interpolated placeholders"
 			}
@@ -639,7 +641,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			// at the verb that admits work rather than at the one whose
 			// promise is that it does none.
 			verb: "test"
-			unit: {files: [], seeded: false}
+			unit: deterministicUnit
 			cmds: [T.surface._command["check battery"]]
 			note: "every handler and validation module the app declares survives inputs drawn from its own schema: confined, within its fuel budget, deterministic, and mutating nothing it was handed"
 		}

@@ -50,6 +50,7 @@ say:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
       entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|js)$'
+      exclude: ["plugins/*/docs/**/*.md", "libraries/*/docs/**/*.md"]
       sources:
         - "plugins/omnishell/**"
         - "plugins/sayt/**"
