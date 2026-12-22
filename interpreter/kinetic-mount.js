@@ -335,6 +335,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     get frames() {
       return frames;
     },
+    get events() {
+      return duel?.host?.events() ?? [];
+    },
     /** The row's props: a new seed resets the race from it. */
     update(next) {
       const was = props;

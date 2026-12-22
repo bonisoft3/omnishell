@@ -117,27 +117,35 @@ export async function createRollbackHost(options) {
     last = now;
     // A step's commit may hold the session (`stop`); the frames still due wait.
     while (animId !== null && accumulator >= TICK_MS) {
-      step(options.getInput());
+      const beforeSkip = skip;
+      const taken = step(options.getInput());
       accumulator -= TICK_MS;
+      // Synchronizing or blocked at the prediction threshold: yield for peer packets.
+      if (!taken && skip === beforeSkip) {
+        accumulator = 0;
+        break;
+      }
     }
     if (animId === null) return;
     options.onRender?.(previous, state, accumulator / TICK_MS, frame, false);
     animId = schedule(loop);
   }
 
-  // A held session takes no frame and still answers its peer, so a hold —
-  // a stage's art arriving — is a wait the peer sees and not a disconnection.
-  let held = null;
+  // Keep polling and flushing independently of rAF so slow frames or holds
+  // do not starve GGRS keepalives past disconnectMs.
+  let poller = null;
   const answer = () => {
     rollback.poll();
     flush();
+  };
+  const ensurePoller = () => {
+    if (session === "p2p" && poller === null) poller = setInterval(answer, HOLD_POLL_MS);
   };
 
   return {
     step,
     start() {
-      if (held !== null) clearInterval(held);
-      held = null;
+      ensurePoller();
       if (animId === null) animId = schedule(loop);
     },
     /** Holds the race; the session keeps answering its peer until `start`. */
@@ -145,7 +153,7 @@ export async function createRollbackHost(options) {
       if (animId !== null) cancel(animId);
       animId = null;
       last = null;
-      if (session === "p2p" && held === null) held = setInterval(answer, HOLD_POLL_MS);
+      ensurePoller();
     },
     getState: () => state,
     getFrame: () => frame,
@@ -156,7 +164,8 @@ export async function createRollbackHost(options) {
     dispose() {
       if (animId !== null) cancel(animId);
       animId = null;
-      if (held !== null) clearInterval(held);
+      if (poller !== null) clearInterval(poller);
+      poller = null;
       rollback.free();
     },
   };

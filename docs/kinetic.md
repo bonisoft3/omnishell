@@ -104,8 +104,9 @@ never declares ([pronto's release targets](../../pronto/docs/release-targets.md#
 none in a dev or CI stack, where peers share a machine or a network, and a
 STUN server in a release, so two behind NATs find each other. A config
 without the list is refused when a race goes online.
-`stop()` holds the race and keeps the session answering its peer, which GGRS
-otherwise drops after `disconnectMs` (ten seconds).
+A started `p2p` session keeps answering its peer on its keepalive interval while
+running and while held by `stop()`, preventing `disconnectMs` (ten seconds) from
+firing during slow frames or art loads.
 
 ## Milestones
 
@@ -247,7 +248,7 @@ The host manages playback and timeline navigation:
 - **`start()` / `stop()`**: Starts the animation loop via injected or platform `schedule` (e.g. `requestAnimationFrame`) and tears it down via `cancel`.
 - **`pause()` / `play()` / `togglePlay()`**: Toggles active tick advancement.
 - **`pump(elapsedMs)`**: Drives fixed-step simulation explicitly with an elapsed millisecond delta.
-- **`stepTick(cmd?)`**: Pauses and advances exactly one tick forward with given or polled input.
+- **`stepTick(cmd?, { render = true }?)`**: Pauses and advances exactly one tick forward with given or polled input; pass `{ render: false }` to batch steps without invoking `onRender`.
 - **`seek(tick)`**: Validates $tick \in [\text{minTick}, \text{currentTick}]$ (throwing `RangeError` if out of bounds), loads the historical snapshot, and triggers render with `isHistorical = true`.
 - **`branch(tick)`**: Seeks to $tick$, sets the live head to $tick$, and evicts all future history ($> tick$), opening an alternate timeline.
 - **`stepBackward(n)` / `stepForward(n)`**: Frame-accurate single-step navigation.

@@ -113,3 +113,25 @@ Deno.test("peers over a late, lossy channel lift the same milestones, only once 
   assertEquals(replayed.tick, lifted[0][common - 1].frame);
   for (const p of peers) p.dispose();
 });
+
+Deno.test("stepTick with render: false advances state and lifts milestones without calling onRender", () => {
+  const rows: any[] = [];
+  let renders = 0;
+  const host = createKineticHost({
+    engine,
+    historyLimit: 100,
+    schedule: () => 0,
+    cancel: () => {},
+    onRender: () => {
+      renders++;
+    },
+    milestones: { ...both, onLift: (m: any) => rows.push(m) },
+  });
+  for (let t = 1; t <= 45; t++) host.stepTick([1, 0], { render: false });
+  assertEquals(renders, 0);
+  assertEquals(host.getCurrentTick(), 45);
+  assertEquals(rows.length, 1);
+  host.stepTick([1, 0]);
+  assertEquals(renders, 1);
+  assertEquals(host.getCurrentTick(), 46);
+});

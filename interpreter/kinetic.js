@@ -275,7 +275,7 @@ export function createKineticHost(options) {
       }
     },
 
-    stepTick(cmd) {
+    stepTick(cmd, { render = true } = {}) {
       this.pause();
       if (displayTick < currentTick) {
         throw new RangeError(`stepTick: display ${displayTick} is behind head ${currentTick}; play() or branch() first`);
@@ -283,8 +283,10 @@ export function createKineticHost(options) {
       try {
         const input = cmd !== undefined ? cmd : getInput();
         const next = stepOnce(input);
-        onRender(previousState, next, 1.0, currentTick, false);
-        controlsSyncFn?.();
+        if (render) {
+          onRender(previousState, next, 1.0, currentTick, false);
+          controlsSyncFn?.();
+        }
         return next;
       } catch (err) {
         onFault?.(err);

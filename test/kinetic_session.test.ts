@@ -115,3 +115,58 @@ Deno.test("a stop from a step's commit holds the session at that frame", async (
   assertEquals(queued.length, 0, "a held session schedules no frame");
   host.dispose();
 });
+
+Deno.test("a started p2p session keeps polling and flushing without rAF and clears its timer on dispose", async () => {
+  const sent: Uint8Array[] = [];
+  let onMessage: ((bytes: Uint8Array) => void) | undefined;
+  const host = await createRollbackHost({
+    engine,
+    encode,
+    decode,
+    module,
+    seed: 0,
+    seat: 0,
+    channel: {
+      send: (bytes: Uint8Array) => sent.push(bytes.slice()),
+      onMessage: (handler: (bytes: Uint8Array) => void) => {
+        onMessage = handler;
+      },
+    },
+    getInput: () => 0,
+    schedule: () => 1,
+    cancel: () => {},
+  });
+  assert(onMessage !== undefined);
+  host.start();
+  await new Promise((r) => setTimeout(r, 180));
+  assert(sent.length > 0, "expected keepalive/sync messages while rAF never fires");
+  host.dispose();
+});
+
+Deno.test("loop yields immediately instead of spinning when step is blocked during sync", async () => {
+  const queued: FrameRequestCallback[] = [];
+  const sent: Uint8Array[] = [];
+  const host = await createRollbackHost({
+    engine,
+    encode,
+    decode,
+    module,
+    seed: 0,
+    seat: 0,
+    channel: {
+      send: (bytes: Uint8Array) => sent.push(bytes.slice()),
+      onMessage: () => {},
+    },
+    getInput: () => 0,
+    schedule: (fn: FrameRequestCallback) => queued.push(fn),
+    cancel: () => {},
+  });
+  host.start();
+  queued.shift()!(0);
+  sent.length = 0;
+  // A 250ms jump would otherwise run 15 iterations before yielding.
+  queued.shift()!(250);
+  assert(sent.length <= 1, `expected at most 1 flush before yielding, got ${sent.length}`);
+  assertEquals(host.getFrame(), 0);
+  host.dispose();
+});

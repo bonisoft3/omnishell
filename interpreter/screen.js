@@ -2611,6 +2611,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           get frames() {
             return child?.frames ?? 0;
           },
+          get events() {
+            return child?.events ?? [];
+          },
           update(next) {
             if (child === null) pending = next;
             else child.update(next);
