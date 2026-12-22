@@ -40,7 +40,10 @@ describe("visualLint - bad page", () => {
       await page.goto(BAD)
       const result = await visualLint(asCheckPage(page))
       expect(result.passed).toBe(false)
-      expect(result.bugs.filter((b) => b.rule === "no-horizontal-overflow").length).toBeGreaterThan(0)
+      const overflow = result.bugs.filter((b) => b.rule === "no-horizontal-overflow")
+      expect(overflow.length).toBeGreaterThan(0)
+      expect(overflow[0].severity).toBe("critical")
+      expect(overflow[0].description).toContain("past viewport:")
     }))
 
   it("detects unconstrained object-cover images", () =>

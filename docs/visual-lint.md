@@ -25,8 +25,8 @@ the same. Visual lint is not a load qualification.
 
 | Severity | Checks |
 |---|---|
-| critical | `interactive-overlap`, `clipped-controls`, `contrast` under the WCAG floor in each appearance `color-scheme` claims, console errors, placeholder leaks, a page that cannot open |
-| major, minor | `touch-targets`, `clipped-content`, `focusable-invisible`, `constrained-images`, `horizontal-overflow`, `viewport-bounds`, `focus-order`, `cls`, console warnings |
+| critical | `interactive-overlap`, `clipped-controls`, `horizontal-overflow`, `contrast` under the WCAG floor in each appearance `color-scheme` claims, console errors, placeholder leaks, a page that cannot open |
+| major, minor | `touch-targets`, `clipped-content`, `focusable-invisible`, `constrained-images`, `viewport-bounds`, `focus-order`, `cls`, console warnings |
 
 A placeholder leak is binding text (`{col}`) painted on screen, sampled every
 frame from first paint and again once settled — the runtime twin of a static
