@@ -71,6 +71,11 @@ deployment's mode, which `auth.passkeys` only declares possible), a passkey is
 added from an account's ways in alone and makes no account: `device` and `passkey-register` sign in with
 one, the Passkey step's field is its autofill and → with no name, and a device
 holding none says `chrome_passkey_enrolled_only` where it would ask a name.
+Where it says `step-up`, the terminal hides the nav's Passkey button and the
+gate's passkey submit button and hint, skips pre-fetching a WebAuthn challenge,
+and turns login passkey actions into no-ops while keeping the Ways in enroll
+button and in-session step-up active. Where it says `off`, it also hides the
+Ways in enroll button and skips passkey step-up.
 `[data-auth-field="handle"|"name"]` shows who the session is. The nav's
 classes are `.shell-signin` (`.shell-guest` for a shown guest), `.shell-person`
 (a person's chip), `.shell-chip-who` and `.shell-chip-label` inside either,

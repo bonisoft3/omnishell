@@ -757,7 +757,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           }
           return;
         }
-        await requireIdentity(cfg.auth.service, policy, refreshedProof);
+        await requireIdentity(cfg.auth.service, policy, refreshedProof, { allowStepUp: cfg.auth?.passkeys !== "off" });
       };
       const work = run();
       identifying = work;
@@ -1111,7 +1111,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     };
 
     const hasRecoveryCodes = cfg.auth?.recovery !== undefined && cfg.auth.recovery.codes !== false;
-    const guestSignin = mintedGuest && ((cfg.auth?.providers?.length ?? 0) > 0 || supportsPasskeys() || hasRecoveryCodes);
+    const noPasskeyLogin = cfg.auth?.passkeys === "step-up" || cfg.auth?.passkeys === "off";
+    const guestSignin = mintedGuest && ((cfg.auth?.providers?.length ?? 0) > 0 || (!noPasskeyLogin && supportsPasskeys()) || hasRecoveryCodes);
     if (hasStrip(cfg, session, guestSignin)) {
       nav = drawStrip(document, cfg);
       // A served strip naming this strip's routes is this strip: kept, with
@@ -1317,7 +1318,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // where one is added.
     const enrolled = cfg.auth?.passkeys === "enrolled";
     const runPasskeyAuth = async (button, asked) => {
-      if (sessionLifecycle.busy()) return;
+      if (noPasskeyLogin || sessionLifecycle.busy()) return;
       const kind = enrolled && asked === "register" ? "device" : asked;
       const existingFeedback = button.closest("[data-auth-feedback]");
       const container = button.closest(".shell-signin-panel > [data-step]") ?? existingFeedback?.parentElement ?? button.parentElement;
@@ -1365,6 +1366,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // guest's, keeping its work. A page holds one passkey request at a time,
     // so the autofill is let go before any other and taken up after it.
     const openAccounts = (button) => {
+      if (noPasskeyLogin) return;
       const panel = button.closest(".shell-signin-panel");
       const say = (key) => chrome(key, localeNow());
       const step = document.createElement("div");

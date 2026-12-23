@@ -132,7 +132,9 @@ export async function providersOffered(cfg) {
   // An auth service of the release before, mid-rollout, says no mode and
   // still holds the one the shell was built with.
   if (passkeys === undefined) return { providers: declared.filter((p) => providers.includes(p)), credential };
-  if (passkeys !== "signup" && passkeys !== "enrolled") throw new Error(`GET ${cfg.auth.service}/oidc says passkeys ${JSON.stringify(passkeys)}, not signup or enrolled`);
+  if (passkeys !== "signup" && passkeys !== "enrolled" && passkeys !== "step-up" && passkeys !== "off") {
+    throw new Error(`GET ${cfg.auth.service}/oidc says passkeys ${JSON.stringify(passkeys)}, not signup, enrolled, step-up, or off`);
+  }
   return { providers: declared.filter((p) => providers.includes(p)), credential, passkeys };
 }
 
@@ -502,20 +504,20 @@ export const loginCeremony = (service, how, hint = null) => assertionCeremony(se
 export const stepUpCeremony = (service) => assertionCeremony(service, undefined, null, true);
 
 /** Retry only a refusal made before the operation ran, and only once. */
-export async function withStepUp(service, operation, upgraded) {
+export async function withStepUp(service, operation, upgraded, { allowStepUp = true } = {}) {
   try {
     return await operation();
   } catch (error) {
-    if (error?.status !== 401 || error.body?.error !== "insufficient_user_authentication") throw error;
+    if (!allowStepUp || error?.status !== 401 || error.body?.error !== "insufficient_user_authentication") throw error;
   }
   const session = await stepUpCeremony(service);
   await upgraded(session);
   return operation();
 }
 
-export async function requireIdentity(service, policy, upgraded) {
+export async function requireIdentity(service, policy, upgraded, opts) {
   const required = { maxAge: "10m", ...policy };
-  const session = await withStepUp(service, () => postJson(`${service}/step-up/check`, required), upgraded);
+  const session = await withStepUp(service, () => postJson(`${service}/step-up/check`, required), upgraded, opts);
   await upgraded(session);
 }
 
@@ -627,19 +629,20 @@ export function recoveryCodeStep(chrome, service, { hint = null, onSession, onHe
 export function renderLogin(mount, cfg, chrome, made = () => {}) {
   const wrap = document.createElement("div");
   wrap.className = "shell-login";
+  const noPasskeyLogin = cfg.auth.passkeys === "step-up" || cfg.auth.passkeys === "off";
   // Every word is written in after the template rather than interpolated into
   // it: a catalogue is app data, and data spliced into markup is an injection
   // seam where a literal was none.
   wrap.append(parseMarkup(document, `<header class="login-intro">
     <span class="login-mark" aria-hidden="true"></span>
     <h1 id="shell-login-title"></h1>
-    <p class="login-hint" id="shell-login-hint"></p>
-  </header><form aria-labelledby="shell-login-title" aria-describedby="shell-login-hint">
+    ${noPasskeyLogin ? "" : '<p class="login-hint" id="shell-login-hint"></p>'}
+  </header><form aria-labelledby="shell-login-title"${noPasskeyLogin ? "" : ' aria-describedby="shell-login-hint"'}>
     <div class="login-error" role="alert" hidden>
       <p class="login-error-text"></p>
     </div>
     <div class="login-actions">
-      <button type="submit" class="login-passkey"></button>
+      ${noPasskeyLogin ? "" : '<button type="submit" class="login-passkey"></button>'}
       ${cfg.auth?.guests === false ? "" : '<button type="button" class="login-guest"></button>'}
     </div>
   </form>`));
@@ -647,6 +650,9 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
   // provider brings the reader back to this address, where the boot adopts
   // the session (adoptDeviceSession).
   const here = `${location.pathname ?? "/"}${location.search ?? ""}`;
+  const actions = wrap.querySelector(".login-actions");
+  const before = actions.querySelector(".login-passkey, .login-guest");
+  const insertAction = (node) => before ? before.before(node) : actions.append(node);
   const loginOverlays = [];
   for (const provider of cfg.auth.providers ?? []) {
     const a = document.createElement("a");
@@ -660,10 +666,10 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
       container.dataset.provider = provider;
       const frame = providerFrame(cfg, provider, "active-prompt", a.textContent);
       container.append(a, frame);
-      wrap.querySelector(".login-passkey").before(container);
+      insertAction(container);
       loginOverlays.push({ control: a, frame, provider });
     } else {
-      wrap.querySelector(".login-passkey").before(a);
+      insertAction(a);
     }
   }
   if (loginOverlays.length > 0) {
@@ -684,8 +690,10 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
   }
   wrap.querySelector("h1").textContent = cfg.title ?? cfg.app;
   wrap.querySelector(".login-mark").textContent = [...(cfg.title ?? cfg.app)][0]?.toLocaleUpperCase() ?? "";
-  wrap.querySelector(".login-hint").textContent = chrome("chrome_signin_hint");
-  wrap.querySelector("button[type=submit]").textContent = chrome("chrome_signin");
+  const hint = wrap.querySelector(".login-hint");
+  if (hint) hint.textContent = chrome("chrome_signin_hint");
+  const passkeySubmit = wrap.querySelector(".login-passkey");
+  if (passkeySubmit) passkeySubmit.textContent = chrome("chrome_signin");
   const guest = wrap.querySelector(".login-guest");
   if (guest) guest.textContent = chrome("chrome_signin_guest");
   let codeToggle = null;
@@ -697,7 +705,7 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
     wrap.querySelector(".login-actions").append(codeToggle);
   }
   mount.replaceChildren(wrap);
-  askAhead(cfg.auth.service);
+  if (!noPasskeyLogin) askAhead(cfg.auth.service);
   return new Promise((resolve) => {
     const form = wrap.querySelector("form");
     const error = wrap.querySelector(".login-error");
@@ -706,6 +714,7 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
     // name the reader gives.
     form.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (noPasskeyLogin) return;
       error.setAttribute("hidden", "");
       loginCeremony(cfg.auth.service, "device").then(resolve, (err) => {
         if (err?.empty !== true) {
@@ -841,7 +850,8 @@ export function renderSignin(cfg, served = null, session = null) {
       overlays.push({ container, link, provider, frame: null });
     }
   }
-  device.hidden = !supportsPasskeys();
+  const noPasskeyLogin = cfg.auth.passkeys === "step-up" || cfg.auth.passkeys === "off";
+  device.hidden = noPasskeyLogin || !supportsPasskeys();
   open.hidden = guest === null && panel.querySelector(".shell-provider, .shell-provider-wrap, .shell-passkey:not([hidden]), .shell-recovery-code-toggle:not([hidden])") === null;
   // A device asked alone needs a challenge already in hand, for this way in
   // and any an app places in its own markup.
@@ -1095,7 +1105,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     section.setAttribute("aria-busy", "true");
     note.hidden = true;
     try {
-      await withStepUp(service, operation, upgraded);
+      await withStepUp(service, operation, upgraded, { allowStepUp: cfg.auth?.passkeys !== "off" });
       await load();
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "AbortError") return;
@@ -1147,7 +1157,13 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     } else {
       pendingBanner.hidden = true;
     }
-    const canStepUp = supportsPasskeys() && ways.some((way) => way.kind === "passkey");
+    const passkeysSignIn = cfg.auth?.passkeys !== "step-up" && cfg.auth?.passkeys !== "off";
+    const passkeyCount = ways.filter((w) => w.kind === "passkey").length;
+    const canRemove = (way) => typeof way.removable === "boolean"
+      ? way.removable
+      : (!way.current && ways.some((w) => w !== way && (w.kind === "passkey" ? passkeysSignIn : true)));
+    const canRemoveViaStepUp = (way) => !(way.kind === "passkey" && passkeyCount === 1);
+    const canStepUp = cfg.auth?.passkeys !== "off" && supportsPasskeys() && passkeyCount > 0;
     const here = `${location.pathname ?? "/"}${location.search ?? ""}`;
     const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: "medium" });
     list.replaceChildren(...ways.map((way) => {
@@ -1187,7 +1203,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
         manage.textContent = word("chrome_way_manage");
         item.append(manage);
       }
-      if ((recent || canStepUp) && !way.current && ways.length > 1) {
+      if ((recent || (canStepUp && canRemoveViaStepUp(way))) && canRemove(way)) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "shell-way-remove";
@@ -1264,7 +1280,7 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
     }
     const linked = new Set(ways.filter((w) => w.kind === "provider").map((w) => w.provider));
     const options = [];
-    if (supportsPasskeys()) {
+    if (cfg.auth?.passkeys !== "off" && supportsPasskeys()) {
       const passkey = document.createElement("button");
       passkey.className = "shell-way-passkey";
       passkey.append(stroke(document, "", ACCOUNT_ICONS.plus), said("span", "", "chrome_device"));
