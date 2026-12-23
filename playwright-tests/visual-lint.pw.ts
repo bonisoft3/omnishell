@@ -212,6 +212,157 @@ describe("hidden controls", () => {
     }))
 })
 
+describe("checkInteractiveOverlap - docked fixed/sticky bars", () => {
+  it("allows controls covered by a fixed bottom bar when scroll-padding and padding let scrolling clear them, and restores smooth scroll", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          html { scroll-behavior: smooth; scroll-padding-block-end: 64px; }
+          body { margin: 0; padding-block-end: 96px; }
+          .spacer { height: 676px; }
+          .tabs { display: flex; gap: 8px; padding: 0 16px; }
+          .tabs button { height: 44px; padding: 0 16px; }
+          .rd-bar { position: fixed; inset-block-end: 0; inset-inline: 0; height: 64px; background: #fff; display: flex; align-items: center; padding: 0 16px; z-index: 10; }
+          .rd-bar-inner { width: 100%; height: 100%; display: flex; align-items: center; }
+        </style>
+        <div class="spacer"></div>
+        <div class="tabs">
+          <button data-testid="tab-payment">Pagamento</button>
+          <button data-testid="tab-category">Categoria</button>
+        </div>
+        <div class="spacer"></div>
+        <footer class="rd-bar"><div class="rd-bar-inner"><button data-testid="save">Salvar</button></div></footer>`)
+        expect(await checkInteractiveOverlap(asCheckPage(page))).toEqual([])
+        expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      },
+      { viewport: { width: 1280, height: 720 } },
+    ))
+
+  it("allows controls covered by a sticky bottom bar on document scroll and inside a scroll container, restoring scroll positions", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          html { scroll-padding-block-end: 64px; }
+          body { margin: 0; }
+          .doc-spacer { height: 680px; }
+          .bar { position: sticky; bottom: 0; height: 64px; background: #eee; z-index: 5; }
+          .tail { height: 240px; }
+        </style>
+        <div class="doc-spacer"></div>
+        <button data-testid="doc-tab" style="height:44px">Resumo</button>
+        <div class="tail"></div>
+        <div class="bar"><button data-testid="bar-action" style="height:44px">Ação</button></div>`)
+        await page.evaluate(() => window.scrollTo(0, 40))
+        expect(await checkInteractiveOverlap(asCheckPage(page))).toEqual([])
+        expect(await page.evaluate(() => window.scrollY)).toBe(40)
+
+        await page.setContent(`<style>
+          body { margin: 0; }
+          .pane { height: 300px; border: 6px solid #ccc; overflow-y: auto; scroll-padding-block-end: 56px; position: relative; }
+          .pad { height: 260px; }
+          .tail { height: 120px; }
+          .bar { position: sticky; bottom: 0; height: 56px; background: #eee; z-index: 5; }
+        </style>
+        <div class="pane">
+          <div class="pad"></div>
+          <button data-testid="pane-btn" style="height:44px">Item</button>
+          <div class="tail"></div>
+          <div class="bar"><button data-testid="pane-action" style="height:40px">Ok</button></div>
+        </div>`)
+        await page.evaluate(() => {
+          document.querySelector(".pane")!.scrollTop = 24
+        })
+        expect(await checkInteractiveOverlap(asCheckPage(page))).toEqual([])
+        expect(await page.evaluate(() => document.querySelector(".pane")!.scrollTop)).toBe(24)
+      },
+      { viewport: { width: 1280, height: 720 } },
+    ))
+
+  it("keeps reporting overlap if a scroll retry still never hits the target itself", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          html { scroll-padding-block-end: 64px; }
+          body { margin: 0; padding-block-end: 120px; }
+          .spacer { height: 676px; }
+          .rd-bar { position: fixed; inset-block-end: 0; inset-inline: 0; height: 64px; background: #fff; }
+        </style>
+        <div class="spacer"></div>
+        <button data-testid="ghost-btn" style="height:44px;pointer-events:none">Pagamento</button>
+        <div class="rd-bar"></div>`)
+        const bugs = await checkInteractiveOverlap(asCheckPage(page))
+        expect(bugs.map((b) => b.element)).toEqual(["ghost-btn"])
+        expect(bugs[0].severity).toBe("critical")
+      },
+      { viewport: { width: 1280, height: 720 } },
+    ))
+
+  it("still reports overlap when scroll-padding-block-end is missing or bottom padding is insufficient", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          body { margin: 0; padding-block-end: 200px; }
+          .spacer { height: 676px; }
+          .rd-bar { position: fixed; inset-block-end: 0; inset-inline: 0; height: 64px; background: #fff; }
+        </style>
+        <div class="spacer"></div>
+        <button data-testid="no-scroll-padding" style="height:44px">Pagamento</button>
+        <div class="rd-bar"></div>`)
+        const missingScrollPadding = await checkInteractiveOverlap(asCheckPage(page))
+        expect(missingScrollPadding.map((b) => b.element)).toEqual(["no-scroll-padding"])
+        expect(missingScrollPadding[0].severity).toBe("critical")
+
+        await page.setContent(`<style>
+          html { scroll-padding-block-end: 64px; }
+          body { margin: 0; }
+          .spacer { height: 676px; }
+          .rd-bar { position: fixed; inset-block-end: 0; inset-inline: 0; height: 64px; background: #fff; }
+        </style>
+        <div class="spacer"></div>
+        <button data-testid="no-bottom-padding" style="height:44px">Pagamento</button>
+        <div class="rd-bar"></div>`)
+        const missingBottomPadding = await checkInteractiveOverlap(asCheckPage(page))
+        expect(missingBottomPadding.map((b) => b.element)).toEqual(["no-bottom-padding"])
+        expect(missingBottomPadding[0].severity).toBe("critical")
+      },
+      { viewport: { width: 1280, height: 720 } },
+    ))
+
+  it("still reports overlap for fixed top bars at y=0, non-edge overlays, full-viewport scrims, and overlap inside a fixed bar", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          html { scroll-padding-block-start: 64px; }
+          body { margin: 0; }
+          .top-bar { position: fixed; inset-block-start: 0; inset-inline: 0; height: 64px; background: #333; z-index: 10; }
+          .spacer { height: 1200px; }
+        </style>
+        <div class="top-bar"><button data-testid="bar-covered" style="position:absolute;top:8px;left:16px;height:40px;width:80px">A</button><div style="position:absolute;top:8px;left:16px;height:40px;width:80px;background:red"></div></div>
+        <button data-testid="under-top" style="height:44px">Top</button>
+        <div class="spacer"></div>`)
+        const topBugs = await checkInteractiveOverlap(asCheckPage(page))
+        expect(topBugs.map((b) => b.element).sort()).toEqual(["bar-covered", "under-top"])
+
+        await page.setContent(`<style>
+          body { margin: 0; height: 2000px; }
+          .floater { position: fixed; top: 200px; left: 100px; width: 200px; height: 80px; background: #eee; }
+        </style>
+        <button data-testid="under-floater" style="position:absolute;top:210px;left:110px;width:120px;height:44px">Float</button>
+        <div class="floater"></div>`)
+        expect((await checkInteractiveOverlap(asCheckPage(page))).map((b) => b.element)).toEqual(["under-floater"])
+
+        await page.setContent(`<style>
+          body { margin: 0; height: 2000px; }
+          .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); }
+        </style>
+        <button data-testid="under-scrim" style="position:absolute;top:210px;left:110px;width:120px;height:44px">Scrim</button>
+        <div class="scrim"></div>`)
+        expect((await checkInteractiveOverlap(asCheckPage(page))).map((b) => b.element)).toEqual(["under-scrim"])
+      },
+      { viewport: { width: 1280, height: 720 } },
+    ))
+})
+
 describe("checkThemeStability", () => {
   it("runs on good page without throwing", () =>
     withPage(async (page) => {

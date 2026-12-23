@@ -28,6 +28,11 @@ the same. Visual lint is not a load qualification.
 | critical | `interactive-overlap`, `clipped-controls`, `horizontal-overflow`, `contrast` under the WCAG floor in each appearance `color-scheme` claims, console errors, placeholder leaks, a page that cannot open |
 | major, minor | `touch-targets`, `clipped-content`, `focusable-invisible`, `constrained-images`, `viewport-bounds`, `focus-order`, `cls`, console warnings |
 
+When a control is covered by a `fixed` or `sticky` bar docked to a viewport or
+scrollport edge, `interactive-overlap` calls `scrollIntoView` (which honours CSS
+`scroll-padding-*`), re-checks hit testing, and restores scroll positions; it
+fails only if scrolling cannot uncover the control.
+
 A placeholder leak is binding text (`{col}`) painted on screen, sampled every
 frame from first paint and again once settled — the runtime twin of a static
 placeholder rule that is [not built](../../pronto/PENDING.md#screens). A region
