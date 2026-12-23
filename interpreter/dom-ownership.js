@@ -99,8 +99,36 @@ function hasOpaqueBinding(attribute, jsonAttributes) {
   return bound;
 }
 
-function refuseSubtreeWriter(element, screen, name) {
-  for (let ancestor = element; ancestor && screen.contains(ancestor); ancestor = ancestor.parentElement) {
+function collectElements(root) {
+  const elements = [];
+  const inTemplate = new Set();
+  const parents = new Map();
+  const seen = new Set();
+  const walk = (node, insideTemplate, parent) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    elements.push(node);
+    if (insideTemplate) inTemplate.add(node);
+    if (parent !== null) parents.set(node, parent);
+    const children = node.localName === 'template'
+      ? (node.children.length > 0 ? node.children : node.content?.children ?? [])
+      : node.children;
+    const nextInside = insideTemplate || node.localName === 'template';
+    for (const child of children) walk(child, nextInside, node);
+  };
+  walk(root, false, null);
+  return {elements, inTemplate, parents};
+}
+
+function hasDynamicAncestorInside(element, root, parents) {
+  for (let node = element; node && node !== root; node = parents ? parents.get(node) ?? node.parentElement : node.parentElement) {
+    if (node.matches('template,[data-live]')) return true;
+  }
+  return false;
+}
+
+function refuseSubtreeWriter(element, screen, name, parents) {
+  for (let ancestor = element; ancestor && (screen.contains(ancestor) || parents?.has(ancestor)); ancestor = parents?.get(ancestor) ?? ancestor.parentElement) {
     if (ancestor.matches('[data-text],[data-text-format],[data-hatch],[data-kinetic]')) throw Error(`Host-DOM ${name} has a conflicting subtree-writing ancestor`);
   }
 }
@@ -109,7 +137,8 @@ function refuseSubtreeWriter(element, screen, name) {
 // conceal a read inside it; upgraded vendor content is deliberately opaque.
 export function prepareHostDomOwnership(screen, declarations, { authored = true } = {}) {
   const declared = Object.entries(declarations).filter(([, declaration]) => declaration.dom !== undefined);
-  const elements = allElements(screen);
+  const {elements, inTemplate, parents} = collectElements(screen);
+  const isDynamic = element => inTemplate.has(element) || Boolean(element.closest('[data-live],template'));
   const roots = [];
   const components = [];
   const editors = [];
@@ -131,64 +160,80 @@ export function prepareHostDomOwnership(screen, declarations, { authored = true 
     const contract = declaration.dom;
     if (!contract || typeof contract.profile !== 'string' || !Array.isArray(contract.opaque)) throw Error(`Invalid host-DOM ownership contract: ${name}`);
     const resolved = new Map();
-    const targets = [...contract.opaque, ...Object.values(contract.effects ?? {}).flat().filter(target => target && typeof target === 'object' && 'root' in target)];
+    const targets = [...contract.opaque, ...Object.values(contract.effects ?? {}).flat().filter(target => target && typeof target === 'object' && ('root' in target || 'repeated' in target))];
     for (const target of targets) {
-      if (!target || typeof target.root !== 'string' || (target.part !== undefined && typeof target.part !== 'string')) throw Error(`Invalid host-DOM target: ${name}`);
-      const matches = elements.filter(element => element.id === target.root);
-      if (matches.length !== 1) throw Error(`Host-DOM ${name} needs one static root #${target.root}`);
-      const component = matches[0];
-      if (target.scope !== undefined && (typeof target.scope !== 'string' || !target.scope.trim() || target.part === undefined || !component.matches(target.scope))) throw Error(`Invalid host-DOM scope for ${name}: root #${target.root} must match its part scope`);
-      if (!screen.contains(component) || component.closest('[data-live],template')) throw Error(`Host-DOM ${name} root #${target.root} must be outside dynamic regions and templates`);
-      if (!components.some(other => other.root === component && other.name === name)) components.push({root: component, name});
-      refuseSubtreeWriter(component, screen, name);
-      const visual = contract.effects?.presentation?.includes(target);
-      const parts = allElements(component).filter(element => matchesTarget(component, target, element));
-      const scopedScroll = target.scope && contract.effects?.scroll?.includes(target);
-      if (target.many !== undefined && (target.many !== true || !(contract.opaque.includes(target) || scopedScroll))) throw Error(`Invalid host-DOM multiplicity: ${name}`);
-      if (target.optional !== undefined && (target.optional !== true || !target.part || !contract.opaque.includes(target))) throw Error(`Invalid host-DOM optional part: ${name}`);
-      if (!visual && (target.many ? !target.optional && parts.length === 0 : parts.length !== 1 && !(target.optional && parts.length === 0))) throw Error(`Host-DOM ${name} needs ${target.many ? 'at least one' : 'one'} declared part in #${target.root}`);
-      if (visual && (target.attributes !== undefined || target.styles !== undefined)) {
-        if (!Array.isArray(target.attributes ?? []) || (target.attributes ?? []).some(attribute => typeof attribute !== 'string')) throw Error(`Invalid host-DOM presentation attributes: ${name}`);
-        if (authored) for (const element of parts) for (const attribute of element.attributes) {
-          if ((target.attributes ?? []).includes(attribute.name) && /\{[^{}]+\}/.test(attribute.value)) throw Error(`Host-DOM ${name} presentation attribute ${attribute.name} conflicts with a binding`);
+      const repeated = target && typeof target === 'object' && 'repeated' in target;
+      if (!target || (repeated ? ('root' in target || typeof target.repeated !== 'string' || !target.repeated.trim()) : typeof target.root !== 'string') || (target.part !== undefined && typeof target.part !== 'string')) throw Error(`Invalid host-DOM target: ${name}`);
+      const matches = repeated
+        ? elements.filter(element => element.getAttribute('data-sdk-repeated') === target.repeated)
+        : elements.filter(element => element.id === target.root);
+      if (repeated) {
+        if (authored && matches.length !== 1) throw Error(`Host-DOM ${name} needs one repeated root [data-sdk-repeated="${target.repeated}"]`);
+        if (authored) {
+          const component = matches[0];
+          if (!isDynamic(component)) throw Error(`Host-DOM ${name} repeated root [data-sdk-repeated="${target.repeated}"] must be inside a dynamic region or template`);
+          if (component.hasAttribute('id') || component.querySelector('[id]')) throw Error(`Host-DOM ${name} repeated root [data-sdk-repeated="${target.repeated}"] cannot declare static id attributes`);
         }
-        if (!Array.isArray(target.styles ?? []) || (target.styles ?? []).some(property => typeof property !== 'string' || !/^--[a-z_][a-z0-9_-]*$|^-?[a-z][a-z0-9-]*$/.test(property))) throw Error(`Invalid host-DOM presentation styles: ${name}`);
-        for (const element of parts) {
-          for (const attribute of target.attributes ?? []) {
-            claim(element, `attribute:${attribute}`, name);
-            const values = sources.get(element) ?? new Map();
-            const previous = attributeSources.get(element);
-            values.set(attribute, !authored && previous?.has(attribute) ? previous.get(attribute) : element.getAttribute(attribute));
-            sources.set(element, values);
+      } else if (matches.length !== 1) {
+        throw Error(`Host-DOM ${name} needs one static root #${target.root}`);
+      }
+      const resolvedParts = [];
+      for (const component of matches) {
+        const label = repeated ? `[data-sdk-repeated="${target.repeated}"]` : `#${target.root}`;
+        if (target.scope !== undefined && (typeof target.scope !== 'string' || !target.scope.trim() || target.part === undefined || !component.matches(target.scope))) throw Error(`Invalid host-DOM scope for ${name}: root ${label} must match its part scope`);
+        if (!repeated && (!screen.contains(component) || isDynamic(component))) throw Error(`Host-DOM ${name} root #${target.root} must be outside dynamic regions and templates`);
+        if (!components.some(other => other.root === component && other.name === name)) components.push({root: component, name});
+        refuseSubtreeWriter(component, screen, name, parents);
+        const visual = contract.effects?.presentation?.includes(target);
+        const parts = allElements(component).filter(element => matchesTarget(component, target, element));
+        const scopedScroll = target.scope && contract.effects?.scroll?.includes(target);
+        if (target.many !== undefined && (target.many !== true || !(contract.opaque.includes(target) || scopedScroll))) throw Error(`Invalid host-DOM multiplicity: ${name}`);
+        if (target.optional !== undefined && (target.optional !== true || !target.part || !contract.opaque.includes(target))) throw Error(`Invalid host-DOM optional part: ${name}`);
+        if (!visual && (target.many ? !target.optional && parts.length === 0 : parts.length !== 1 && !(target.optional && parts.length === 0))) throw Error(`Host-DOM ${name} needs ${target.many ? 'at least one' : 'one'} declared part in ${label}`);
+        if (visual && (target.attributes !== undefined || target.styles !== undefined)) {
+          if (!Array.isArray(target.attributes ?? []) || (target.attributes ?? []).some(attribute => typeof attribute !== 'string')) throw Error(`Invalid host-DOM presentation attributes: ${name}`);
+          if (authored) for (const element of parts) for (const attribute of element.attributes) {
+            if ((target.attributes ?? []).includes(attribute.name) && /\{[^{}]+\}/.test(attribute.value)) throw Error(`Host-DOM ${name} presentation attribute ${attribute.name} conflicts with a binding`);
           }
-          for (const property of target.styles ?? []) {
-            if (authored && element.style.getPropertyValue(property)) throw Error(`Host-DOM ${name} style ${property} conflicts with authored inline style`);
-            claim(element, `style:${property}`, name);
+          if (!Array.isArray(target.styles ?? []) || (target.styles ?? []).some(property => typeof property !== 'string' || !/^--[a-z_][a-z0-9_-]*$|^-?[a-z][a-z0-9-]*$/.test(property))) throw Error(`Invalid host-DOM presentation styles: ${name}`);
+          for (const element of parts) {
+            for (const attribute of target.attributes ?? []) {
+              claim(element, `attribute:${attribute}`, name);
+              const values = sources.get(element) ?? new Map();
+              const previous = attributeSources.get(element);
+              values.set(attribute, !authored && previous?.has(attribute) ? previous.get(attribute) : element.getAttribute(attribute));
+              sources.set(element, values);
+            }
+            for (const property of target.styles ?? []) {
+              if (authored && element.style.getPropertyValue(property)) throw Error(`Host-DOM ${name} style ${property} conflicts with authored inline style`);
+              claim(element, `style:${property}`, name);
+            }
+          }
+          const owned = attributes.get(component) ?? [];
+          owned.push(target);
+          attributes.set(component, owned);
+        }
+        if (contract.effects?.selection?.includes(target)) {
+          const editor = parts[0];
+          if (authored && (editor.hasAttribute('data-value') || editor.hasAttribute('data-value-adapter') || /\{[^{}]+\}/.test(editor.getAttribute('value') ?? ''))) throw Error(`Host-DOM ${name} editing value conflicts with a declarative binding`);
+          claim(editor, "editing", name);
+          editors.push(editor);
+        }
+        if (contract.effects?.scroll?.includes(target)) {
+          for (const part of parts) {
+            claim(part, 'scroll', name);
+            scrollers.push(part);
           }
         }
-        const owned = attributes.get(component) ?? [];
-        owned.push(target);
-        attributes.set(component, owned);
+        for (const part of parts) resolvedParts.push({component, part, repeated});
       }
-      if (contract.effects?.selection?.includes(target)) {
-        const editor = parts[0];
-        if (authored && (editor.hasAttribute('data-value') || editor.hasAttribute('data-value-adapter') || /\{[^{}]+\}/.test(editor.getAttribute('value') ?? ''))) throw Error(`Host-DOM ${name} editing value conflicts with a declarative binding`);
-        claim(editor, "editing", name);
-        editors.push(editor);
-      }
-      if (contract.effects?.scroll?.includes(target)) {
-        for (const part of parts) {
-          claim(part, 'scroll', name);
-          scrollers.push(part);
-        }
-      }
-      resolved.set(target, parts);
+      resolved.set(target, resolvedParts);
     }
     for (const target of contract.opaque) {
       if (target.templates !== undefined && target.templates !== 'static') throw Error(`Invalid host-DOM template policy: ${name}`);
-      for (const root of resolved.get(target)) {
-        if (root.closest('[data-live],template')) throw Error(`Host-DOM ${name} owned part must be outside dynamic regions and templates`);
-        refuseSubtreeWriter(root, screen, name);
+      for (const {component, part: root, repeated} of resolved.get(target)) {
+        if (repeated ? hasDynamicAncestorInside(root, component, parents) : isDynamic(root)) throw Error(`Host-DOM ${name} owned part must be outside dynamic regions and templates`);
+        refuseSubtreeWriter(root, screen, name, parents);
         if (roots.some(other => other.root.contains(root) || root.contains(other.root))) throw Error(`Host-DOM ${name} has overlapping opaque ownership`);
         if (authored) {
           for (const element of allElements(root)) {
@@ -259,13 +304,19 @@ export function retainHostDomAttributes(live, target) {
   for (const anchor of [target, ...target.querySelectorAll('*')]) {
     const targets = presentation.get(anchor);
     if (!targets) continue;
-    const counterpart = liveElements.filter(element => element.id === anchor.id);
+    const repeated = !anchor.id && anchor.hasAttribute('data-sdk-repeated');
+    if (repeated && anchor.closest('template')) continue;
+    const counterpart = anchor.id
+      ? liveElements.filter(element => element.id === anchor.id)
+      : repeated
+      ? liveElements.filter(element => !element.closest('template') && element.getAttribute('data-sdk-repeated') === anchor.getAttribute('data-sdk-repeated'))
+      : [];
     if (counterpart.length !== 1) continue;
     for (const part of targets) {
       const before = [counterpart[0], ...counterpart[0].querySelectorAll('*')].filter(element => matchesTarget(counterpart[0], part, element));
       const after = [anchor, ...anchor.querySelectorAll('*')].filter(element => matchesTarget(anchor, part, element));
       for (const next of after) {
-        if (!target.contains(next) || next.closest('template') || next.parentElement?.closest('[data-live]')) continue;
+        if (!target.contains(next) || next.closest('template') || (repeated ? hasDynamicAncestorInside(next, anchor) : next.parentElement?.closest('[data-live]'))) continue;
         const previous = before.length === 1 && after.length === 1 ? before[0] : next.id ? before.find(element => element.id === next.id) : undefined;
         if (!previous) continue;
         for (const name of part.attributes ?? []) {

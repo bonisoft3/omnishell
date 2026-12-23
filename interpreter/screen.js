@@ -1791,14 +1791,29 @@ function bindTexts(scope, ctx, renderers = {}, pass) {
   visit(scope);
 }
 
+const SDK_VALUE_BINDINGS = new Map([
+  ["ui-date-picker", "nullable-string"],
+  ["ui-select", "select"],
+  ["ui-password-input", "string"],
+  ["ui-otp-input", "string"],
+  ["ui-slider", "slider"],
+]);
+
 /** Marks a control edited once the reader types into it, until its form
  * resets, so no binding overwrites what has not been sent. */
 function guardEdits(el) {
   if (el._prontoDirtyWired) return;
   el._prontoDirtyWired = true;
   el.addEventListener("input", () => {
-    el._prontoDirty = true;
+    if (!el._prontoWriting) el._prontoDirty = true;
   });
+  if (SDK_VALUE_BINDINGS.has(el.localName)) {
+    const mark = (event) => {
+      if (!el._prontoWriting && event.detail?.reason !== "reset") el._prontoDirty = true;
+    };
+    el.addEventListener("valuechange", mark);
+    el.addEventListener("checkedchange", mark);
+  }
   el.closest("form")?.addEventListener("reset", () => {
     el._prontoDirty = false;
   });
@@ -1972,9 +1987,10 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
         // machine that clears the column must clear the control. Only focus
         // holds it, so a rebind never moves the caret under the reader.
         const machined = el.closest("[data-machine]") !== null;
-        if (machined && el === document.activeElement) continue;
+        const focused = el === document.activeElement || (SDK_VALUE_BINDINGS.has(el.localName) && el.contains(document.activeElement));
+        if (machined && focused) continue;
         if (!machined && el.type !== "checkbox" && !submitsOnChange(el.closest("form"))) {
-          if (el._prontoDirty || el === document.activeElement) continue;
+          if (el._prontoDirty || focused) continue;
           guardEdits(el);
         }
         if (el.type === "checkbox") {
@@ -1996,7 +2012,12 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
         const adapter = adapterOf(el, ctx);
         if (adapter !== undefined) {
           const value = adapter.format(interpolate(template, ctx), { zone: ctx.timeZone, locale: localeOf(ctx) });
-          el.value = value;
+          el._prontoWriting = true;
+          try {
+            el.value = el.localName === "ui-date-picker" && value === "" ? null : value;
+          } finally {
+            el._prontoWriting = false;
+          }
           if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
           continue;
         }
@@ -2007,6 +2028,44 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
           el.value = value;
           // A select's options may be a list still to arrive; it re-applies this.
           if (el.localName === "select") el._prontoBound = el.value === value ? undefined : value;
+          continue;
+        }
+        const sdkKind = SDK_VALUE_BINDINGS.get(el.localName);
+        if (sdkKind !== undefined) {
+          el._prontoWriting = true;
+          try {
+            if (sdkKind === "string") {
+              el.value = interpolate(template, ctx);
+            } else if (sdkKind === "nullable-string") {
+              const value = interpolate(template, ctx);
+              el.value = value === "" ? null : value;
+            } else if (sdkKind === "select") {
+              const multiple = el.hasAttribute("multiple") && el.getAttribute("multiple") !== "false";
+              if (multiple) {
+                const raw = lookup(template.slice(1, -1), ctx);
+                el.value = Array.isArray(raw) ? raw : raw === null || raw === undefined || raw === "" ? [] : [String(raw)];
+              } else {
+                const value = interpolate(template, ctx);
+                el.value = value === "" ? null : value;
+              }
+            } else if (sdkKind === "slider") {
+              if (/^\{[^{}]+\}$/.test(template)) {
+                const raw = lookup(template.slice(1, -1), ctx);
+                if (Array.isArray(raw)) el.value = raw.map(Number);
+                else if (typeof raw === "string" && raw.trim().startsWith("[")) {
+                  const parsed = JSON.parse(raw);
+                  el.value = Array.isArray(parsed) ? parsed.map(Number) : Number(raw);
+                } else {
+                  el.value = raw === null || raw === undefined || raw === "" ? null : Number(raw);
+                }
+              } else {
+                const value = interpolate(template, ctx);
+                el.value = value === "" ? null : Number(value);
+              }
+            }
+          } finally {
+            el._prontoWriting = false;
+          }
           continue;
         }
       }
@@ -2971,7 +3030,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // — a form's own ctx carries the row it writes, and nothing else.
           out[input.name] = input.value === "" ? null : adapter.parse(input.value, { zone: screenCtx.timeZone, locale: localeOf(screenCtx) });
         } else {
-          const value = input.value === null ? null : input.value.trim();
+          const raw = input.value;
+          const value = raw === null || raw === undefined ? null : typeof raw === "string" ? raw.trim() : raw;
           out[input.name] = value === "" && isTypedColumn(input.name) ? null : value;
         }
       }
@@ -3074,6 +3134,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // select whose value was bound to its first option — until the row's
           // refresh binds them again. So is one that submits on change.
           if (edits === editsAtSubmit && action === "create" && !submitsOnChange(form)) form.reset();
+          if (edits === editsAtSubmit && (action !== "create" || submitsOnChange(form))) {
+            for (const control of rendererElements(form, "[name]")) control._prontoDirty = false;
+          }
           setState("success");
           // A late refusal can land inside the flash window; only an
           // undisturbed success may hand back to the base state.
@@ -3088,17 +3151,30 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // answer: a secret field's value (pronto's #Field.secret), which the
           // store seals before it leaves (data-sync.js), among them.
           for (const input of rendererElements(form, "input[type=password]")) input.value = "";
+          for (const pw of rendererElements(form, "ui-password-input")) {
+            pw._prontoWriting = true;
+            try {
+              pw.value = "";
+              pw.visible = false;
+            } finally {
+              pw._prontoWriting = false;
+            }
+          }
         }
       })());
     });
-    form.addEventListener("input", () => {
+    const noteEdit = (event) => {
+      if (event.target?._prontoWriting || event.detail?.reason === "reset") return;
       edits++;
       if (["validation-error", "network-error"].includes(screen.dataset.state)) {
         form.querySelector(".invalid")?.setAttribute("hidden", "");
         form.querySelector(".store-error")?.setAttribute("hidden", "");
         setState(base);
       }
-    });
+    };
+    form.addEventListener("input", noteEdit);
+    form.addEventListener("valuechange", noteEdit);
+    form.addEventListener("checkedchange", noteEdit);
     // A form with no submit button (the toggle checkbox) submits on change.
     form.addEventListener("change", () => {
       if (submitsOnChange(form)) form.requestSubmit();
@@ -4990,10 +5066,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       const canPlan = node === null || !tmpl._prontoHasHatches;
       if (node) {
         const item = tmpl.content.firstElementChild;
-        if (region._prontoStale) morphTree(node, item.cloneNode(true), { slots: true });
+        if (region._prontoStale) {
+          const fresh = twin(item);
+          retainHostDomAttributes(node, fresh);
+          morphTree(node, fresh, { slots: true });
+        }
         adoptTree(item, node, { rows: !region._prontoStale, presentation: screenOpts.rowPresentation });
       } else {
-        node = tmpl.content.firstElementChild.cloneNode(true);
+        node = twin(tmpl.content.firstElementChild);
         node.dataset.id = entry.ctx.row.id;
       }
       // An id containing a placeholder needs the walk's data-id binding.
@@ -6190,6 +6270,9 @@ function twin(from) {
   const carry = (a, b) => {
     copyHostDomOwnership(a, b);
     if (a._prontoAttrs !== undefined) b._prontoAttrs = { ...a._prontoAttrs };
+    if (a.localName === "template" && a.children.length === 0 && a.content && b.content) {
+      for (let i = 0; i < a.content.children.length; i++) carry(a.content.children[i], b.content.children[i]);
+    }
     for (let i = 0; i < a.children.length; i++) carry(a.children[i], b.children[i]);
   };
   carry(from, to);

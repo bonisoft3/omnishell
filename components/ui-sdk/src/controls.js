@@ -4,7 +4,7 @@ import {validateCropper} from './image-cropper-profile.js';
 import {validateFilePicker} from './file-input-profile.js';
 import {bindCommands} from '../../action-binding.js';
 import {commandProfiles} from './command-profiles.js';
-import {localControls} from './native-controls.js';
+import {localControls, repeatedControls} from './native-controls.js';
 import {isCalendarDate} from './calendar.js';
 import {bindValue, mountInteraction, rowChannel} from '../../interaction-adapter.js';
 import {beginCarouselPageAdmission, validateCarouselStaticItems} from './carousel-readiness.js';
@@ -234,9 +234,20 @@ function ownParts(root, profile, selector) {
   return [...root.querySelectorAll(selector)].filter(part => part.closest(profile.tag) === root);
 }
 
-export function controlStateElement(root, profile) {
+function hasDynamicAncestorInside(element, root) {
+  for (let node = element; node && node !== root; node = node.parentElement) {
+    if (node.matches('template, [data-live]')) return true;
+  }
+  return false;
+}
+
+function isNestedDynamic(element, root, repeated) {
+  return repeated ? hasDynamicAncestorInside(element, root) : Boolean(element.closest('template, [data-live]'));
+}
+
+export function controlStateElement(root, profile, {repeated = false} = {}) {
   const parts = profile.state?.part ? ownParts(root, profile, profile.state.part) : [root];
-  if (parts.length !== 1 || parts[0].closest('template, [data-live]')) throw Error(`Control ${profile.tag} requires one static state part`);
+  if (parts.length !== 1 || isNestedDynamic(parts[0], root, repeated)) throw Error(`Control ${profile.tag} requires one static state part`);
   return parts[0];
 }
 
@@ -284,14 +295,17 @@ function validateActionItems(content, palette, values) {
   }
 }
 
-export function validateControlStructure(root, profile, {authored = true} = {}) {
+export function validateControlStructure(root, profile, {authored = true, repeated = false} = {}) {
+  if (repeated && authored && (root.hasAttribute('id') || root.querySelector('[id]'))) {
+    throw Error(`Repeated ${profile.tag} cannot declare static id attributes`);
+  }
   if (authored && profile.notifications && root.children.length) throw Error('A native notification region needs an empty local queue');
   if (profile.tag === 'ui-image-cropper' && authored) validateCropper(root);
   if (profile.tag === 'ui-waterfall' && authored) validateWaterfall(root);
   if (profile.tag === 'ui-file-input') validateFilePicker(root, authored);
   if (profile.tag === 'ui-input-group') {
     const fields = root.querySelectorAll('input, textarea');
-    if (fields.length !== 1 || !fields[0].matches('ui-input > input,ui-textarea > textarea') || fields[0].closest('[data-live],template')) {
+    if (fields.length !== 1 || !fields[0].matches('ui-input > input,ui-textarea > textarea') || isNestedDynamic(fields[0], root, repeated)) {
       throw Error('Input group needs one static text control');
     }
     for (const clear of ownParts(root, profile, 'ui-input-clear')) {
@@ -357,7 +371,7 @@ export function validateControlStructure(root, profile, {authored = true} = {}) 
     }
   }
   if (profile.tag === 'ui-field-set' && (root.children.length !== 1 ||
-      root.firstElementChild.localName !== 'fieldset' || root.firstElementChild.closest('[data-live],template'))) {
+      root.firstElementChild.localName !== 'fieldset' || isNestedDynamic(root.firstElementChild, root, repeated))) {
     throw Error('Field set requires one local native fieldset');
   }
   if (profile.tag === 'ui-menubar' && [...root.children].some(child => child.localName !== 'ui-menu')) throw Error('Menubar requires local child menus');
@@ -393,7 +407,7 @@ export function validateControlStructure(root, profile, {authored = true} = {}) 
   for (const selector of profile.requiredParts ?? []) {
     const parts = ownParts(root, profile, selector);
     if (parts.length !== 1) throw Error(`Control ${profile.tag} requires exactly one static ${selector}`);
-    if (parts[0].closest('template, [data-live]')) throw Error(`Control ${profile.tag} requires static ${selector}`);
+    if (isNestedDynamic(parts[0], root, repeated)) throw Error(`Control ${profile.tag} requires static ${selector}`);
     const templates = [...root.querySelectorAll('template')].filter(template => template.closest(profile.tag) === root);
     while (templates.length) {
       const template = templates.pop();
@@ -420,6 +434,44 @@ export function validateControlStructure(root, profile, {authored = true} = {}) 
     if (!['sdk-page-count-bound-v1', 'sdk-panel-count-bound-v1'].includes(profile.readiness.kind)) throw Error(`Unsupported control readiness: ${profile.readiness.kind}`);
     if (profile.readiness.kind === 'sdk-page-count-bound-v1') validateCarouselStaticItems(root);
   }
+}
+
+export function mountRepeatedControl(screen, environment, spec) {
+  const {signal} = environment;
+  if (signal.aborted) return () => {};
+  checkedObject(spec, ['family', 'name', 'repeated', 'static', 'local'], 'Repeated control spec must be an object');
+  const profile = controlProfile(spec.family);
+  if (!repeatedControls.includes(spec.family) || profile.controllerFactory || profile.notifications || profile.modalPart) {
+    throw Error(`Control ${spec.family} cannot be mounted as a repeated control`);
+  }
+  if (!name.test(spec.name ?? '')) throw Error('Control needs a simple name');
+  if (!name.test(spec.repeated ?? '')) throw Error('Repeated control needs a simple marker');
+  if (!globalThis.customElements?.get(profile.tag)) throw Error(`Control entry not loaded: ${profile.entry}`);
+  if (profile.state ? (spec.local !== true || !localControls.includes(spec.family)) : spec.local !== undefined) {
+    throw Error('Invalid local repeated SDK control');
+  }
+  if (spec.static?.form !== undefined) {
+    throw Error(`Repeated ${profile.tag} cannot redirect form ownership via the form attribute`);
+  }
+  validateControlConfig(spec.family, spec.static ?? {});
+  const effectiveStatic = {...(profile.defaults ?? {}), ...(spec.static ?? {})};
+  const resetAll = phase => {
+    for (const root of screen.querySelectorAll(`[data-sdk-repeated="${spec.repeated}"]`)) {
+      if (root.localName !== profile.tag) continue;
+      if (phase === 'mount') applyStatic(root, profile, effectiveStatic);
+      resetTransient(root, profile, phase);
+    }
+  };
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    signal.removeEventListener('abort', dispose);
+    resetAll('dispose');
+  };
+  resetAll('mount');
+  signal.addEventListener('abort', dispose, {once: true});
+  return dispose;
 }
 
 export function mountControl(screen, environment, spec, mountNotifications) {

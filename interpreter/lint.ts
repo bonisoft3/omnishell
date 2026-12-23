@@ -156,7 +156,16 @@ export type ScreenControl = {
   step?: number | "any";
 };
 
-const CONTROLS = new Map([["input", "input"], ["textarea", "textarea"], ["select", "select"], ["ui-select", "select"], ["ui-date-picker", "date"]]);
+const CONTROLS = new Map([
+  ["input", "input"],
+  ["textarea", "textarea"],
+  ["select", "select"],
+  ["ui-select", "select"],
+  ["ui-date-picker", "date"],
+  ["ui-slider", "range"],
+  ["ui-password-input", "password"],
+  ["ui-otp-input", "text"],
+]);
 // Every attribute of a control, not the data- ones alone: `name`, `type` and
 // the native constraints carry no prefix, and a boolean one has no value.
 const EVERY_ATTR = /\s([a-zA-Z_:][-\w:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;

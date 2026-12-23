@@ -421,3 +421,39 @@ Deno.test("opaque JSON attributes accept literal objects and reject nested bindi
     assert.throws(() => prepareHostDomOwnership(chart(data), declaration), /conflicts with binding/);
   }
 });
+
+Deno.test("repeated host-DOM targets own opaque parts inside templates, reject static IDs, and retain attributes across row morph", () => {
+  const declaration = {
+    dp: {
+      dom: {
+        profile: "ui-sdk/control-date-picker-v1",
+        opaque: [{repeated: "row-dp", part: "ui-date-picker-content"}],
+        effects: {
+          presentation: [
+            {repeated: "row-dp", writes: ["sdk-control-state"], attributes: ["open", "data-open", "data-closed"]},
+            {repeated: "row-dp", part: "ui-date-picker-content", writes: ["sdk-control-part-state"], attributes: ["hidden", "data-open"]},
+          ],
+        },
+      },
+    },
+  };
+  const html = '<section><template data-item><form data-action="update"><ui-date-picker data-sdk-repeated="row-dp"><ui-date-picker-input><input type="text"></ui-date-picker-input><ui-date-picker-trigger><button type="button">Pick</button></ui-date-picker-trigger><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker></form></template></section>';
+  const screen = parse(html);
+  prepareHostDomOwnership(screen, declaration);
+  const item = screen.querySelector("template")!.firstElementChild!;
+  const content = item.querySelector("ui-date-picker-content")!;
+  assert.equal(ownsHostDomChildren(content), true);
+  assert.equal(ownsHostDomAttribute(item.querySelector("ui-date-picker")!, "data-open"), true);
+
+  // Rejects static IDs, bindings in opaque content, and repeated roots outside dynamic scope.
+  assert.throws(() => prepareHostDomOwnership(parse(html.replace('data-sdk-repeated="row-dp"', 'id="dup" data-sdk-repeated="row-dp"')), declaration), /static id/);
+  assert.throws(() => prepareHostDomOwnership(parse(html.replace('<input type="text">', '<input id="dup" type="text">')), declaration), /static id/);
+  assert.throws(() => prepareHostDomOwnership(parse(html.replace('<ui-date-picker-content hidden>', '<ui-date-picker-content hidden data-text="{x}">')), declaration), /conflicts with binding|subtree-writing/);
+  assert.throws(() => prepareHostDomOwnership(parse('<section><ui-date-picker data-sdk-repeated="row-dp"><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker></section>'), declaration), /dynamic region or template/);
+
+  // Empty or stale served markup may legitimately contain zero repeated instances;
+  // authored markup still requires exactly one repeated root.
+  const emptyServed = parse('<section><div data-live="items"></div></section>');
+  prepareHostDomOwnership(emptyServed, declaration, {authored: false});
+  assert.throws(() => prepareHostDomOwnership(emptyServed, declaration), /one repeated root/);
+});
