@@ -157,7 +157,7 @@ Use the cached Sayt-managed Mise version supporting the version-4 locks; the
 older Homebrew `mise` rejects them. On this host:
 
 ```sh
-export PATH=/Users/davi/Library/Caches/sayt/mise-v2026.11.8:$PATH
+export PATH="$HOME/Library/Caches/sayt/mise-v2026.12.15:$PATH"
 ```
 
 Each app's generated `mise.local.toml` selects this checkout's Pronto, Omnishell,
