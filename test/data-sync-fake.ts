@@ -3,10 +3,10 @@
 // drives both with the same writes and holds them to the same rows, wakes and
 // refusals.
 
-import { embedDeps, parseFilter, parseLimit } from "../interpreter/fragment.js";
+import { parseFilter, parseLimit } from "../interpreter/fragment.js";
 import { upsertKey as resolveKey } from "../interpreter/data-sync.js";
 import { batched } from "../interpreter/batched-store.js";
-import { seedQuery } from "./seed-query.ts";
+import { seedEmbedDeps, seedQuery } from "./seed-query.ts";
 import type { Cluster, Row } from "./screen-harness.ts";
 
 /** data-sync.js is the shipped store, not a typed module: the natural key an
@@ -188,7 +188,7 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
     const sub: Sub = { table, wide: false, fn, batch: [], scheduled: false, stopped: false };
     // Auxiliary reads wake the entire region: their keys belong to another
     // collection and cannot be used as a delta over this region's rows.
-    const watched = [...new Set([table, ...embedDeps(opts.select as string | undefined, table, cluster.schema),
+    const watched = [...new Set([table, ...seedEmbedDeps(opts.select as string | undefined, table, cluster),
       ...(opts.reads as string[] ?? [])])]
       .filter((t) => data.has(t));
     for (const t of watched) {

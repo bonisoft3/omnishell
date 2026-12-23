@@ -125,6 +125,8 @@ export type Cluster = {
   /** Each table's fields (shell.yaml `schema:`), whose `ref`s are how
    * PostgREST resolves an embed. */
   schema?: Schema;
+  /** Declared to-one view or computed relationships (`source -> embed -> {target, from, to}`) alongside schema foreign keys. */
+  relations?: Record<string, Record<string, { target: string; from: string; to?: string }>>;
   /** Each entity's access scope (shell.yaml `access:`), which decides which
    * rows a reader can see at all. Answered only for a mount that names its
    * reader: with nobody reading there is no visibility question to settle. */
