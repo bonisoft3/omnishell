@@ -27,8 +27,9 @@
 //
 // A reduce that returns an effect or a continuation is driving a process, a
 // request in flight or a game's next move, and what it stores tracks that
-// process: a drawn history in which it does so is not compared. This runs
-// neither, so it could not follow such a history to its end. Nor is one
+// process. Only a first visit requesting pure seed draws before writing
+// can replay the same inputs in both histories. Other processes are not
+// compared. Nor is one
 // compared in which the reduce does not come to rest: drawn rows reach states
 // a game never does, and termination is the handler run's to hold. `compared`
 // counts the histories that were.
@@ -143,7 +144,7 @@ async function seated(source: string, seat: MutationSeat, options: Options, endo
     const named = Object.entries(seat.named).map(([name, read]) => ({ name, table: read.table, where: Object.entries(read.where).map(([col, value]) => [col, said(value)]) }));
     return { bound, named };
   };
-  const call = (world: World, binding: ReturnType<typeof bind>, visit: boolean) => {
+  const invoke = (world: World, binding: ReturnType<typeof bind>, event: Row) => {
     meter.reset();
     const context = {
       items: world[seat.table],
@@ -155,12 +156,32 @@ async function seated(source: string, seat: MutationSeat, options: Options, endo
       timeZone: "UTC",
     };
     try {
-      const value = target({ context: structuredClone(context), event: { type: "mutation", visit } });
-      if (record(value) && (value.then != null || (Array.isArray(value.effects) && value.effects.length > 0))) drove = true;
-      return value;
+      return target({ context: structuredClone(context), event });
     } finally {
       maxFuel = Math.max(maxFuel, meter.consumed());
     }
+  };
+  let draws: number[] | undefined;
+  const call = (world: World, binding: ReturnType<typeof bind>, visit: boolean, initial = false) => {
+    let value = invoke(world, binding, { type: "mutation", visit });
+    for (let i = 0; record(value); i++) {
+      if (Array.isArray(value.effects) && value.effects.length > 0) {
+        drove = true;
+        break;
+      }
+      const next = value.then;
+      if (next == null) break;
+      if (!initial || i >= ROUNDS || !record(next) || next.seed !== true ||
+          typeof next.type !== "string" || !next.type || next.type.startsWith("intent:") ||
+          Object.keys(next).some((k) => !["type", "seed", "with"].includes(k)) ||
+          !Array.isArray(value.updates) || value.updates.length !== 0) {
+        drove = true;
+        break;
+      }
+      draws ??= fc.sample(fc.integer({ min: 0, max: 0xffffffff }), { seed: options.seed, numRuns: ROUNDS });
+      value = invoke(world, binding, { type: next.type, seed: draws[i], ...(next.with === undefined ? {} : { with: next.with }) });
+    }
+    return value;
   };
   return { bind, call, maxFuel: () => maxFuel, drove: () => drove, rest: () => { drove = false; } };
 }
@@ -198,10 +219,10 @@ export async function exerciseMutation(
   fuel = reduce.maxFuel;
 
   const RESTLESS = Symbol("restless");
-  const settle = (world: World, binding: ReturnType<typeof reduce.bind>): World => {
+  const settle = (world: World, binding: ReturnType<typeof reduce.bind>, initial = false): World => {
     let now = world;
     for (let round = 0; round < ROUNDS; round++) {
-      const next = applied(now, seat.table, reduce.call(now, binding, round === 0));
+      const next = applied(now, seat.table, reduce.call(now, binding, round === 0, initial && round === 0));
       if (JSON.stringify(next) === JSON.stringify(now)) return now;
       now = next;
     }
@@ -240,7 +261,7 @@ export async function exerciseMutation(
       reduce.rest();
       const empty = Object.fromEntries([...outputs, ...accumulators].map((t) => [t, [] as Row[]]));
       let rows: Row[] = first.map((row, i) => ({ ...row, ...pins, id: `row-${i}` })), minted = rows.length;
-      let stepwise = settle({ ...world, ...empty, [seat.table]: rows }, binding);
+      let stepwise = settle({ ...world, ...empty, [seat.table]: rows }, binding, true);
       for (const write of writes as Write[]) {
         if (write.op === "insert") rows = [...rows, { ...write.row, ...pins, id: `row-${minted++}` }];
         else if (rows.length === 0) continue;
@@ -248,7 +269,7 @@ export async function exerciseMutation(
         else rows = rows.map((row, i) => i === write.at % rows.length ? { ...write.row, ...pins, id: row.id } : row);
         stepwise = settle({ ...stepwise, [seat.table]: rows }, binding);
       }
-      const atOnce = settle({ ...world, ...empty, [seat.table]: rows }, binding);
+      const atOnce = settle({ ...world, ...empty, [seat.table]: rows }, binding, true);
       if (reduce.drove()) return true;
       compared++;
       for (const t of accumulators) {

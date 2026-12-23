@@ -223,6 +223,7 @@ export type Exercised = {
   delay?: boolean;
   params?: Record<string, unknown>;
   runs: number;
+  compared?: number;
   admittedCalls?: number;
   witnessesTried?: number;
   witnessBudgetExhausted?: boolean;
@@ -1590,6 +1591,20 @@ export async function selfTest(): Promise<{ failures: string[] }> {
       failures.push(`mutation fold law on ${what}: wanted ${sound ? "no finding" : "a finding"}, got ${JSON.stringify(error)}`);
     }
   }
+  const bootstrap = (finish: string) => exerciseMutation("lease.js", `({context, event}) => {
+    const kept = context.rows.summary[0];
+    if (event.type === "start" && event.with !== undefined) return ${put(finish)};
+    if (!kept) return {updates: [], then: {type: "start", seed: true, with: event.seed}};
+    return {updates: []};
+  }`, SEAT, seatRows, foldOptions);
+  const leased = await bootstrap("event.seed + event.with");
+  if (leased.error || leased.compared !== leased.runs) failures.push(`seeded bootstrap: ${JSON.stringify(leased)}`);
+  const stale = await bootstrap("context.items.length");
+  if (!stale.error?.includes("depend on how")) failures.push(`bootstrap hid stale outputs: ${JSON.stringify(stale)}`);
+  for (const process of ['then: {type: "fetch"}', 'then: {type: "loop", seed: true}', 'effects: [{}]', 'then: {type: "wait", seed: true, delay: 1}']) {
+    const run = await seated(`return {updates: [], ${process}};`);
+    if (run.error || run.compared !== 0) failures.push(`compared process ${process}: ${JSON.stringify(run)}`);
+  }
   const strays = await writesElsewhere(`({ context }) => (${put("context.items.length")})`, { ...SEAT, outputs: null }, seatRows, { numRuns: 20, fuelLimit: 2000, seed: 0 });
   if (strays.join() !== "summary") failures.push(`writesElsewhere: got ${JSON.stringify(strays)}`);
   for (const [what, run, sound] of seatCases) {
@@ -1635,7 +1650,7 @@ export async function run(args: string[]): Promise<void> {
   for (const e of exercised) {
     const where = [e.table === undefined ? "" : `@${e.table}`, e.params === undefined ? "" : ` ${JSON.stringify(e.params)}`, e.event === undefined ? "" : ` ${e.event}`].join("");
     console.error(
-      `check-battery: ${e.path} (${e.role}${where}) ${e.runs} run(s), ${e.maxFuel} step(s)${e.admittedCalls === undefined ? "" : `, ${e.admittedCalls} admitted call(s), ${e.witnessesTried} witness(es)${e.witnessBudgetExhausted ? " (budget exhausted)" : ""}`}${e.error === undefined ? "" : " FAILED"}`,
+      `check-battery: ${e.path} (${e.role}${where}) ${e.runs} run(s), ${e.maxFuel} step(s)${e.compared === undefined ? "" : `, ${e.compared} compared`}${e.admittedCalls === undefined ? "" : `, ${e.admittedCalls} admitted call(s), ${e.witnessesTried} witness(es)${e.witnessBudgetExhausted ? " (budget exhausted)" : ""}`}${e.error === undefined ? "" : " FAILED"}`,
     );
   }
   console.error(`check-battery: ${exercised.length} module(s) exercised; ${findings.length} finding(s).`);

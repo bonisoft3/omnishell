@@ -21,9 +21,11 @@ forgets an edit or a delete does not. The outputs are the tables its seat or its
 where neither names any, the ones it is seen writing, with an advisory to
 state them. A table the reduce also reads is an input to itself: each row
 the at-once history writes there must be the row the stepwise history holds,
-under the same key, and a row only one history holds is left alone. A history
-in which the reduce returns an effect or a continuation, or does not come to
-rest, is not compared, and the run says how many were. Named reads
+under the same key, and a row only one history holds is left alone. A first visit can request up to eight
+seed draws before writing. Both histories replay the same draws from the
+battery seed, carrying only the event type and optional `with` data.
+Effects, other continuations and failure to settle exclude a history.
+The run reports how many histories reached comparison. Named reads
 answer by their `col=eq.value` clauses, bound as the region's filter binds
 them. Renderers and adapters take no state and event to draw,
 so they are only loaded, by `check handlers`. The suite is the battery,
