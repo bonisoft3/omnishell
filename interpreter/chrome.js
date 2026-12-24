@@ -171,6 +171,8 @@ const ACCOUNT_EXTRA = {
   chrome_delete_title: "Delete your account?",
   chrome_delete_body: "This removes your account and everything in it, and signs you out on every device. It can't be undone.",
   chrome_delete_keep: "Keep my account",
+  chrome_passkey_framed: "Passkeys can't be used inside an embedded view. Open this page in a new tab to sign in.",
+  chrome_passkey_open_tab: "Open in a new tab",
 };
 
 export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ENROLLED, ...ADMISSION, ...ACCOUNT_EXTRA };

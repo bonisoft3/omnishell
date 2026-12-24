@@ -39,7 +39,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, postJson, recoveryCodeStep, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -1296,9 +1296,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       named.form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (sessionLifecycle.busy()) return;
+        named.clear();
         const outcome = await hold(named.form, null, () => sessionLifecycle.registerPasskey({ origin: "action", name: named.name() }));
         if (!outcome || outcome.status === "busy" || outcome.status === "stopped") return;
         if (outcome.status === "failed") {
+          if (passkeyFramed(outcome.error)) {
+            console.error(outcome.error);
+            named.say("chrome_passkey_framed", { framed: true });
+            return;
+          }
+          if (passkeyCancelled(outcome.error)) return;
           console.error(outcome.error);
           named.say(nameTaken(outcome.error) ? "chrome_name_taken" : "chrome_passkey_failed");
           return;
@@ -1324,6 +1331,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       const container = button.closest(".shell-signin-panel > [data-step]") ?? existingFeedback?.parentElement ?? button.parentElement;
       existingFeedback?.remove();
       for (const el of container.querySelectorAll(":scope > [data-auth-feedback]")) el.remove();
+      const formErr = container.querySelector(".shell-passkey-form .shell-auth-error");
+      if (formErr) {
+        formErr.textContent = "";
+        formErr.hidden = true;
+      }
       const outcome = await hold(container, button, () =>
         kind === "register"
           ? sessionLifecycle.registerPasskey({ origin: "action" })
@@ -1333,7 +1345,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         offerTaken(container, outcome.taken.user, () => takeHeld(outcome.taken), () => stayHere(outcome.taken));
         return;
       }
-      const fail = (key) => {
+      const fail = (key, framed = false) => {
         button.dataset.authError = "true";
         const feedback = document.createElement("div");
         feedback.className = "shell-auth-feedback";
@@ -1341,7 +1353,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         feedback.setAttribute("role", "alert");
         const msg = document.createElement("p");
         msg.className = "shell-auth-error";
-        msg.textContent = chrome(key, localeNow());
+        renderAuthError(msg, (k) => chrome(k, localeNow()), key, framed);
         feedback.append(msg);
         container.append(feedback);
       };
@@ -1351,9 +1363,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         return;
       }
       if (outcome.status === "failed") {
+        if (passkeyCancelled(outcome.error)) return false;
         console.error(outcome.error);
-        fail("chrome_passkey_failed");
-        return;
+        const framed = passkeyFramed(outcome.error);
+        fail(framed ? "chrome_passkey_framed" : "chrome_passkey_failed", framed);
+        return framed;
       }
       await adopt(outcome);
     };
@@ -1416,8 +1430,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       const error = form.querySelector(".shell-auth-error");
       const failed = (err, key = "chrome_passkey_failed") => {
         console.error(err);
-        error.textContent = say(key);
-        error.hidden = false;
+        const framed = passkeyFramed(err);
+        renderAuthError(error, say, framed ? "chrome_passkey_framed" : key, framed);
       };
       step.append(form);
 
@@ -1427,7 +1441,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         listening = null;
       };
       const listen = async () => {
-        if (listening !== null || !step.isConnected) return;
+        if (listening !== null || !step.isConnected || passkeyGetDenied()) return;
         const held = (listening = new AbortController());
         if (!(await globalThis.PublicKeyCredential?.isConditionalMediationAvailable?.())) return;
         let next;
@@ -1447,7 +1461,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           // this site: nothing to say. Any other failure is said, and waits for
           // the reader: listening again at once would ask a failing service for
           // challenges unending.
-          if (err?.name !== "NotAllowedError") failed(err);
+          if (passkeyFramed(err) || !passkeyCancelled(err)) {
+            if (error.hidden) failed(err);
+            else console.error(err);
+          }
           return;
         }
         listening = null;
@@ -1461,6 +1478,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (sessionLifecycle.busy()) return;
         release();
         error.hidden = true;
+        error.textContent = "";
+        for (const el of step.querySelectorAll(":scope > [data-auth-feedback]")) el.remove();
         const outcome = await hold(form, null, () => enrolled
           ? sessionLifecycle.signInPasskey({ origin: "action", how: "device" })
           : sessionLifecycle.registerPasskey({ origin: "action", name: input.value.trim() || deviceName() || undefined }));
@@ -1473,12 +1492,18 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           });
           return;
         }
-        if (outcome.status === "failed" && enrolled) {
-          failed(outcome.error, outcome.empty ? "chrome_passkey_enrolled_only" : "chrome_passkey_failed");
-          return listen();
-        }
         if (outcome.status === "failed") {
-          failed(outcome.error, nameTaken(outcome.error) ? "chrome_name_taken" : "chrome_passkey_failed");
+          if (passkeyFramed(outcome.error)) {
+            failed(outcome.error);
+            listen();
+            return;
+          }
+          if (passkeyCancelled(outcome.error)) return listen();
+          if (enrolled) {
+            failed(outcome.error, outcome.empty ? "chrome_passkey_enrolled_only" : "chrome_passkey_failed");
+          } else {
+            failed(outcome.error, nameTaken(outcome.error) ? "chrome_name_taken" : "chrome_passkey_failed");
+          }
           return listen();
         }
         await adopt(outcome);
@@ -1491,7 +1516,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       cover(panel, step);
       askAhead(cfg.auth.service);
       (step.querySelector(".shell-face-pick") ?? input).focus();
-      listen();
+      if (passkeyGetFrameDenied()) renderAuthError(error, say, "chrome_passkey_framed", true);
+      else listen();
     };
 
     // A rename edits the chip in place: the name, and Save; the suffix
@@ -1617,7 +1643,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       } else if (action === "face" && cfg.auth?.service) {
         const step = actionEl.closest("[data-step]");
         step._release();
-        runPasskeyAuth(actionEl, { credential: actionEl.dataset.credential }).then(() => step._listen());
+        runPasskeyAuth(actionEl, { credential: actionEl.dataset.credential }).then((blocked) => {
+          if (!blocked) step._listen();
+        });
       } else if (action === "forget") {
         const face = actionEl.closest(".shell-face");
         forgetAccount((a) => a.id === face.dataset.account);

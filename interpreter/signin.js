@@ -370,23 +370,120 @@ export async function enrollPasskey(service) {
   return postJson(`${service}/ways/passkey/verify`, { state, response });
 }
 
+function isFramed() {
+  const win = globalThis.window;
+  if (!win) return false;
+  try {
+    return win.top !== undefined && (win.self ?? win) !== win.top;
+  } catch {
+    return true;
+  }
+}
+
+function isCrossOriginFramed() {
+  const win = globalThis.window;
+  if (!win) return false;
+  let cur = win.self ?? win;
+  let top;
+  try {
+    top = win.top;
+  } catch {
+    return true;
+  }
+  if (top === undefined || cur === top) return false;
+  try {
+    while (cur !== top) {
+      const parent = cur.parent;
+      if (!parent || parent === cur) return true;
+      if (parent.location.origin !== cur.location.origin) return true;
+      cur = parent;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function passkeyPolicyAllowed(feature) {
+  const doc = globalThis.document;
+  const policy = typeof doc?.permissionsPolicy?.allowsFeature === "function"
+    ? doc.permissionsPolicy
+    : typeof doc?.featurePolicy?.allowsFeature === "function"
+      ? doc.featurePolicy
+      : null;
+  if (!policy) return null;
+  if (typeof policy.features === "function" && !policy.features().includes(feature)) return null;
+  return policy.allowsFeature(feature);
+}
+
+function isPasskeyBlockedByFrame(feature) {
+  if (!isFramed()) return false;
+  const allowed = passkeyPolicyAllowed(feature);
+  if (allowed === false) return true;
+  if (allowed === true) return false;
+  return isCrossOriginFramed();
+}
+
+export const passkeyGetDenied = () => passkeyPolicyAllowed("publickey-credentials-get") === false;
+export const passkeyGetFrameDenied = () => isFramed() && passkeyGetDenied();
+
+function classifyPasskeyError(err, feature) {
+  if (!err || typeof err !== "object") return err;
+  if (err.name === "NotAllowedError" || err.name === "SecurityError") {
+    if (isPasskeyBlockedByFrame(feature)) {
+      err.framed = true;
+      return err;
+    }
+    if (passkeyPolicyAllowed(feature) === false) return err;
+  }
+  if (err.name === "NotAllowedError" || err.name === "AbortError") {
+    err.cancelled = true;
+  }
+  return err;
+}
+
+export const passkeyFramed = (err) => err?.framed === true;
+export const passkeyCancelled = (err) =>
+  err?.framed !== true && err?.empty !== true && err?.cancelled === true;
+
+function openInNewTabLink(chrome) {
+  const a = document.createElement("a");
+  a.className = "shell-auth-open-tab";
+  a.href = globalThis.location?.href ?? "";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.textContent = chrome("chrome_passkey_open_tab");
+  return a;
+}
+
+export function renderAuthError(el, chrome, key, framed = false) {
+  el.textContent = chrome(key);
+  if (framed) el.append(" ", openInNewTabLink(chrome));
+  el.hidden = false;
+}
+
 /** A passkey the authenticator makes from a start's options, and the answer
  * its verify takes. */
 async function createPasskey(options) {
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      ...options,
-      // The browser leads with this device rather than first asking where
-      // to keep the passkey; a phone or a security key is still offered.
-      hints: ["client-device"],
-      challenge: bufFromB64u(options.challenge),
-      user: { ...options.user, id: bufFromB64u(options.user.id) },
-      excludeCredentials: (options.excludeCredentials ?? []).map((c) => ({
-        ...c,
-        id: bufFromB64u(c.id),
-      })),
-    },
-  });
+  let cred;
+  try {
+    cred = await navigator.credentials.create({
+      publicKey: {
+        ...options,
+        // The browser leads with this device rather than first asking where
+        // to keep the passkey; a phone or a security key is still offered.
+        hints: ["client-device"],
+        challenge: bufFromB64u(options.challenge),
+        user: { ...options.user, id: bufFromB64u(options.user.id) },
+        excludeCredentials: (options.excludeCredentials ?? []).map((c) => ({
+          ...c,
+          id: bufFromB64u(c.id),
+        })),
+      },
+    });
+  } catch (err) {
+    throw classifyPasskeyError(err, "publickey-credentials-create");
+  }
   return {
     cred,
     response: {
@@ -437,9 +534,12 @@ export function nameForm(chrome) {
   return {
     form,
     name: () => form.querySelector("input").value.trim() || deviceName() || undefined,
-    say(key) {
-      error.textContent = chrome(key);
-      error.hidden = false;
+    say(key, { framed = false } = {}) {
+      renderAuthError(error, chrome, key, framed);
+    },
+    clear() {
+      error.textContent = "";
+      error.hidden = true;
     },
   };
 }
@@ -540,10 +640,14 @@ async function assertionCeremony(service, how, hint, stepUp) {
       },
     });
   } catch (err) {
+    classifyPasskeyError(err, "publickey-credentials-get");
     // Asked alone, the device refuses at once when nothing is saved on it;
     // asked otherwise, a refusal is the reader's dismissal, and says nothing
-    // about the device.
-    if (immediate && err?.name === "NotAllowedError") err.empty = true;
+    // about the device. Inside a blocked frame, the refusal is the frame policy.
+    if (err?.cancelled && immediate && err?.name === "NotAllowedError") {
+      err.empty = true;
+      delete err.cancelled;
+    }
     throw err;
   }
   try {
@@ -710,27 +814,41 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
     const form = wrap.querySelector("form");
     const error = wrap.querySelector(".login-error");
     const errorText = wrap.querySelector(".login-error-text");
+    const clearError = () => {
+      error.setAttribute("hidden", "");
+      error.querySelector(".shell-auth-open-tab")?.remove();
+    };
+    const showError = (key, framed = false) => {
+      error.querySelector(".shell-auth-open-tab")?.remove();
+      errorText.textContent = chrome(key);
+      if (framed) error.append(openInNewTabLink(chrome));
+      error.removeAttribute("hidden");
+    };
     // A device with nothing saved is where the account is made, under the
     // name the reader gives.
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (noPasskeyLogin) return;
-      error.setAttribute("hidden", "");
+      clearError();
       loginCeremony(cfg.auth.service, "device").then(resolve, (err) => {
+        if (passkeyFramed(err)) {
+          console.error(err);
+          showError("chrome_passkey_framed", true);
+          return;
+        }
+        if (passkeyCancelled(err)) return;
         if (err?.empty !== true) {
           // What failed is the platform's own sentence, in whatever language
           // the browser threw it in and about a ceremony the reader did not
           // ask to know the shape of. It goes to the console, where it is
           // diagnosable; the reader is told, in theirs, that it did not work.
           console.error(err);
-          errorText.textContent = chrome("chrome_signin_failed");
-          error.removeAttribute("hidden");
+          showError("chrome_signin_failed");
           return;
         }
         // A passkey enrolled from an account alone makes none here.
         if (cfg.auth.passkeys === "enrolled") {
-          errorText.textContent = chrome("chrome_passkey_enrolled_only");
-          error.removeAttribute("hidden");
+          showError("chrome_passkey_enrolled_only");
           return;
         }
         const named = nameForm(chrome);
@@ -743,10 +861,17 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
         });
         named.form.addEventListener("submit", async (submitted) => {
           submitted.preventDefault();
+          named.clear();
           let session;
           try {
             session = await registerCeremony(cfg.auth.service, null, named.name());
           } catch (failed) {
+            if (passkeyFramed(failed)) {
+              console.error(failed);
+              named.say("chrome_passkey_framed", { framed: true });
+              return;
+            }
+            if (passkeyCancelled(failed)) return;
             console.error(failed);
             named.say(nameTaken(failed) ? "chrome_name_taken" : "chrome_signin_failed");
             return;
@@ -757,15 +882,14 @@ export function renderLogin(mount, cfg, chrome, made = () => {}) {
       });
     });
     guest?.addEventListener("click", async () => {
-      error.setAttribute("hidden", "");
+      clearError();
       try {
         const s = await postJson(`${cfg.auth.service}/guest`, {});
         s.committed = true;
         resolve(s);
       } catch (err) {
         console.error(err);
-        errorText.textContent = chrome("chrome_signin_failed");
-        error.removeAttribute("hidden");
+        showError("chrome_signin_failed");
       }
     });
     if (codeToggle) {
@@ -1108,7 +1232,12 @@ function waysSection(cfg, chrome, show, upgraded, { holdRevealed = false, autoRe
       await withStepUp(service, operation, upgraded, { allowStepUp: cfg.auth?.passkeys !== "off" });
       await load();
     } catch (error) {
-      if (error?.name === "NotAllowedError" || error?.name === "AbortError") return;
+      if (passkeyFramed(error)) {
+        console.error(error);
+        renderAuthError(note, word, "chrome_passkey_framed", true);
+        return;
+      }
+      if (passkeyCancelled(error)) return;
       // An app admitting passkeys by the account's links keeps the link that
       // admits them: signing in again changes nothing.
       if (error?.status === 409 && error.body?.error === "the link that admits this account's passkeys") {

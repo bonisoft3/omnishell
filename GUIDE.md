@@ -83,7 +83,7 @@ classes are `.shell-signin` (`.shell-guest` for a shown guest), `.shell-person`
 `.shell-passkey` (Passkey), `.shell-accounts` (its step: `.shell-faces`,
 `.shell-face`, `.shell-face-pick`, `.shell-face-mark`, `.shell-face-name`,
 `.shell-face-forget`, `.shell-passkey-form`, `.shell-passkey-go`),
-`.shell-name-form`, `.shell-rename`, `.shell-rename-form`,
+`.shell-name-form`, `.shell-auth-open-tab`, `.shell-rename`, `.shell-rename-form`,
 `.shell-account-page`, `.shell-signout`, `.shell-guest-signout` and
 `.shell-delete`, and a person's ways to sign in: `.shell-ways`,
 `.shell-recovery` (Set up recovery, with `.shell-later`), `.shell-way-list`,
@@ -92,7 +92,8 @@ classes are `.shell-signin` (`.shell-guest` for a shown guest), `.shell-person`
 `.shell-ways-note`; its copy
 is `chrome_passkey`, `chrome_signin_with`, `chrome_device`, `chrome_close`,
 `chrome_guest`, `chrome_guest_signout_hint`, `chrome_signin`,
-`chrome_passkey_failed`, `chrome_taken`, `chrome_switch`, `chrome_stay`,
+`chrome_passkey_failed`, `chrome_passkey_framed`, `chrome_passkey_open_tab`,
+`chrome_taken`, `chrome_switch`, `chrome_stay`,
 `chrome_name_title`, `chrome_continue`, `chrome_back`, `chrome_signout`,
 `chrome_profile`, `chrome_rename`, `chrome_name_label`, `chrome_save`,
 `chrome_name_taken`, `chrome_keep`, `chrome_forget`, `chrome_this_device`,

@@ -2345,3 +2345,961 @@ Deno.test({
     }
   },
 });
+
+const FRAMED_MSG = "Passkeys can't be used inside an embedded view. Open this page in a new tab to sign in.";
+const OPEN_TAB_LABEL = "Open in a new tab";
+
+function withEnv({ top, permissionsPolicy, featurePolicy, immediateGet = false, get, create }, fn) {
+  const origTop = Object.getOwnPropertyDescriptor(globalThis, "top");
+  const origCred = globalThis.PublicKeyCredential;
+  const origNavCreds = Object.getOwnPropertyDescriptor(globalThis.navigator, "credentials");
+  const origPolicy = Object.getOwnPropertyDescriptor(globalThis.document, "permissionsPolicy");
+  const origFeaturePolicy = Object.getOwnPropertyDescriptor(globalThis.document, "featurePolicy");
+  if (top !== undefined) Object.defineProperty(globalThis, "top", { value: top, configurable: true });
+  if (permissionsPolicy !== undefined) {
+    Object.defineProperty(globalThis.document, "permissionsPolicy", { value: permissionsPolicy, configurable: true });
+  }
+  if (featurePolicy !== undefined) {
+    Object.defineProperty(globalThis.document, "featurePolicy", { value: featurePolicy, configurable: true });
+  }
+  globalThis.PublicKeyCredential = class {
+    static getClientCapabilities() {
+      return Promise.resolve({ immediateGet });
+    }
+    static isConditionalMediationAvailable() {
+      return Promise.resolve(false);
+    }
+  };
+  Object.defineProperty(globalThis.navigator, "credentials", {
+    value: { get, create },
+    configurable: true,
+  });
+  return Promise.resolve().then(fn).finally(() => {
+    if (origTop) Object.defineProperty(globalThis, "top", origTop);
+    else delete globalThis.top;
+    globalThis.PublicKeyCredential = origCred;
+    if (origNavCreds) Object.defineProperty(globalThis.navigator, "credentials", origNavCreds);
+    else delete globalThis.navigator.credentials;
+    if (origPolicy) Object.defineProperty(globalThis.document, "permissionsPolicy", origPolicy);
+    else delete globalThis.document.permissionsPolicy;
+    if (origFeaturePolicy) Object.defineProperty(globalThis.document, "featurePolicy", origFeaturePolicy);
+    else delete globalThis.document.featurePolicy;
+  });
+}
+
+function assertOpenTabLink(assert, root, label = OPEN_TAB_LABEL) {
+  const link = root.querySelector(".shell-auth-open-tab");
+  assert(link, "expected Open in a new tab link");
+  assert(link.tagName === "A", `expected anchor element, got ${link.tagName}`);
+  assert(link.getAttribute("target") === "_blank", `expected target=_blank, got ${link.getAttribute("target")}`);
+  assert(link.getAttribute("rel") === "noopener noreferrer", `expected rel=noopener noreferrer, got ${link.getAttribute("rel")}`);
+  assert(link.getAttribute("href") === globalThis.location.href, `expected href ${globalThis.location.href}, got ${link.getAttribute("href")}`);
+  assert(link.textContent === label, `expected link text ${JSON.stringify(label)}, got ${JSON.stringify(link.textContent)}`);
+}
+
+Deno.test({
+  name: "framed login gate reports blocked passkey errors with a new-tab link instead of opening nameForm",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const cases = [
+      { config: CONFIG_YAML, catalogue: null, framedMsg: FRAMED_MSG, openLabel: OPEN_TAB_LABEL },
+      {
+        config: TRANSLATED_YAML,
+        catalogue: {
+          ...CATALOGUE,
+          chrome_passkey_framed: "Chaves de acesso não funcionam em iframe.",
+          chrome_passkey_open_tab: "Abrir em nova aba",
+        },
+        framedMsg: "Chaves de acesso não funcionam em iframe.",
+        openLabel: "Abrir em nova aba",
+      },
+    ];
+    for (const c of cases) {
+      for (const errName of ["NotAllowedError", "SecurityError"]) {
+        const { mount, Event } = boot({ config: c.config, catalogue: c.catalogue });
+        const assert = check(mount);
+        const prevFetch = globalThis.fetch;
+        globalThis.fetch = (url, init) => {
+          if (String(url).endsWith("/auth/login/start")) {
+            return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+          }
+          return prevFetch(url, init);
+        };
+        await withEnv({
+          top: {},
+          immediateGet: true,
+          get: async () => {
+            throw Object.assign(new Error("blocked in iframe"), { name: errName });
+          },
+        }, async () => {
+          const { dropAhead } = await import("./signin.js");
+          dropAhead();
+          const { createShell } = await import("./shell.js");
+          createShell({ config: "./shell.yaml", mount });
+          await settle(150);
+          mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          await settle(100);
+          const errorBox = mount.querySelector(".login-error");
+          assert(!errorBox.hasAttribute("hidden"), `${errName} should show login-error`);
+          assert(errorBox.querySelector(".login-error-text").textContent === c.framedMsg, `expected framed message, got ${errorBox.querySelector(".login-error-text").textContent}`);
+          assertOpenTabLink(assert, errorBox, c.openLabel);
+          assert(!mount.querySelector(".shell-name-form"), `${errName} inside a frame must not open nameForm`);
+        });
+      }
+    }
+  },
+});
+
+Deno.test({
+  name: "gate registration ceremony reports framed or policy-blocked create errors with a new-tab link and skips verify",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const scenarios = [
+      { label: "permissionsPolicy denies create in frame", top: {}, policyProp: "permissionsPolicy", policy: { allowsFeature: (f) => f !== "publickey-credentials-create" } },
+      { label: "featurePolicy denies create in frame", top: {}, policyProp: "featurePolicy", policy: { allowsFeature: (f) => f !== "publickey-credentials-create" } },
+      { label: "window is framed without policy API", top: {}, policyProp: null, policy: null },
+    ];
+    for (const s of scenarios) {
+      for (const errName of ["NotAllowedError", "SecurityError"]) {
+        const { mount, Event, asked } = boot({ config: CONFIG_YAML });
+        const assert = check(mount);
+        let policyDenied = false;
+        const prevFetch = globalThis.fetch;
+        globalThis.fetch = (url, init) => {
+          const u = String(url);
+          if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+          if (u.endsWith("/auth/register/start")) {
+            asked.push("POST /auth/register/start");
+            return Promise.resolve(Response.json({
+              state: "st-reg",
+              rp: { id: "localhost", name: "localhost" },
+              challenge: "Y2hhbA",
+              user: { id: "dTE", name: "x", displayName: "x" },
+            }));
+          }
+          if (u.endsWith("/auth/register/verify")) {
+            asked.push("POST /auth/register/verify");
+            return Promise.resolve(Response.json({}));
+          }
+          return prevFetch(url, init);
+        };
+        const policyEnv = s.policyProp
+          ? { [s.policyProp]: { allowsFeature: (feature) => (policyDenied ? s.policy.allowsFeature(feature) : true) } }
+          : {};
+        await withEnv({
+          top: s.top,
+          ...policyEnv,
+          immediateGet: true,
+          get: async () => {
+            throw Object.assign(new Error("nothing saved"), { name: "NotAllowedError" });
+          },
+          create: async () => {
+            throw Object.assign(new Error("blocked"), { name: errName });
+          },
+        }, async () => {
+          const { dropAhead } = await import("./signin.js");
+          dropAhead();
+          const { createShell } = await import("./shell.js");
+          if (s.top !== globalThis) Object.defineProperty(globalThis, "top", { value: globalThis, configurable: true });
+          createShell({ config: "./shell.yaml", mount });
+          await settle(150);
+          mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          await settle(80);
+          const form = mount.querySelector(".shell-login .shell-name-form");
+          assert(form, `${s.label}: nameForm should open`);
+          policyDenied = true;
+          if (s.top !== globalThis) Object.defineProperty(globalThis, "top", { value: s.top, configurable: true });
+          form.querySelector("input").value = "Ada";
+          form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          await settle(100);
+          assert(asked.includes("POST /auth/register/start"), `${s.label}: register/start called`);
+          assert(!asked.includes("POST /auth/register/verify"), `${s.label}: register/verify must not be called`);
+          const errorEl = form.querySelector(".shell-auth-error");
+          assert(!errorEl.hidden, `${s.label} (${errName}): error shown`);
+          assert(errorEl.textContent.includes(FRAMED_MSG), `${s.label} (${errName}): framed copy shown, got ${JSON.stringify(errorEl.textContent)}`);
+          assertOpenTabLink(assert, errorEl);
+        });
+      }
+    }
+  },
+});
+
+Deno.test({
+  name: "unframed login gate keeps cancellation silent and shows generic error without new-tab link for other failures",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // 1. Non-immediate login NotAllowedError stays silent.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        String(url).endsWith("/auth/login/start")
+          ? Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))
+          : prevFetch(url, init);
+      await withEnv({
+        top: globalThis,
+        immediateGet: false,
+        get: async () => {
+          throw Object.assign(new Error("user cancelled"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(100);
+        assert(mount.querySelector(".login-error").hasAttribute("hidden"), "unframed NotAllowedError stays silent");
+      });
+    }
+
+    // 2. Unframed SecurityError shows generic error, no new-tab link, and clears any earlier link.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      let failKind = "framed";
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        String(url).endsWith("/auth/login/start")
+          ? Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))
+          : prevFetch(url, init);
+      await withEnv({
+        top: {},
+        immediateGet: true,
+        get: async () => {
+          if (failKind === "framed") throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+          if (failKind === "security") throw Object.assign(new Error("bad rpId"), { name: "SecurityError" });
+          throw new Error("server boom");
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        const submit = () => mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        submit();
+        await settle(80);
+        assert(mount.querySelector(".login-error .shell-auth-open-tab"), "first framed error shows link");
+
+        Object.defineProperty(globalThis, "top", { value: globalThis, configurable: true });
+        failKind = "security";
+        submit();
+        await settle(80);
+        const errorBox = mount.querySelector(".login-error");
+        assert(!errorBox.hasAttribute("hidden"), "unframed SecurityError shows error");
+        assert(errorBox.querySelector(".login-error-text").textContent === "That did not go through. Try again.", "generic message shown");
+        assert(!errorBox.querySelector(".shell-auth-open-tab"), "earlier new-tab link cleared");
+
+        failKind = "other";
+        submit();
+        await settle(80);
+        assert(errorBox.querySelector(".login-error-text").textContent === "That did not go through. Try again.", "generic message for other failures");
+        assert(!errorBox.querySelector(".shell-auth-open-tab"), "no new-tab link for other failures");
+      });
+    }
+
+    // 3. Unframed register NotAllowedError and AbortError stay silent.
+    for (const errName of ["NotAllowedError", "AbortError"]) {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg",
+            rp: { id: "localhost", name: "localhost" },
+            challenge: "Y2hhbA",
+            user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: globalThis,
+        immediateGet: true,
+        get: async () => {
+          throw Object.assign(new Error("nothing saved"), { name: "NotAllowedError" });
+        },
+        create: async () => {
+          throw Object.assign(new Error("cancelled"), { name: errName });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        const form = mount.querySelector(".shell-login .shell-name-form");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert(form.querySelector(".shell-auth-error").hidden, `unframed register ${errName} stays silent`);
+      });
+    }
+  },
+});
+
+Deno.test({
+  name: "nav and in-page passkey controls show framed guidance with new-tab link and keep unframed cancellation silent",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const SCREEN = `<section class="screen" data-screen="home"><p class="keep"><button type="button" id="keep" data-auth-action="device">Sign in</button></p></section>`;
+    const FRAMED_GUEST_YAML = GUEST_YAML.replace("shell/screens/home.html", "shell/screens/framed-passkey.html");
+    const { document: doc, Event, mount } = boot({ config: FRAMED_GUEST_YAML });
+    const assert = check(mount);
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (url, init) => {
+      const u = String(url);
+      if (u.endsWith(".html")) return Promise.resolve(new Response(SCREEN));
+      if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+      if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+      if (u.endsWith("/auth/register/start")) {
+        return Promise.resolve(Response.json({
+          state: "st-reg",
+          rp: { id: "localhost", name: "localhost" },
+          challenge: "Y2hhbA",
+          user: { id: "dTE", name: "x", displayName: "x" },
+        }));
+      }
+      return prevFetch(url, init);
+    };
+    await withEnv({
+      top: {},
+      immediateGet: true,
+      get: async () => {
+        throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+      },
+      create: async () => {
+        throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+      },
+    }, async () => {
+      const { dropAhead } = await import("./signin.js");
+      dropAhead();
+      const { createShell } = await import("./shell.js");
+      await createShell({ config: "./shell.yaml", mount });
+      await settle(100);
+      const keep = mount.querySelector("#keep");
+      assert(keep, "expected #keep button");
+
+      // Framed in-page device button.
+      keep.dispatchEvent(new Event("click", { bubbles: true }));
+      await settle(100);
+      const feedbackErr = mount.querySelector(".keep > .shell-auth-feedback .shell-auth-error");
+      assert(feedbackErr && feedbackErr.textContent.includes(FRAMED_MSG), "framed device button shows framed message");
+      assertOpenTabLink(assert, feedbackErr);
+      assert(!mount.querySelector(".shell-name-form"), "framed device button does not open nameForm");
+
+      // Framed openAccounts register submit.
+      doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+      await settle(60);
+      doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+      await settle(60);
+      const passkeyForm = doc.querySelector("nav .shell-passkey-form");
+      assert(passkeyForm, "expected .shell-passkey-form");
+      passkeyForm.querySelector("input").value = "Ada";
+      passkeyForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle(100);
+      const formErr = passkeyForm.querySelector(".shell-auth-error");
+      assert(!formErr.hidden && formErr.textContent.includes(FRAMED_MSG), "framed openAccounts register shows framed message");
+      assertOpenTabLink(assert, formErr);
+    });
+
+    // Fresh unframed cancellation check for both device button (non-immediate) and openAccounts submit.
+    {
+      const { document: doc2, Event: Event2, mount: mount2 } = boot({ config: FRAMED_GUEST_YAML });
+      const assert2 = check(mount2);
+      const prevFetch2 = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith(".html")) return Promise.resolve(new Response(SCREEN));
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg",
+            rp: { id: "localhost", name: "localhost" },
+            challenge: "Y2hhbA",
+            user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch2(url, init);
+      };
+      await withEnv({
+        top: globalThis,
+        immediateGet: false,
+        get: async () => {
+          throw Object.assign(new Error("dismissed"), { name: "NotAllowedError" });
+        },
+        create: async () => {
+          throw Object.assign(new Error("dismissed"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount: mount2 });
+        await settle(100);
+        const keep2 = mount2.querySelector("#keep");
+        assert2(keep2, "expected #keep button in unframed test");
+
+        keep2.dispatchEvent(new Event2("click", { bubbles: true }));
+        await settle(80);
+        assert2(!mount2.querySelector(".keep > .shell-auth-feedback"), "unframed device cancellation stays silent");
+
+        doc2.querySelector("nav .shell-signin").dispatchEvent(new Event2("click", { bubbles: true }));
+        await settle(60);
+        doc2.querySelector("nav .shell-passkey").dispatchEvent(new Event2("click", { bubbles: true }));
+        await settle(60);
+        const passkeyForm = doc2.querySelector("nav .shell-passkey-form");
+        assert2(passkeyForm, "expected .shell-passkey-form in unframed test");
+        passkeyForm.querySelector("input").value = "Ada";
+        passkeyForm.dispatchEvent(new Event2("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert2(passkeyForm.querySelector(".shell-auth-error").hidden, "unframed openAccounts register cancellation stays silent");
+      });
+    }
+  },
+});
+
+Deno.test({
+  name: "permitted frames and split policies evaluate only the attempted WebAuthn operation",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // 1. A framed page whose policy permits get() treats immediate NotAllowedError as empty and opens nameForm;
+    //    when create() is separately denied, only registration shows the framed message.
+    for (const policyProp of ["permissionsPolicy", "featurePolicy"]) {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg",
+            rp: { id: "localhost", name: "localhost" },
+            challenge: "Y2hhbA",
+            user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        [policyProp]: {
+          allowsFeature: (feature) => feature === "publickey-credentials-get",
+        },
+        immediateGet: true,
+        get: async () => {
+          throw Object.assign(new Error("nothing saved"), { name: "NotAllowedError" });
+        },
+        create: async () => {
+          throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(150);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert(mount.querySelector(".login-error").hasAttribute("hidden"), `${policyProp}: permitted get does not show framed error`);
+        const form = mount.querySelector(".shell-login .shell-name-form");
+        assert(form, `${policyProp}: permitted framed get opens nameForm`);
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        const err = form.querySelector(".shell-auth-error");
+        assert(!err.hidden && err.textContent.includes(FRAMED_MSG), `${policyProp}: denied create shows framed error`);
+        assertOpenTabLink(assert, err);
+      });
+    }
+
+    // 2. Non-immediate get() cancellation stays silent when get is permitted and create is denied.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        String(url).endsWith("/auth/login/start")
+          ? Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))
+          : prevFetch(url, init);
+      await withEnv({
+        top: {},
+        permissionsPolicy: {
+          allowsFeature: (feature) => feature === "publickey-credentials-get",
+        },
+        immediateGet: false,
+        get: async () => {
+          throw Object.assign(new Error("dismissed"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert(mount.querySelector(".login-error").hasAttribute("hidden"), "permitted assertion dismissal stays silent even when create is denied");
+      });
+    }
+
+    // 3. Unrecognized feature name in featurePolicy falls back to frame detection, so a top-level
+    //    page cancelling registration stays silent instead of showing the framed error.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg",
+            rp: { id: "localhost", name: "localhost" },
+            challenge: "Y2hhbA",
+            user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: globalThis,
+        featurePolicy: {
+          features: () => [],
+          allowsFeature: () => false,
+        },
+        immediateGet: true,
+        get: async () => {
+          throw Object.assign(new Error("nothing saved"), { name: "NotAllowedError" });
+        },
+        create: async () => {
+          throw Object.assign(new Error("cancelled"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        const form = mount.querySelector(".shell-login .shell-name-form");
+        assert(form, "unknown feature in top-level featurePolicy still opens nameForm");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert(form.querySelector(".shell-auth-error").hidden, "unknown create feature cancellation on top-level stays silent");
+      });
+    }
+
+    // 4. In openAccounts, blocked registration under a split policy keeps the framed error and resumes conditional autofill.
+    {
+      const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
+      const assert = check(mount);
+      let conditionalStarts = 0;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg",
+            rp: { id: "localhost", name: "localhost" },
+            challenge: "Y2hhbA",
+            user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        permissionsPolicy: {
+          features: () => ["publickey-credentials-get", "publickey-credentials-create"],
+          allowsFeature: (f) => f === "publickey-credentials-get",
+        },
+        immediateGet: false,
+        get: (opts) => {
+          if (opts.mediation === "conditional") {
+            conditionalStarts++;
+            return new Promise((_resolve, reject) => {
+              opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+            });
+          }
+          return Promise.reject(Object.assign(new Error("dismissed"), { name: "NotAllowedError" }));
+        },
+        create: async () => {
+          throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        globalThis.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount });
+        await settle(60);
+        doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(60);
+        doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        assert(conditionalStarts === 1, `expected initial conditional autofill, got ${conditionalStarts}`);
+        const form = doc.querySelector("nav .shell-passkey-form");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(100);
+        const err = form.querySelector(".shell-auth-error");
+        assert(!err.hidden && err.textContent.includes(FRAMED_MSG), "blocked create shows framed error");
+        assertOpenTabLink(assert, err);
+        assert(conditionalStarts === 2, `expected conditional autofill to resume after blocked create, got ${conditionalStarts}`);
+      });
+    }
+
+    // 5. Top-level policy denial shows generic failure without a new-tab link, and does not open nameForm or stay silent.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        String(url).endsWith("/auth/login/start")
+          ? Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))
+          : prevFetch(url, init);
+      await withEnv({
+        top: globalThis,
+        permissionsPolicy: {
+          features: () => ["publickey-credentials-get", "publickey-credentials-create"],
+          allowsFeature: () => false,
+        },
+        immediateGet: true,
+        get: async () => {
+          throw Object.assign(new Error("blocked by header"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        const errorBox = mount.querySelector(".login-error");
+        assert(!errorBox.hasAttribute("hidden"), "top-level policy denial must not be silent");
+        assert(errorBox.querySelector(".login-error-text").textContent === "That did not go through. Try again.", "top-level policy denial shows generic error");
+        assert(!errorBox.querySelector(".shell-auth-open-tab"), "top-level policy denial must not suggest opening the same page in a new tab");
+        assert(!mount.querySelector(".shell-name-form"), "top-level policy denial must not open nameForm");
+      });
+    }
+
+    // 6. An AbortError thrown outside navigator.credentials (e.g. aborted verify fetch) is not swallowed as user cancellation.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/login/verify")) return Promise.reject(Object.assign(new Error("aborted fetch"), { name: "AbortError" }));
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: globalThis,
+        immediateGet: false,
+        get: async () => ({
+          id: "Y3JlZA",
+          rawId: new Uint8Array([1, 2, 3]).buffer,
+          type: "public-key",
+          getClientExtensionResults: () => ({}),
+          response: {
+            clientDataJSON: new Uint8Array([1]).buffer,
+            authenticatorData: new Uint8Array([2]).buffer,
+            signature: new Uint8Array([3]).buffer,
+          },
+        }),
+      }, async () => {
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        createShell({ config: "./shell.yaml", mount });
+        await settle(120);
+        mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        const errorBox = mount.querySelector(".login-error");
+        assert(!errorBox.hasAttribute("hidden"), "aborted verify fetch must show error");
+        assert(errorBox.querySelector(".login-error-text").textContent === "That did not go through. Try again.", "aborted verify fetch shows generic error");
+      });
+    }
+
+    // 7. In openAccounts, unknown policy resumes autofill after a non-framed face error,
+    //    and starting a face ceremony clears any earlier .shell-passkey-form framed error.
+    {
+      const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
+      const assert = check(mount);
+      localStorage.setItem("pronto-device-accounts", JSON.stringify([{ id: "u1", handle: "Ada-1234", credential: "Y3JlZA" }]));
+      let conditionalStarts = 0;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        immediateGet: false,
+        get: (opts) => {
+          if (opts.mediation === "conditional") {
+            conditionalStarts++;
+            if (conditionalStarts === 1) return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
+            return new Promise((_resolve, reject) => {
+              opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+            });
+          }
+          return Promise.reject(new Error("transient error"));
+        },
+      }, async () => {
+        globalThis.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount });
+        await settle(60);
+        doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(60);
+        doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        const formErr = doc.querySelector("nav .shell-passkey-form .shell-auth-error");
+        assert(!formErr.hidden && formErr.textContent.includes(FRAMED_MSG), "initial blocked autofill shows form error");
+        doc.querySelector("nav .shell-face-pick").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(100);
+        assert(formErr.hidden && formErr.textContent === "", "selecting a face clears the earlier form error");
+        assert(doc.querySelectorAll("nav .shell-auth-open-tab").length === 0, "no duplicate framed link remains");
+        assert(conditionalStarts === 2, `unknown policy resumes autofill after non-framed face failure, got ${conditionalStarts}`);
+      });
+    }
+
+    // 8. In openAccounts, denied get() never overwrites registration errors, and submitting the form clears face feedback.
+    {
+      const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
+      const assert = check(mount);
+      localStorage.setItem("pronto-device-accounts", JSON.stringify([{ id: "u1", handle: "Ada-1234", credential: "Y3JlZA" }]));
+      let conditionalStarts = 0;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) return Promise.resolve(Response.json({ error: "name taken" }, { status: 409 }));
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        permissionsPolicy: {
+          features: () => ["publickey-credentials-get", "publickey-credentials-create"],
+          allowsFeature: (f) => f === "publickey-credentials-create",
+        },
+        immediateGet: false,
+        get: (opts) => {
+          if (opts.mediation === "conditional") conditionalStarts++;
+          return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
+        },
+      }, async () => {
+        globalThis.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount });
+        await settle(60);
+        doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(60);
+        doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        assert(conditionalStarts === 0, `denied get must not start conditional autofill, got ${conditionalStarts}`);
+        const initialErr = doc.querySelector("nav .shell-passkey-form .shell-auth-error");
+        assert(!initialErr.hidden && initialErr.textContent.includes(FRAMED_MSG), "opening panel with frame-denied get shows framed guidance");
+        assertOpenTabLink(assert, initialErr);
+
+        // Blocked face click renders [data-auth-feedback], then form submit clears it and keeps name_taken.
+        doc.querySelector("nav .shell-face-pick").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        assert(doc.querySelectorAll("nav .shell-accounts > [data-auth-feedback]").length === 1, "face click shows framed feedback");
+        const form = doc.querySelector("nav .shell-passkey-form");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(80);
+        assert(doc.querySelectorAll("nav .shell-accounts > [data-auth-feedback]").length === 0, "form submit clears prior face feedback");
+        const err = form.querySelector(".shell-auth-error");
+        assert(!err.hidden && err.textContent === "Another account here has that name", `expected name taken error, got ${err.textContent}`);
+        assert(conditionalStarts === 0, `denied get must not overwrite registration error, got ${conditionalStarts}`);
+      });
+    }
+
+    // 9. In an embedded browser without policy introspection, background autofill rejection
+    //    must not overwrite an explicit registration error (e.g. name taken).
+    {
+      const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
+      const assert = check(mount);
+      let conditionalStarts = 0;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) return Promise.resolve(Response.json({ error: "name taken" }, { status: 409 }));
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        immediateGet: false,
+        get: (opts) => {
+          if (opts.mediation === "conditional") {
+            conditionalStarts++;
+            if (conditionalStarts === 1) {
+              return new Promise((_resolve, reject) => {
+                opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+              });
+            }
+          }
+          return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
+        },
+      }, async () => {
+        globalThis.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount });
+        await settle(60);
+        doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(60);
+        doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        const form = doc.querySelector("nav .shell-passkey-form");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(100);
+        const err = form.querySelector(".shell-auth-error");
+        assert(conditionalStarts === 2, `unknown policy still resumes autofill, got ${conditionalStarts}`);
+        assert(!err.hidden && err.textContent === "Another account here has that name", `background framed error must not overwrite name taken, got ${err.textContent}`);
+        assert(!form.querySelector(".shell-auth-open-tab"), "no new-tab link overwriting name taken error");
+      });
+    }
+
+    // 10. Same-origin iframe without policy API preserves immediate empty->nameForm,
+    //     and background autofill server errors never overwrite an explicit framed error.
+    {
+      const { mount, Event } = boot({ config: CONFIG_YAML });
+      const assert = check(mount);
+      const origParent = Object.getOwnPropertyDescriptor(globalThis, "parent");
+      const origOrigin = globalThis.location.origin;
+      const sameOriginParent = { location: { origin: "http://localhost:8080" } };
+      Object.defineProperty(globalThis, "location", {
+        value: { ...globalThis.location, origin: "http://localhost:8080" },
+        configurable: true,
+      });
+      Object.defineProperty(globalThis, "parent", { value: sameOriginParent, configurable: true });
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        String(url).endsWith("/auth/login/start")
+          ? Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }))
+          : prevFetch(url, init);
+      try {
+        await withEnv({
+          top: sameOriginParent,
+          immediateGet: true,
+          get: async () => {
+            throw Object.assign(new Error("nothing saved"), { name: "NotAllowedError" });
+          },
+        }, async () => {
+          const { dropAhead } = await import("./signin.js");
+          dropAhead();
+          const { createShell } = await import("./shell.js");
+          createShell({ config: "./shell.yaml", mount });
+          await settle(120);
+          mount.querySelector(".shell-login form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          await settle(80);
+          assert(mount.querySelector(".login-error").hasAttribute("hidden"), "same-origin frame without policy API does not show framed error");
+          assert(mount.querySelector(".shell-login .shell-name-form"), "same-origin frame without policy API opens nameForm");
+        });
+      } finally {
+        if (origParent) Object.defineProperty(globalThis, "parent", origParent);
+        else delete globalThis.parent;
+        if (origOrigin === undefined) {
+          Object.defineProperty(globalThis, "location", {
+            value: { ...globalThis.location, origin: undefined },
+            configurable: true,
+          });
+        }
+      }
+    }
+    {
+      const { document: doc, Event, mount } = boot({ config: GUEST_YAML });
+      const assert = check(mount);
+      let conditionalStarts = 0;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-g", user: { id: "g1", handle: "fox-01", guest: true } }));
+        if (u.endsWith("/auth/login/start")) return Promise.resolve(Response.json({ state: "st", rpId: "localhost", challenge: "Y2hhbA" }));
+        if (u.endsWith("/auth/register/start")) {
+          return Promise.resolve(Response.json({
+            state: "st-reg", rp: { id: "localhost", name: "localhost" }, challenge: "Y2hhbA", user: { id: "dTE", name: "x", displayName: "x" },
+          }));
+        }
+        return prevFetch(url, init);
+      };
+      await withEnv({
+        top: {},
+        permissionsPolicy: {
+          features: () => ["publickey-credentials-get", "publickey-credentials-create"],
+          allowsFeature: (f) => f === "publickey-credentials-get",
+        },
+        immediateGet: false,
+        get: (opts) => {
+          if (opts.mediation === "conditional") {
+            conditionalStarts++;
+            if (conditionalStarts === 2) return Promise.reject(new Error("autofill network boom"));
+            return new Promise((_resolve, reject) => {
+              opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+            });
+          }
+          return Promise.reject(new Error("unexpected"));
+        },
+        create: async () => {
+          throw Object.assign(new Error("blocked"), { name: "NotAllowedError" });
+        },
+      }, async () => {
+        globalThis.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+        const { dropAhead } = await import("./signin.js");
+        dropAhead();
+        const { createShell } = await import("./shell.js");
+        await createShell({ config: "./shell.yaml", mount });
+        await settle(60);
+        doc.querySelector("nav .shell-signin").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(60);
+        doc.querySelector("nav .shell-passkey").dispatchEvent(new Event("click", { bubbles: true }));
+        await settle(80);
+        const form = doc.querySelector("nav .shell-passkey-form");
+        form.querySelector("input").value = "Ada";
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await settle(100);
+        const err = form.querySelector(".shell-auth-error");
+        assert(conditionalStarts === 2, `autofill resumed, got ${conditionalStarts}`);
+        assert(!err.hidden && err.textContent.includes(FRAMED_MSG), "background autofill failure must not overwrite framed error");
+        assertOpenTabLink(assert, err);
+      });
+    }
+  },
+});
