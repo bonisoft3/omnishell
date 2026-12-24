@@ -60,6 +60,6 @@ export const packageAuthoredParts = Object.freeze({
   calendar: Object.freeze(['ui-calendar-heading', 'ui-calendar-previous', 'ui-calendar-next', 'ui-calendar-month-select', 'ui-calendar-year-select', 'ui-calendar-grid', 'ui-calendar-weekdays', 'ui-calendar-weekday', 'ui-calendar-weeks', 'ui-calendar-week', 'ui-calendar-day']),
   'token-input': Object.freeze(['ui-token-input-editor', 'ui-token-input-token', 'ui-token-input-token-remove']),
   'trigger-menu': Object.freeze(['ui-trigger-menu-content', 'ui-trigger-menu-list', 'ui-trigger-menu-item', 'ui-trigger-menu-empty']),
-  combobox: Object.freeze(['ui-combobox-label', 'ui-combobox-input', 'ui-combobox-content', 'ui-combobox-list', 'ui-combobox-item', 'ui-combobox-empty']),
+  combobox: Object.freeze(['ui-combobox-label', 'ui-combobox-input', 'ui-combobox-trigger', 'ui-combobox-clear', 'ui-combobox-chips', 'ui-combobox-chip', 'ui-combobox-chip-remove', 'ui-combobox-chips-overflow', 'ui-combobox-content', 'ui-combobox-list', 'ui-combobox-item', 'ui-combobox-item-text', 'ui-combobox-item-indicator', 'ui-combobox-item-icon', 'ui-combobox-empty', 'ui-combobox-status', 'ui-combobox-group', 'ui-combobox-group-label', 'ui-combobox-separator', 'ui-combobox-arrow']),
   dialog: Object.freeze(controlAuthoredParts.dialog.filter(tag => tag !== 'ui-dialog-shortcut')),
 });

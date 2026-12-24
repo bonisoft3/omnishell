@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {bindValue, mountInteraction, orderedSelection} from '../../interaction-adapter.js';
+import {bindValue, mountInteraction, orderedSelection, PENDING, rowChannel} from '../../interaction-adapter.js';
 
 function fixture(initial = '') {
   const target = new EventTarget();
@@ -146,4 +146,164 @@ test('multiple selections restore enabled keys in document order', () => {
   for (const value of ['["eng","design"]', '["eng","eng"]', '["unknown"]', 'null', '', '["eng", "design"]']) {
     assert.throws(() => restore(value));
   }
+});
+
+test('pending remote rows block user commits until admitted and bind reads/subscriptions to the declared id', async () => {
+  const screen = {
+    querySelectorAll: () => [{id: 'interaction-tags-commit', value: '', dispatchEvent() {}}],
+  };
+  const calls = {answer: [], subscribe: []};
+  let ready = false;
+  let listener;
+  const store = {
+    answer(table, order, opts) {
+      calls.answer.push({table, order, opts});
+      return ready ? [{id: 'main', tag_ids: '["t1"]'}] : undefined;
+    },
+    subscribe(table, fn, opts) {
+      calls.subscribe.push({table, opts});
+      listener = fn;
+      return () => {};
+    },
+  };
+  const channel = rowChannel(screen, store, 'tags', {table: 'draft', id: 'main', field: 'tag_ids'}, true, {
+    allowPending: true,
+    missingDefault: '[]',
+  });
+  const target = new EventTarget();
+  const commits = [];
+  const writes = [];
+  const controller = new AbortController();
+  const dispose = bindValue({
+    sources: [[target, 'valuechange']],
+    signal: controller.signal,
+    read: channel.read,
+    write: value => writes.push(value),
+    subscribe: channel.subscribe,
+    decode: event => event.detail.value,
+    accepts: () => true,
+    commit: value => commits.push(value),
+  });
+  assert.deepEqual(calls.answer, [{table: 'draft', order: null, opts: {filter: 'id=eq.main&limit=1'}}]);
+  assert.deepEqual(calls.subscribe, [{table: 'draft', opts: {filter: 'id=eq.main&limit=1'}}]);
+  assert.deepEqual(writes, []);
+  const early = new Event('valuechange', {cancelable: true});
+  early.detail = {value: '["t2"]'};
+  target.dispatchEvent(early);
+  await Promise.resolve();
+  assert.equal(early.defaultPrevented, true);
+  assert.deepEqual(commits, []);
+
+  ready = true;
+  listener();
+  assert.deepEqual(writes, ['["t1"]']);
+  const admitted = new Event('valuechange', {cancelable: true});
+  admitted.detail = {value: '["t1","t2"]'};
+  target.dispatchEvent(admitted);
+  await Promise.resolve();
+  assert.equal(admitted.defaultPrevented, false);
+  assert.deepEqual(commits, ['["t1","t2"]']);
+  dispose();
+});
+
+test('pending remote row admits missingDefault from an empty initial query and surfaces query rejection', async () => {
+  const screen = {
+    querySelectorAll: () => [{id: 'interaction-tags-commit', value: '', dispatchEvent() {}}],
+  };
+  let resolveQuery;
+  const store = {
+    answer: () => undefined,
+    subscribe: () => () => {},
+    query: () => new Promise(resolve => { resolveQuery = resolve; }),
+  };
+  const target = new EventTarget();
+  const writes = [];
+  const commits = [];
+  const controller = new AbortController();
+  const channel = rowChannel(screen, store, 'tags', {table: 'draft', id: 'main', field: 'tag_ids'}, true, {
+    allowPending: true,
+    missingDefault: '[]',
+    signal: controller.signal,
+  });
+  const dispose = bindValue({
+    sources: [[target, 'valuechange']],
+    signal: controller.signal,
+    read: channel.read,
+    write: value => writes.push(value),
+    subscribe: channel.subscribe,
+    decode: event => event.detail.value,
+    accepts: () => true,
+    commit: value => commits.push(value),
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(writes, []);
+  resolveQuery([]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(writes, ['[]']);
+  const event = new Event('valuechange', {cancelable: true});
+  event.detail = {value: '["t1"]'};
+  target.dispatchEvent(event);
+  await Promise.resolve();
+  assert.equal(event.defaultPrevented, false);
+  assert.deepEqual(commits, ['["t1"]']);
+  dispose();
+
+  const errors = [];
+  const failingStore = {
+    answer: () => undefined,
+    subscribe: () => () => {},
+    query: async () => { throw Error('offline boom'); },
+  };
+  const failingChannel = rowChannel(screen, failingStore, 'tags', {table: 'draft', id: 'main', field: 'tag_ids'}, true, {
+    allowPending: true,
+    missingDefault: '[]',
+    signal: controller.signal,
+    onError: error => errors.push(error),
+  });
+  const stopFailing = failingChannel.subscribe(() => {});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /offline boom/);
+  stopFailing();
+
+  // Once store.answer returns a definitive snapshot, the bootstrap snapshot is retired even if store.answer later returns undefined.
+  let liveRows = undefined;
+  let liveResolve;
+  let liveListener;
+  const retiringStore = {
+    answer: () => liveRows,
+    subscribe: (_table, fn) => { liveListener = fn; return () => {}; },
+    query: () => new Promise(resolve => { liveResolve = resolve; }),
+  };
+  const retiringWrites = [];
+  const retiringChannel = rowChannel(screen, retiringStore, 'tags', {table: 'draft', id: 'main', field: 'tag_ids'}, true, {
+    allowPending: true,
+    missingDefault: '[]',
+    signal: controller.signal,
+  });
+  const stopRetiring = bindValue({
+    sources: [[new EventTarget(), 'valuechange']],
+    signal: controller.signal,
+    read: retiringChannel.read,
+    write: value => retiringWrites.push(value),
+    subscribe: retiringChannel.subscribe,
+    decode: event => event.detail.value,
+    accepts: () => true,
+    commit: () => {},
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  liveResolve([]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(retiringWrites, ['[]']);
+  liveRows = [{id: 'main', tag_ids: '["t2"]'}];
+  liveListener();
+  assert.deepEqual(retiringWrites, ['[]', '["t2"]']);
+  liveRows = undefined;
+  assert.equal(retiringChannel.read(), PENDING);
+  // Existing remote rows with null or omitted field admit missingDefault instead of throwing.
+  liveRows = [{id: 'main', tag_ids: null}];
+  assert.equal(retiringChannel.read(), '[]');
+  liveRows = [{id: 'main'}];
+  assert.equal(retiringChannel.read(), '[]');
+  stopRetiring();
 });

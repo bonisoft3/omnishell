@@ -1,3 +1,5 @@
+export const PENDING = Symbol('pending row');
+
 export function elementById(screen, id) {
   const matches = [...screen.querySelectorAll('[id]')].filter(element => element.id === id);
   if (matches.length !== 1) throw Error(`Expected one element with ID ${id}`);
@@ -43,6 +45,10 @@ export function bindValue({sources, read, write, subscribe, decode, accepts, com
   const active = () => !disposed && !signal.aborted;
   const onChange = event => {
     if (writing || !active() || !acceptsEvent(event)) return;
+    if (!initialized) {
+      event.preventDefault();
+      return;
+    }
     const atDispatch = revision;
     const value = decode(event);
     if (!accepts(value)) {
@@ -61,6 +67,7 @@ export function bindValue({sources, read, write, subscribe, decode, accepts, com
   const admit = () => {
     if (!active()) return;
     const value = read();
+    if (value === PENDING) return;
     if (initialized && equal(admitted, value)) return;
     revision++;
     writing = true;
@@ -91,15 +98,70 @@ export function bindValue({sources, read, write, subscribe, decode, accepts, com
   return dispose;
 }
 
-export function rowChannel(screen, store, name, {table, id, field}, writable = true) {
-  const bridge = writable ? elementById(screen, 'interaction-' + name + '-commit') : null;
+export function rowChannel(screen, store, name, {table, id, field}, writable = true, {suffix = 'commit', allowPending = false, missingDefault, signal, onError} = {}) {
+  const bridge = writable ? elementById(screen, 'interaction-' + name + '-' + suffix) : null;
+  const opts = allowPending ? {filter: `id=eq.${encodeURIComponent(id)}&limit=1`} : {};
+  let initialSnapshot;
+  let initialLoaded = false;
+  let storeAnswered = false;
   return {
     read() {
-      const row = store.answer(table)?.find(candidate => candidate.id === id);
-      if (!row) throw Error('Missing declared control row');
-      return row[field];
+      const rows = allowPending ? store.answer(table, null, opts) : store.answer(table);
+      if (rows !== undefined) {
+        storeAnswered = true;
+        initialLoaded = false;
+        initialSnapshot = undefined;
+      }
+      const effectiveRows = rows !== undefined ? rows : (!storeAnswered && initialLoaded ? initialSnapshot : undefined);
+      if (effectiveRows === undefined) {
+        if (allowPending) return PENDING;
+        throw Error('Missing declared control row');
+      }
+      const row = effectiveRows.find(candidate => candidate.id === id);
+      const value = row?.[field];
+      if (!row || (allowPending && value == null)) {
+        if (missingDefault !== undefined) return missingDefault;
+        throw Error('Missing declared control row');
+      }
+      return value;
     },
-    subscribe: admit => store.subscribe(table, admit, {}),
+    subscribe: admit => {
+      const unsubscribe = store.subscribe(table, admit, opts);
+      if (allowPending && typeof store.query === 'function' && store.answer(table, null, opts) === undefined) {
+        let stopped = false;
+        const controller = new AbortController();
+        const querySignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+        Promise.resolve().then(() => {
+          if (stopped || querySignal.aborted || storeAnswered) return undefined;
+          if (store.answer(table, null, opts) !== undefined) {
+            storeAnswered = true;
+            admit();
+            return undefined;
+          }
+          return store.query(table, null, opts, querySignal);
+        }).then(rows => {
+          if (stopped || querySignal.aborted || storeAnswered || rows === undefined) return;
+          if (store.answer(table, null, opts) !== undefined) {
+            storeAnswered = true;
+            admit();
+            return;
+          }
+          initialSnapshot = Array.isArray(rows) ? rows : [];
+          initialLoaded = true;
+          admit();
+        }, error => {
+          if (stopped || querySignal.aborted || storeAnswered || store.answer(table, null, opts) !== undefined) return;
+          if (onError) onError(error);
+          else throw error;
+        });
+        return () => {
+          stopped = true;
+          controller.abort();
+          unsubscribe();
+        };
+      }
+      return unsubscribe;
+    },
     commit(value) {
       if (!bridge || typeof value !== 'string') throw TypeError('Control commit needs a writable text bridge');
       bridge.value = value;

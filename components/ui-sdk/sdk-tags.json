@@ -1190,10 +1190,24 @@
       "combobox": [
         "ui-combobox-label",
         "ui-combobox-input",
+        "ui-combobox-trigger",
+        "ui-combobox-clear",
+        "ui-combobox-chips",
+        "ui-combobox-chip",
+        "ui-combobox-chip-remove",
+        "ui-combobox-chips-overflow",
         "ui-combobox-content",
         "ui-combobox-list",
         "ui-combobox-item",
-        "ui-combobox-empty"
+        "ui-combobox-item-text",
+        "ui-combobox-item-indicator",
+        "ui-combobox-item-icon",
+        "ui-combobox-empty",
+        "ui-combobox-status",
+        "ui-combobox-group",
+        "ui-combobox-group-label",
+        "ui-combobox-separator",
+        "ui-combobox-arrow"
       ],
       "dialog": [
         "ui-dialog-trigger",
