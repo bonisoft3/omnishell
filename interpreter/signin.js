@@ -138,9 +138,21 @@ export async function providersOffered(cfg) {
   return { providers: declared.filter((p) => providers.includes(p)), credential, passkeys };
 }
 
-export async function adoptDeviceSession(cfg, signedIn = () => {}) {
+let deviceAskWait = 2000;
+/** A pause that ends early when the browser is back online. */
+const untilAnswerable = (wait) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, wait);
+  addEventListener("online", () => {
+    clearTimeout(timer);
+    resolve();
+  }, { once: true });
+});
+
+export async function adoptDeviceSession(cfg, signedIn = () => {}, waiting = /** @type {(() => void) | undefined} */ (undefined), refused = false) {
   const accountsOnly = cfg.auth?.required && cfg.auth.guests === false;
-  if (!cfg.auth?.service || (!sessionHinted() && (!accountsOnly || localStorage.getItem("pronto-token") === null))) return null;
+  // `refused`: the service answered 409 to a guest's adoption, which says the
+  // device holds a session whether or not its hint is still readable.
+  if (!cfg.auth?.service || (!refused && !sessionHinted() && (!accountsOnly || localStorage.getItem("pronto-token") === null))) return null;
   let held = null;
   try {
     held = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
@@ -149,6 +161,12 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
   }
   const syncedReturn = (globalThis.location?.hash ?? "") === "#ways=synced";
   if (!accountsOnly && held !== null && !held.user?.guest && !syncedReturn && await accountLives(held)) return null;
+  const askAgain = async () => {
+    waiting();
+    await untilAnswerable(deviceAskWait);
+    deviceAskWait = Math.min(deviceAskWait * 2, 15000);
+    return adoptDeviceSession(cfg, signedIn, waiting, refused);
+  };
   let res;
   let endpoint = `${cfg.auth.service}/session`;
   try {
@@ -166,8 +184,18 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
     }
   } catch (error) {
     if (accountsOnly || !(error instanceof TypeError)) throw error;
-    return null;
+    // No answer is not a refusal: a device whose hint stands has a session
+    // the service has not ended, so a caller that cannot go on without it
+    // (`waiting`) asks again once an answer can arrive, as mintGuest does.
+    if (waiting === undefined) return null;
+    return askAgain();
   }
+  // A 5xx, a 408 or a 429 is no answer either, for a caller that waits.
+  if (waiting !== undefined && (res.status >= 500 || res.status === 408 || res.status === 429)) {
+    await res.body?.cancel();
+    return askAgain();
+  }
+  deviceAskWait = 2000;
   // Signed out elsewhere, or the link revoked: the hint is stale, and the
   // next boot need not ask.
   if (res.status === 401) {
@@ -238,12 +266,14 @@ export async function upgradeEarlierGuest(cfg) {
 }
 
 /** A guest minted ahead of the reader made the device's session, unless the
- * device has one: a sign-in that finished first. */
+ * device has one: a sign-in that finished first. Whether the device took it. */
 export async function adoptGuest(cfg, s) {
   if (!cfg.auth?.service) return;
   const res = await fetch(`${cfg.auth.service}/session/adopt`, { method: "POST", credentials: "same-origin", headers: { Authorization: `Bearer ${s.token}` } });
   await res.text();
   if (!res.ok && res.status !== 409) throw new Error(`${res.status} POST ${cfg.auth.service}/session/adopt`);
+  // 409: the device already holds a session, and this guest is not it.
+  return res.ok;
 }
 
 /** Whether a visitor is given a guest session: an app whose terminal syncs a
@@ -268,13 +298,7 @@ export async function mintGuest(cfg, device = true, waiting = /** @type {(() => 
       // fetch rejects with a TypeError when no answer arrived at all.
       if (!(err instanceof TypeError)) throw err;
       waiting?.();
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, wait);
-        addEventListener("online", () => {
-          clearTimeout(timer);
-          resolve();
-        }, { once: true });
-      });
+      await untilAnswerable(wait);
       continue;
     }
     if (!res.ok) throw new Error(`Guest auth failed with status ${res.status}: ${await res.text()}`);

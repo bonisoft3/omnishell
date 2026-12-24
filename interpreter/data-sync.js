@@ -174,6 +174,9 @@ function provisionalSubject() {
   return typeof localStorage === "undefined" ? null : localStorage.getItem("pronto-provisional");
 }
 
+/** The account a session is of: a page's names it user.id, a native bridge's userId. */
+const accountOf = (s) => s?.user?.id ?? s?.userId ?? null;
+
 function userId() {
   const s = currentSession();
   return s === null ? provisionalSubject() : s.user?.id ?? null;
@@ -256,6 +259,10 @@ export function readKey(url, base) {
  * that never clears is refused, so the outbox does not send it forever. */
 const CONFLICT_SENDS = 5;
 const CONFLICT_FIRST_MS = 25;
+/** How often a session's refresh is sent while the auth service fails
+ * passingly, and the first pause between sends, doubling. */
+const REFRESH_SENDS = 3;
+const REFRESH_FIRST_MS = 200;
 function createTransport(pendingSession = null) {
   const reloading = new Set();
   let closed = false;
@@ -272,17 +279,46 @@ function createTransport(pendingSession = null) {
     const endpoint = refreshUrl ?? new URL("/auth/refresh", new URL(requestUrl, globalThis.location?.origin || globalThis.__omnishellOrigin || "https://localhost")).href;
     inflightRefresh = (async () => {
       try {
-        const r = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refreshToken }),
-        });
-        requireOpen();
-        if (refreshUrl && (r.status >= 500 || r.status === 408 || r.status === 429)) return r;
+        // Only the auth service refusing the refresh token ends the session.
+        // It answers an unknown, spent, revoked or expired token 401; a 5xx, a
+        // 408, a 429 or no answer at all (a restart) is passing, so the
+        // refresh is sent again, and a failure that outlasts the sends is the
+        // request's own retriable failure, the session kept for the next one.
+        let r;
+        for (let sent = 1; ; sent++) {
+          requireOpen();
+          let failure = null;
+          try {
+            r = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ refresh_token: refreshToken }),
+            });
+          } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+            failure = error;
+          }
+          requireOpen();
+          if (failure === null && !(r.status >= 500 || r.status === 408 || r.status === 429)) break;
+          if (sent >= REFRESH_SENDS) {
+            if (failure !== null) throw failure;
+            return r;
+          }
+          await new Promise((resolve) => setTimeout(resolve, REFRESH_FIRST_MS * 2 ** (sent - 1)));
+          // Another transport or tab has its own refresh in flight and may
+          // have renewed the session meanwhile. Its refresh token is then
+          // spent, and sending it again would be a replay that revokes the
+          // family. This only covers a renewal this page can see: when the
+          // service commits a rotation and its answer is lost, the resend
+          // is a replay the client cannot tell apart.
+          const now = currentSession();
+          if (accountOf(now) !== accountOf(held)) throw new DOMException("the session changed while refreshing", "AbortError");
+          if (now?.token && now.token !== held?.token) return now.token;
+        }
         if (!r.ok) return null;
         const body = await r.json();
         requireOpen();
-        if ((currentSession()?.user?.id ?? null) !== (held?.user?.id ?? null)) throw new DOMException("the session changed while refreshing", "AbortError");
+        if (accountOf(currentSession()) !== accountOf(held)) throw new DOMException("the session changed while refreshing", "AbortError");
         if (!body?.token) return null;
         const updated = {
           ...held,
@@ -338,7 +374,7 @@ function createTransport(pendingSession = null) {
       // PT401 is raised before the effect is claimed; this transaction made no
       // change. Authentication failure and a lost response are not this retry.
       if (!identity || steppedUp || electric || (sentBearer && sentBearer !== bearer)) return { res, conflicted };
-      const sameAccount = () => (currentSession()?.user?.id ?? null) === (sender?.user?.id ?? null);
+      const sameAccount = () => accountOf(currentSession()) === accountOf(sender);
       if (!sameAccount()) throw new DOMException("the session changed while the request was out", "AbortError");
       try {
         await identity(JSON.parse(denied.details));
@@ -365,7 +401,7 @@ function createTransport(pendingSession = null) {
       // account's meanwhile is no reason to retry it as that account, nor to
       // end that account's session for it. The other tab's change reloads this one.
       const current = currentSession();
-      if ((current?.user?.id ?? null) !== (sender?.user?.id ?? null)) {
+      if (accountOf(current) !== accountOf(sender)) {
         throw new DOMException("the session changed while the request was out", "AbortError");
       }
       if (!retriedRefresh) {

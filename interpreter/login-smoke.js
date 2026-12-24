@@ -2292,6 +2292,262 @@ Deno.test("guest adoption drains successful, raced and refused responses", async
   }
 });
 
+// The device's cookie names the first guest. Its token expired, the page
+// cleared the session and reloaded, and the boot's POST /auth/session fails
+// `outage`: the write that follows is the first guest's, never a second
+// guest's, while the hint stands and the service has not refused it with 401.
+for (const outage of ["a dropped connection", "a 503"]) {
+  Deno.test({
+    name: `a guest whose device cookie stands writes as itself after ${outage} at boot, and a later boot finds it`,
+    sanitizeOps: false,
+    sanitizeResources: false,
+    async fn() {
+      const { mount, jar } = boot({ config: GUEST_YAML, cookie: "mecha_session_hint=1" });
+      const asked = [];
+      const first = { token: "tok-first", user: { id: "g-first", handle: "amber-otter-01", guest: true } };
+      let sessions = 0;
+      const previous = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        const u = String(url);
+        asked.push(`${init?.method ?? "GET"} ${u}`);
+        if (u.endsWith("/auth/session")) {
+          if (++sessions === 1) return outage === "a 503" ? Promise.resolve(new Response(null, { status: 503 })) : Promise.reject(new TypeError("connection dropped"));
+          return Promise.resolve(Response.json(first));
+        }
+        // The cookie still names the first guest, so the service refuses another's adoption.
+        if (u.endsWith("/auth/session/adopt")) return Promise.resolve(Response.json({ error: "a session is here" }, { status: 409 }));
+        if (u.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "tok-second", user: { id: "g-second", handle: "sunlit-fox-02", guest: true } }));
+        if (u.includes("/crud/app_user")) return Promise.resolve(Response.json([{ id: "x" }]));
+        return previous(url, init);
+      };
+      const { createShell } = await import("./shell.js");
+      let bootFailure;
+      const shell = await createShell({ config: "./shell.yaml", mount }).catch((error) => { bootFailure = error; });
+      await settle(100);
+      const assert = check(mount);
+      if (outage === "a 503") {
+        // What the player sees: the page's boot failed with the service's own words, and no guest was minted.
+        assert(bootFailure?.message === "503 POST /auth/session", `the 503 fails the boot naming its endpoint, got ${bootFailure}`);
+        assert(!asked.includes("POST /auth/guest"), "a 503 mints no guest");
+        assert(mount.querySelector("[data-shell-error]")?.textContent.startsWith("Error: 503 POST /auth/session"), "the player sees the boot's error text, not a guest");
+        assert(localStorage.getItem("pronto-token") === null, "and the page holds no session until the next boot");
+      } else {
+        const written = shell.sessionLifecycle.commitGuest();
+        await settle(3000);
+        await written;
+        assert(!asked.includes("POST /auth/guest"), `no second guest is minted while the hint stands, asked ${asked}`);
+        assert(JSON.parse(localStorage.getItem("pronto-token"))?.user.id === "g-first", `the write is the first guest's, got ${localStorage.getItem("pronto-token")}`);
+      }
+      assert(jar().includes("mecha_session_hint=1"), "the hint stands: the service never refused the cookie");
+      // A later reload takes the same guest back from the cookie.
+      localStorage.clear();
+      const { adoptDeviceSession } = await import("./signin.js");
+      const again = await adoptDeviceSession({ auth: { service: "/auth" } });
+      assert(again?.user.id === "g-first", "a later boot brings the same guest back");
+    },
+  });
+}
+
+Deno.test({
+  name: "a guest minted while another tab's sign-in finished first is not stored when the device holds a session: the device's is taken",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const { mount } = boot({ config: GUEST_YAML });
+    const asked = [];
+    const first = { token: "tok-first", user: { id: "g-first", handle: "amber-otter-01", guest: true } };
+    const previous = globalThis.fetch;
+    globalThis.fetch = (url, init) => {
+      const u = String(url);
+      asked.push(`${init?.method ?? "GET"} ${u}`);
+      if (u.endsWith("/auth/session")) return Promise.resolve(Response.json(first));
+      if (u.endsWith("/auth/guest")) {
+        // Another tab's session lands while this mint is out: the cookie and its hint now stand.
+        Object.defineProperty(document, "cookie", { get: () => "mecha_session_hint=1", set: () => {}, configurable: true });
+        return Promise.resolve(Response.json({ token: "tok-second", user: { id: "g-second", handle: "sunlit-fox-02", guest: true } }));
+      }
+      if (u.endsWith("/auth/session/adopt")) return Promise.resolve(Response.json({ error: "a session is here" }, { status: 409 }));
+      if (u.includes("/crud/app_user")) return Promise.resolve(Response.json([{ id: "x" }]));
+      return previous(url, init);
+    };
+    const { createShell } = await import("./shell.js");
+    const shell = await createShell({ config: "./shell.yaml", mount });
+    await settle(100);
+    await shell.sessionLifecycle.commitGuest();
+    const assert = check(mount);
+    assert(JSON.parse(localStorage.getItem("pronto-token"))?.user.id === "g-first", `the device's guest is stored, not the mint, got ${localStorage.getItem("pronto-token")}`);
+  },
+});
+
+// The device's cookie names the first guest; a write mints a second, and the
+// service refuses its adoption 409. `answers` is what each POST /auth/session
+// says, in order, the last one for every call after.
+async function guestWrite({ cookie = "", answers, afterMint = () => {}, onSession = () => {}, online = false, beforeBoot = () => {} }) {
+  const { mount, jar, document } = boot({ config: GUEST_YAML, cookie });
+  beforeBoot(document);
+  const asked = [];
+  const first = { token: "tok-first", user: { id: "g-first", handle: "amber-otter-01", guest: true } };
+  const previous = globalThis.fetch;
+  let sessions = 0;
+  globalThis.fetch = (url, init) => {
+    const u = String(url);
+    asked.push(`${init?.method ?? "GET"} ${u}`);
+    if (u.endsWith("/auth/session")) {
+      onSession(sessions);
+      const answer = answers[Math.min(sessions++, answers.length - 1)];
+      if (answer === "drop") return Promise.reject(new TypeError("connection dropped"));
+      if (typeof answer === "number") return Promise.resolve(new Response(null, { status: answer }));
+      return Promise.resolve(answer === "first" ? Response.json(first) : Response.json(answer.body, { status: answer.status }));
+    }
+    if (u.endsWith("/auth/guest")) {
+      afterMint();
+      return Promise.resolve(Response.json({ token: "tok-second", user: { id: "g-second", handle: "sunlit-fox-02", guest: true } }));
+    }
+    if (u.endsWith("/auth/session/adopt")) return Promise.resolve(Response.json({ error: "a session is here" }, { status: 409 }));
+    if (u.includes("/crud/app_user")) return Promise.resolve(Response.json([{ id: "x" }]));
+    return previous(url, init);
+  };
+  const onlines = [];
+  if (online) {
+    const listen = globalThis.addEventListener;
+    globalThis.addEventListener = (type, fn, opts) => type === "online" ? onlines.push(fn) : listen.call(globalThis, type, fn, opts);
+  }
+  const { createShell } = await import("./shell.js");
+  const shell = await createShell({ config: "./shell.yaml", mount });
+  await settle(100);
+  return { shell, mount, asked, jar, first, onlines, sessions: () => sessions, check: check(mount) };
+}
+const storedGuest = () => JSON.parse(localStorage.getItem("pronto-token"));
+const setDocumentCookie = (value) => Object.defineProperty(document, "cookie", { get: () => value, set: () => {}, configurable: true });
+
+Deno.test({
+  name: "a mint refused 409 does not overwrite the session another tab stored while the device was asked",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const person = { token: "tok-person", user: { id: "u-person", handle: "Ana-3fa2" } };
+    const w = await guestWrite({
+      afterMint: () => setDocumentCookie("mecha_session_hint=1"),
+      // The ask is out when the other tab stores its session.
+      onSession: () => localStorage.setItem("pronto-token", JSON.stringify(person)),
+      answers: ["first"],
+    });
+    await w.shell.sessionLifecycle.commitGuest().catch(() => {});
+    w.check(storedGuest()?.user.id === "u-person", `the other tab's session stands, got ${localStorage.getItem("pronto-token")}`);
+  },
+});
+
+Deno.test({
+  name: "a mint refused 409 takes the device's session even when its hint is gone",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const w = await guestWrite({ answers: ["first"] });
+    await w.shell.sessionLifecycle.commitGuest();
+    w.check(storedGuest()?.user.id === "g-first", `the device's guest is stored, got ${localStorage.getItem("pronto-token")}`);
+  },
+});
+
+Deno.test({
+  name: "a device that holds another account's sign-in fails the write without minting a guest",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // The hint appears after the boot, as another tab's sign-in would leave it.
+    const w = await guestWrite({ answers: [{ status: 409, body: { error: "login_required", user: { handle: "Ana" }, offer: "o1" } }] });
+    setDocumentCookie("mecha_session_hint=1");
+    let failure;
+    await w.shell.sessionLifecycle.commitGuest().catch((error) => { failure = error; });
+    w.check(failure !== undefined, "the write fails");
+    w.check(!w.asked.includes("POST /auth/guest"), `no guest is minted for it, asked ${w.asked}`);
+    w.check(localStorage.getItem("pronto-token") === null, "and nothing is stored");
+  },
+});
+
+for (const status of [503, 408, 429]) Deno.test({
+  name: `a write waits through dropped answers and a ${status}, queued provisionally, and leaves as the device's guest`,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const w = await guestWrite({ cookie: "mecha_session_hint=1", online: true, answers: ["drop", "drop", status, "first"] });
+    const adopted = [];
+    const inner = w.shell.store.adoptProvisionalSubject;
+    w.shell.store.adoptProvisionalSubject = (from, to) => { adopted.push([from, to]); return inner?.call(w.shell.store, from, to); };
+    const write = w.shell.store.write("note", [{ key: "n1", row: { id: "n1", body: "queued" } }]).catch(() => {});
+    let queued = null;
+    for (let i = 0; i < 100 && w.sessions() < 4; i++) {
+      await settle(20);
+      queued ??= localStorage.getItem("pronto-provisional");
+      for (const fn of w.onlines.splice(0)) fn();
+    }
+    await write;
+    await settle(100);
+    w.check(w.sessions() === 4, `the device was asked 4 times, got ${w.sessions()}`);
+    w.check(queued !== null, "the write was queued under a provisional subject while no answer came");
+    w.check(!w.asked.includes("POST /auth/guest"), `no guest was minted, asked ${w.asked}`);
+    w.check(storedGuest()?.user.id === "g-first", `the device's guest is the session, got ${localStorage.getItem("pronto-token")}`);
+    w.check(adopted.length === 1 && adopted[0][0] === queued && adopted[0][1] === "g-first", `the queued work left as that guest's, got ${JSON.stringify(adopted)}`);
+  },
+});
+
+Deno.test({
+  name: "a 409 to the minted guest's adoption, then the device holding another account's sign-in, fails the write: nothing is stored",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    // No hint anywhere: only the 409 says the device holds a session.
+    const w = await guestWrite({ answers: [{ status: 409, body: { error: "login_required", user: { handle: "Ana" }, offer: "o1" } }] });
+    let failure;
+    await w.shell.sessionLifecycle.commitGuest().catch((error) => { failure = error; });
+    w.check(failure !== undefined, "the write fails");
+    w.check(localStorage.getItem("pronto-token") === null, `the minted guest is not stored, got ${localStorage.getItem("pronto-token")}`);
+  },
+});
+
+Deno.test({
+  name: "a 409 adoption keeps asking for the device's session without its hint through dropped answers",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const w = await guestWrite({ online: true, answers: ["drop", "first"] });
+    const written = w.shell.sessionLifecycle.commitGuest();
+    for (let i = 0; i < 100 && w.sessions() < 2; i++) {
+      await settle(20);
+      for (const fn of w.onlines.splice(0)) fn();
+    }
+    await written;
+    w.check(w.sessions() === 2, `asked twice, got ${w.sessions()}`);
+    w.check(storedGuest()?.user.id === "g-first", `the device's guest, not the mint, got ${localStorage.getItem("pronto-token")}`);
+  },
+});
+
+// A draft kept for a reload while no session existed belongs to the session
+// the write takes from the device, as it does to a guest minted for it.
+for (const route of ["the first ask", "a 409 to the adoption"]) Deno.test({
+  name: `a saved visitor draft stays, owned by the device's guest, when its session arrives by ${route}`,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const imports = { "/screens/home.html": "sha-home" };
+    const { templateHash } = await import("./screen.js");
+    const releaseMarker = (document) => {
+      const el = document.createElement("script");
+      el.id = "pronto-assets";
+      el.setAttribute("type", "application/json");
+      el.textContent = JSON.stringify({ imports });
+      document.body.append(el);
+    };
+    const draft = { expected: templateHash(JSON.stringify(imports)), owner: null, screens: { home: [["field", "half-typed"]] } };
+    const { recoveryKey } = await import("./signin.js");
+    const w = await guestWrite({ answers: ["first"], beforeBoot: (document) => { releaseMarker(document); sessionStorage.setItem(recoveryKey, JSON.stringify(draft)); } });
+    if (route === "the first ask") setDocumentCookie("mecha_session_hint=1");
+    await w.shell.sessionLifecycle.commitGuest();
+    w.check(storedGuest()?.user.id === "g-first", `the device's guest is the session, got ${localStorage.getItem("pronto-token")}`);
+    const kept = JSON.parse(sessionStorage.getItem(recoveryKey) ?? "null");
+    w.check(kept?.owner === JSON.stringify(["subject", "g-first"]) && kept.screens?.home?.length === 1, `the draft is kept and the guest's, got ${sessionStorage.getItem(recoveryKey)}`);
+  },
+});
+
 Deno.test("a provider's return reports signup when it promoted the device's guest, and not when it reached an account already made", async () => {
   const { adoptDeviceSession } = await import("./signin.js");
   const { startConversions } = await import("./conversions.js");

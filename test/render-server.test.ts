@@ -498,7 +498,8 @@ describe("the server terminal's store", () => {
             refreshes++
             expect(init.method).toBe("POST")
             expect(JSON.parse(String(init.body))).toEqual({ refresh_token: "refresh-old" })
-            const status = refreshes === 1 ? firstStatus : 200
+            // An outage outlasts the refresh's own sends (REFRESH_SENDS, 3); auth is back for the next read's.
+            const status = refreshes <= (firstStatus === 503 ? 3 : 1) ? firstStatus : 200
             return Promise.resolve(status === 200
               ? Response.json({ token: "renewed", refresh_token: "refresh-new", user: guest })
               : new Response("", { status }))
@@ -529,7 +530,7 @@ describe("the server terminal's store", () => {
           expect(await Promise.race([read.then(() => "answered"), new Promise((r) => setTimeout(() => r("pending"), 10))])).toBe("pending")
           expect(String(died)).toContain("refused")
         }
-        expect(refreshes).toBe(firstStatus === 503 ? 2 : 1)
+        expect(refreshes).toBe(firstStatus === 503 ? 4 : 1)
       } finally {
         for (const [n, d] of ambient) {
           if (d === undefined) delete global[n]
