@@ -656,11 +656,31 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       localStorage.removeItem(provisionalWorkKey);
       return work;
     };
+    // A draft typed before any session belongs to the session that arrives.
+    const claimDrafts = (s) => {
+      if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
+      if (recovery && recovery.owner === null && !hadInitialOwner) {
+        recovery.owner = sessionOwner(s);
+        retainRecovery();
+      }
+    };
     const ensureWriteSession = () => {
       if (session !== null) return Promise.resolve(session);
       if (guestSession !== null) return guestSession;
       guestSession = (async () => {
-        const currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        let currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+        // A device whose cookie hint stands has a session the service has not
+        // refused: ask for it, and mint only once the service says 401 or
+        // there is no hint, so no second guest takes the first one's place.
+        // A session the device holds for another account is that account's
+        // sign-in to take or leave, which a write cannot do: it fails, and
+        // no guest is minted for it.
+        const device = currentStored === null ? await adoptDeviceSession(cfg, conversions?.signedIn, queueProvisionally) : null;
+        if (device?.taken) throw new Error("this device holds another account's sign-in: take it or leave it before writing");
+        if (device?.token) {
+          currentStored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+          claimDrafts(currentStored);
+        }
         if (currentStored !== null) {
           session = currentStored;
           const work = await adoptQueued(currentStored);
@@ -676,16 +696,22 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         // Another of this device's tabs kept its guest first: that one is
         // this device's, and this tab's is left unused.
         const kept = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
-        const s = kept ?? minted;
-        if (kept === null) await adoptGuest(cfg, s);
+        let s = kept ?? minted;
+        if (kept === null && !(await adoptGuest(cfg, s))) {
+          // The cookie names another session: the device's, not this guest's.
+          // Asked without the hint, since a 409 says it stands. Whatever
+          // another tab stored meanwhile is the device's session.
+          const device = await adoptDeviceSession(cfg, conversions?.signedIn, queueProvisionally, true);
+          const stored = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+          // The same answer as at the first ask: another account's sign-in is
+          // for the person to take or leave, and no guest is written in its place.
+          if (stored === null && device?.taken) throw new Error("this device holds another account's sign-in: take it or leave it before writing");
+          s = stored ?? minted;
+        }
         if (signedIn) return s;
         session = s;
-        if (!hadInitialOwner) initialDraftOwner = sessionOwner(s);
+        claimDrafts(s);
         localStorage.setItem("pronto-token", JSON.stringify(s));
-        if (recovery && recovery.owner === null && !hadInitialOwner) {
-          recovery.owner = sessionOwner(s);
-          retainRecovery();
-        }
         const work = await adoptQueued(s);
         sessionLifecycle.setSession(s);
         if (work) await commitGuest();
