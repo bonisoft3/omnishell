@@ -181,6 +181,73 @@ Deno.test({
 });
 
 Deno.test({
+  name: "a kept local app reopens for its account on transport failure, never on a refused session",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const config = PROVIDER_YAML.replace("required: true", "required: true\n  guests: false").replace("screen: home", "screen: home\n    offlineReads: local");
+    const { createShell } = await import("./shell.js");
+    for (const status of [401, 503, 0]) {
+      const { mount, document } = boot({ config, cookie: "mecha_session_hint=1" });
+      document.head.innerHTML = '<meta name="pronto-kept">';
+      const claims = { sub: "known", iss: "mecha:stack", role: "app_user", acr: "phr" };
+      const held = JSON.stringify({ token: `h.${btoa(JSON.stringify(claims))}.s`, user: { id: "known" } });
+      localStorage.setItem("pronto-token", held);
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        if (String(url) === "/auth/session" && status) return Promise.resolve(new Response(null, { status }));
+        if (!status && /^\/(auth|crud)\//.test(String(url))) return Promise.reject(new TypeError("offline"));
+        return fetch(url, init);
+      };
+      const start = createShell({ config: "./shell.yaml", mount });
+      if (status === 401) {
+        await settle();
+        assert(mount.querySelector(".shell-login"));
+        assert.equal(localStorage.getItem("pronto-token"), null);
+      } else if (status) {
+        await assert.rejects(start, /503 POST/);
+        assert(!mount.querySelector(".shell-screen"));
+      } else {
+        await start;
+        assert(mount.querySelector(".shell-screen"));
+        assert.equal(localStorage.getItem("pronto-token"), held);
+      }
+    }
+  },
+});
+
+Deno.test({
+  name: "offline startup needs a kept local entry and an unchanged, hinted person",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const { createShell } = await import("./shell.js");
+    const local = CONFIG_YAML.replace("required: true", "required: true\n  guests: false").replace("screen: home", "screen: home\n    offlineReads: local");
+    for (const reason of ["fresh", "remote", "entry", "tables", "return", "hint", "guest", "mismatch", "switched", "deleted"]) {
+      const config = reason === "remote" ? local.replace("offlineReads: local", "offlineReads: replicated")
+        : reason === "entry" ? local.replace("guests: false", "guests: false\n  entry: {rpc: seat, admit: owner, redirect: /other}")
+        : reason === "tables" ? local.replace("tables: []", "tables: [item]") : local;
+      const { mount, document } = boot({ config, cookie: reason === "hint" ? "" : "mecha_session_hint=1" });
+      if (reason !== "fresh") document.head.innerHTML = '<meta name="pronto-kept">';
+      if (reason === "return") location.hash = "#ways=synced";
+      const claims = { sub: "known", iss: "mecha:stack", role: "app_user", acr: reason === "guest" ? "0" : "phr" };
+      localStorage.setItem("pronto-token", JSON.stringify({ token: `h.${btoa(JSON.stringify(claims))}.s`, user: { id: reason === "mismatch" ? "other" : "known" } }));
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        if (String(url) === "/auth/session") return Promise.reject(new TypeError("offline"));
+        if (String(url).startsWith("/crud/app_user")) {
+          if (reason === "switched") localStorage.removeItem("pronto-token");
+          if (reason === "deleted") return Promise.resolve(Response.json([]));
+        }
+        return fetch(url, init);
+      };
+      await assert.rejects(createShell({ config: "./shell.yaml", mount }), /offline|Account changed/, reason);
+      assert(!mount.querySelector(".shell-screen"), reason);
+    }
+  },
+});
+
+Deno.test({
   name: "the entry RPC redirects a signed-in delegate before a deep-linked payroll screen reads data",
   sanitizeOps: false,
   sanitizeResources: false,

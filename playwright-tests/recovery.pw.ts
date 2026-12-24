@@ -31,7 +31,7 @@ async function importClosure(roots: string[]): Promise<string[]> {
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "live" | true; optionalAuth?: boolean; publicNotice?: boolean } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "live" | true; optionalAuth?: boolean; publicNotice?: boolean; localFlags?: boolean } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -55,6 +55,19 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const schema = { item: { id: { type: "text" }, owner: { type: "text" }, value: { type: "text" } } }
   const sources = Object.fromEntries(["A", "B"].map(owner => [owner, fakeElectric({ schema, rows: { item: [{ id: "shared", owner, value: `private ${owner}` }] } })]))
   const notices = fakeElectric({ schema: { notice: { id: { type: "text" }, value: { type: "text" } } }, rows: { notice: [{ id: "n", value: "public notice" }] } })
+  const flags = transition.localFlags && fakeElectric({
+    schema: { pronto_client_flags: { id: { type: "text" }, definition: { type: "jsonb" }, evaluators: { type: "jsonb" } } },
+    rows: { pronto_client_flags: [{ id: "banner", definition: JSON.stringify({ state: "ENABLED", variants: { blue: "blue", red: "red" }, defaultVariant: "red" }), evaluators: "{}" }] },
+  })
+  if (flags) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.auth.guests = false
+    config.auth.providers = ["google"]
+    config.tables = ["pronto_client_flags"]
+    config.flags = ["banner"]
+    for (const route of config.routes) route.offlineReads = "local"
+    files.set("shell/shell.json", JSON.stringify(config))
+  }
   let releaseAcquisition!: () => void
   const acquisitionGate = new Promise<void>(resolve => { releaseAcquisition = resolve })
   const received: string[] = []
@@ -258,6 +271,16 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const stop = new AbortController()
   const server = Deno.serve({ port: 0, signal: stop.signal, onListen() {} }, async req => {
     const path = new URL(req.url).pathname.slice(1)
+    if (flags) {
+      if (path === "es") return new Response(entry, { headers: { "Content-Type": "text/html" } })
+      if (path === "auth/oidc") return Response.json({ providers: ["google"], credential: {} })
+      if (path === "auth/session") {
+        const payload = btoa(JSON.stringify({ sub: "A", iss: "mecha:stack", role: "app_user", acr: "phr" }))
+        return Response.json({ token: `h.${payload}.s`, user: { id: "A", handle: "User A" } })
+      }
+      if (path === "crud/app_user") return Response.json([{ id: "A" }])
+      if (path === "auth/shape") return Response.json({ token: "A", where: "true", expires_in: 900 })
+    }
     if (transition.acquisition && path === "test/acquisitions") return Response.json(acquisitions)
     if (transition.acquisition && path === "auth/shape") {
       const authorization = req.headers.get("authorization")
@@ -265,8 +288,9 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       if (owner === null) throw Error(`unexpected session ${authorization}`)
       return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
     }
-    if (transition.publicNotice && path.startsWith("electric/") && new URL(req.url).searchParams.get("table") === "notice") {
-      try { return await notices.fetcher(req.url, { signal: AbortSignal.any([req.signal, stop.signal]) }) }
+    const publicSource = flags || (transition.publicNotice && new URL(req.url).searchParams.get("table") === "notice" && notices)
+    if (publicSource && path.startsWith("electric/")) {
+      try { return await publicSource.fetcher(req.url, { signal: AbortSignal.any([req.signal, stop.signal]) }) }
       catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return new Response(null, { status: 204 })
         throw error
@@ -372,6 +396,31 @@ it("reopens a route visited through the shell after the origin goes offline", as
       await ready(reopened, "A", 5000)
       await reopened.waitForSelector('.screen[data-screen="other"]:visible')
     })
+  } finally { await server.close() }
+})
+
+it("reopens a local account's flags from the unprefixed entry when the origin disappears", async () => {
+  const server = await serve(true, false, undefined, false, false, { localFlags: true, locales: true })
+  try {
+    await withPage(async page => {
+      await page.context().addCookies([{ name: "mecha_session_hint", value: "1", url: server.base }])
+      await page.goto(server.base)
+      await ready(page, "A", 5000)
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+      await page.goto(server.base)
+      await ready(page, "A", 5000)
+      expect(new URL(page.url()).pathname).toBe("/es")
+      expect(await page.evaluate(() => (window as any).__prontoStore.query("flags"))).toEqual([{ banner: "red" }])
+      await browserExpect.poll(() => keptAccounts(page)).toEqual(["A"])
+      await page.waitForFunction(async () => !!await (await caches.open("pronto-entries-v2")).match("/"))
+      const context = page.context()
+      await page.close()
+      await server.close()
+      const reopened = await context.newPage()
+      expect((await reopened.goto(server.base))?.fromServiceWorker()).toBe(true)
+      await ready(reopened, "A", 5000)
+      await browserExpect.poll(() => reopened.evaluate(() => (window as any).__prontoStore.flagSnapshot()?.values)).toEqual({ banner: "red" })
+    }, { locale: "es" })
   } finally { await server.close() }
 })
 
