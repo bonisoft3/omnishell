@@ -516,7 +516,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       ? startConversions({ conversions: cfg.conversions, gtag: globalThis.gtag, storage: sessionStorage, doc: document })
       : null;
     const dataPlane = import("./data-sync.js");
-    const offered = cfg.auth ? providersOffered(cfg) : null;
+    // A local app has no server reads to admit, even after navigation.
+    // Client flags are its one replicated dependency, kept with the account's visit.
+    const localApp = cfg.auth?.required && cfg.auth.guests === false && !cfg.auth.entry &&
+      cfg.routes.every(route => route.offlineReads === "local") &&
+      (cfg.tables ?? []).every(table => table === "pronto_client_flags");
+    const localEntry = localApp && arriving && !!document.querySelector('meta[name="pronto-kept"]');
+    const offered = cfg.auth && !localEntry ? providersOffered(cfg) : null;
 
     let session = null;
     // A sign-in no longer waits for the guest minted at boot, so it can land
@@ -564,9 +570,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
     }
     else if (cfg.auth) await upgradeEarlierGuest(cfg);
-    const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn, localEntry) : null;
     let clearedBadSession = false;
-    if (offered !== null) Object.assign(cfg.auth, await offered);
+    if (cfg.auth) Object.assign(cfg.auth, adopted?.offline ? { providers: [], credential: {} } : await (offered ?? providersOffered(cfg)));
     if (cfg.auth?.required) {
       const stored = localStorage.getItem("pronto-token");
       // A stored token is not a session. The account it names can be gone —
@@ -579,8 +585,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       // guarantees: app_user is the cluster's own table, written by the auth
       // service itself, so this holds for any app on this terminal.
       const saved = stored && JSON.parse(stored);
-      if (saved && (!admitsSession(cfg.auth, saved) || !(await accountLives(saved)))) {
+      const valid = saved && admitsSession(cfg.auth, saved) && await accountLives(saved);
+      if (adopted?.offline && adopted.offline !== localStorage.getItem("pronto-token")) throw new Error("Account changed during sign-in");
+      if (saved && !valid) {
         forgetSession();
+        if (adopted?.offline) throw new Error("Account refused during offline startup");
       }
       const live = localStorage.getItem("pronto-token");
       if (live) {
@@ -827,14 +836,26 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // The subject a visit is kept under, as the eager snapshots key theirs. A
     // subject's visit holds its private rows; a visitor's holds public ones.
     const visitSubject = () => session?.user?.id ?? null;
+    const keepFlags = localApp && cfg.flags?.length && !cfg.staticFlags;
+    const keepsVisit = route => route?.offlineReads === "replicated" || (keepFlags && route?.offlineReads === "local");
     let checkpoints = running?.["/shell/shell.json"] && typeof indexedDB !== "undefined" && globalThis.crypto?.subtle &&
       (visitSubject() !== null || (!cfg.auth?.required && cfg.auth?.guests !== false)) &&
-      cfg.routes.some(route => route.offlineReads === "replicated")
+      cfg.routes.some(keepsVisit)
       ? await openRouteCheckpoints(running, visitSubject) : null;
     const routePath = () => location.pathname + location.search;
     const bootPath = routePath();
-    const restored = checkpoints && arriving?.route.offlineReads === "replicated" && navigator.onLine === false
-      ? await checkpoints.read(routePath()) : null;
+    // Visit pointers use the address after language negotiation, even when
+    // the worker served the unprefixed entry without a redirect.
+    function localizedPath({ route, params, locale, written }) {
+      const asked = new URLSearchParams(location.search).has("lang");
+      const negotiated = !asked && params.locale === undefined && locale !== written;
+      if ((route.paths !== undefined && asked) || negotiated) {
+        const canonical = routeHref(cfg, route.screen, params, locale, { explicitLocale: asked && locale === cfg.i18n?.default });
+        if (canonical !== undefined) return restatedHref(canonical, location.search);
+      }
+    }
+    const restored = checkpoints && keepsVisit(arriving?.route) && (adopted?.offline || navigator.onLine === false)
+      ? await checkpoints.read(localizedPath(arriving) ?? bootPath) : null;
     let publishedPath;
     let group;
     let visit;
@@ -1757,7 +1778,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
     };
-    if (restored || (snapshots && navigator.onLine === false)) {
+    if (adopted?.offline || restored || (snapshots && navigator.onLine === false)) {
       const resumeLive = async () => {
         if (!resumeOnSync) return;
         resumeOnSync = undefined;
@@ -1766,9 +1787,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       resumeOnSync = resumeLive;
       // A public visit checkpoint has no live subscription to wake it.
       // Eager shapes keep retrying and confirm reachability through onReconnect.
-      if (restored) {
-        if (navigator.onLine) { await resumeLive(); return; }
+      if (adopted?.offline || restored) {
+        if (!adopted?.offline && navigator.onLine) { await resumeLive(); return; }
         addEventListener("online", resumeLive, { once: true });
+        // A lost origin need not change navigator.onLine. On return to the
+        // tab, confirm reachability before reloading into normal sign-in.
+        if (adopted?.offline) addEventListener("focus", async () => {
+          if (!resumeOnSync || !navigator.onLine) return;
+          const response = await fetch(`${cfg.auth.service}/oidc`, { cache: "no-store" }).catch(() => null);
+          if (response?.ok) await resumeLive();
+        });
       }
     }
     heal = async () => {
@@ -1790,20 +1818,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       await mutationDrain;
       if (turn !== showing) return;
       budget.reset();
-      let { route, params, locale, written } = currentRoute();
-      const asked = new URLSearchParams(location.search).has("lang");
+      const localized = localizedPath(currentRoute());
       // A localized route has one address, so `?lang=` on one is replaced by
       // the address it names rather than rendered — the server answers the
       // same case with a 301. And an unprefixed address read in another
       // language is that language's address: the door answered it with that
       // document rather than a redirect (pronto's emitted Caddyfile), so the
       // address is restated here, where it costs no round trip.
-      const negotiated = !asked && params.locale === undefined && locale !== written;
-      if ((route.paths !== undefined && asked) || negotiated) {
-        const canonical = routeHref(cfg, route.screen, params, locale, { explicitLocale: asked && locale === cfg.i18n?.default });
-        if (canonical !== undefined) restate(restatedHref(canonical, location.search, location.hash));
-        ({ route, params, locale, written } = currentRoute());
-      }
+      if (localized !== undefined) restate(localized + location.hash);
+      const { route, params, locale, written } = currentRoute();
       if (checkpoints && navigator.onLine === false && route.offlineReads === "replicated" && (routePath() !== bootPath || current)) {
         const savedVisit = await checkpoints.read(routePath(), { pointerOnly: true });
         if (turn !== showing) return;
@@ -2146,7 +2169,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         await Promise.race([showTurn(navigationType, turn, boundPresentation), expired, aborted]);
         if (turn === showing) {
           const address = location.pathname + location.search;
-          if (checkpoints && !restored && navigator.onLine && current?.route.offlineReads === "replicated") {
+          if (checkpoints && !restored && navigator.onLine && keepsVisit(current?.route)) {
             const from = redirectedFrom?.target === address ? redirectedFrom : undefined;
             if (from || group?.route !== current.route || group.search !== location.search || !Object.entries(group.params).every(([k, v]) => current.params[k] === v)) {
               visit = crypto.randomUUID();
@@ -2162,7 +2185,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
               await writeVisit([...(from?.paths ?? []), address]);
             }
             if (turn !== showing) return;
-          } else publishedPath = !restored && current?.route.offlineReads === "replicated" && visitPaths.has(address) ? address : undefined;
+          } else publishedPath = !restored && keepsVisit(current?.route) && visitPaths.has(address) ? address : undefined;
           redirectedFrom = undefined;
           if (address !== entryAddress) {
             entryAddress = address;
@@ -2453,7 +2476,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           const prior = checkpoints;
           checkpoints = await openRouteCheckpoints(next, visitSubject);
           prior.close();
-          if (checkpoints && publishedPath === routePath() && current?.route.offlineReads === "replicated" && navigator.onLine) {
+          if (checkpoints && publishedPath === routePath() && keepsVisit(current?.route) && navigator.onLine) {
             visit = crypto.randomUUID();
             await writeVisit(visitPaths);
           }
