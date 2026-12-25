@@ -45,5 +45,6 @@ export const fieldSetProfile = {
   dom:{...shared,focus:[],presentation:[{...rootState,attributes:[...rootState.attributes,'disabled']},
     {part:'ui-field-set > fieldset',scope:'ui-field-set',writes:['sdk-field-set'],attributes:['id','data-slot','disabled','data-disabled','aria-disabled','aria-labelledby','aria-describedby']},
     {part:'ui-field-set > fieldset > legend',scope:'ui-field-set',writes:['sdk-field-legend'],attributes:['id','data-slot','data-disabled','aria-disabled']},
+    {part:'ui-field-legend',scope:'ui-field-set',writes:['sdk-field-legend'],attributes:['id','data-slot','data-disabled','aria-disabled']},
   ]},
 };

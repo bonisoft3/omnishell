@@ -19,7 +19,7 @@ test('maintained control profiles and specialized integrations cover the pinned 
       entries.add(entry.slice('@ui-sdk/web/'.length));
     }
   }
-  // stepper was added in 0.1.0-beta.26; keep it recognized in sdk-tags.json while deferring control-profile adoption.
+  // All 57 pinned @ui-sdk/web entrypoints are covered.
   assert.deepEqual([...entries, ...unadoptedEntrypoints].sort(), pinnedEntrypoints);
 });
 
@@ -27,11 +27,11 @@ test('the parity catalog classifies every pinned web-component surface', () => {
   assert.equal(packageJson.version, pinnedWebVersion);
   assert.equal(catalog.coverage, 'generic-control-profiles-only');
   assert.deepEqual(catalog.entrypoints, pinnedEntrypoints);
-  assert.equal(Object.keys(controlProfiles).length, 55);
+  assert.equal(Object.keys(controlProfiles).length, 58);
   assert.equal(new Set(manifest.modules.flatMap(module => (module.declarations ?? []).filter(declaration => declaration.customElement).map(declaration => declaration.tagName))).size, 377);
   assert.equal(catalog.surfaces.length, 2807);
-  assert.equal(catalog.surfaces.filter(surface => surface.status === 'supported').length, 322);
-  assert.equal(catalog.surfaces.filter(surface => surface.status === 'declarative-capability-needed').length, 2485);
+  assert.equal(catalog.surfaces.filter(surface => surface.status === 'supported').length, 341);
+  assert.equal(catalog.surfaces.filter(surface => surface.status === 'declarative-capability-needed').length, 2466);
   assert.equal(catalog.surfaces.filter(surface => surface.status === 'inherently-imperative').length, 0);
   assert.equal(catalog.surfaces.every(surface => ['documented','public','internal','uncertain'].includes(surface.scope)), true);
   assert.ok(catalog.surfaces.filter(surface => surface.scope === 'documented').length > 0);

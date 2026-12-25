@@ -158,11 +158,29 @@ function configAccepts(family, value, config) {
     return pattern.test(value) && (config['max-length'] === undefined || value.length <= config['max-length']);
   }
   if (family === 'listbox' || family === 'select') return config.multiple ? Array.isArray(value) : value === null || typeof value === 'string';
+  if (family === 'toggle-group') return Array.isArray(value) && (config.multiple ? true : value.length <= 1);
   return true;
+}
+
+function canonicalGroupSelection(available, value) {
+  if (!Array.isArray(value)) return false;
+  const requested = new Set(value);
+  return requested.size === value.length &&
+    value.every(key => available.includes(key)) &&
+    available.filter(key => requested.has(key)).every((key, index) => key === value[index]);
 }
 
 function matchesStructure(root, profile, value) {
   if (profile.tag === 'ui-tree') return value === null || ownParts(root, profile, 'ui-tree-item').some(item => !item.hasAttribute('disabled') && item.getAttribute('value') === value);
+  if (profile.tag === 'ui-stepper') return value === null || ownParts(root, profile, 'ui-stepper-item').some(item => !item.hasAttribute('disabled') && item.getAttribute('value') === value);
+  if (profile.tag === 'ui-checkbox-group') {
+    const available = ownParts(root, profile, 'ui-checkbox').filter(el => !el.hasAttribute('parent') && el.hasAttribute('value')).map(el => el.getAttribute('value'));
+    return canonicalGroupSelection(available, value);
+  }
+  if (profile.tag === 'ui-toggle-group') {
+    const available = ownParts(root, profile, 'ui-toggle').filter(el => el.hasAttribute('value')).map(el => el.getAttribute('value'));
+    return canonicalGroupSelection(available, value);
+  }
   if (profile.tag === 'ui-resizable') return Array.isArray(value) && ownParts(root, profile, 'ui-resizable-panel').length === value.length;
   if (profile.tag !== 'ui-slider') return true;
   const thumbs = root.querySelectorAll(':scope > ui-slider-control ui-slider-thumb').length;
@@ -254,6 +272,8 @@ export function controlStateElement(root, profile, {repeated = false} = {}) {
 function staticMenuLabel(element, paletteItem = false) {
   return !element.closest('template,[data-live]') && [...element.querySelectorAll('*')].every(child =>
     (child.closest('ui-command-item-icon,ui-menu-item-icon') || child.localName === 'span' ||
+      (!paletteItem && child.localName === 'ui-menu-item-indicator' && child.parentElement === element) ||
+      (!paletteItem && child.localName === 'ui-menu-shortcut' && child.parentElement === element && !child.children.length) ||
       (paletteItem && child.localName === 'ui-command-item-text' && child.parentElement === element) ||
       (paletteItem && child.localName === 'mark' && child.parentElement.localName === 'ui-command-item-text') ||
       (paletteItem && child.localName === 'ui-command-shortcut' && child.parentElement === element && element.matches('[shortcut],[data-sdk-shortcut]') && !child.children.length)) &&
@@ -264,6 +284,10 @@ function validateActionItems(content, palette, values) {
   const tag = palette ? 'ui-command' : 'ui-menu';
   const grouped = content.localName === tag + '-group';
   for (const item of content.children) {
+    if (!palette && item.localName === 'ui-menu-arrow') {
+      if (item.textContent.trim() || item.children.length || item.closest('template,[data-live]')) throw Error('A menu arrow must be empty and static');
+      continue;
+    }
     if (item.localName === tag + '-group') {
       if (grouped || item.closest('template,[data-live]')) throw Error('Action groups must be static and cannot nest inside another group');
       validateActionItems(item, palette, values);
@@ -338,7 +362,32 @@ export function validateControlStructure(root, profile, {authored = true, repeat
       seen.add(key);
     }
   }
-  if (profile.tag === 'ui-toggle') {
+  if (profile.tag === 'ui-checkbox-group' || profile.tag === 'ui-toggle-group') {
+    const itemTag = profile.tag === 'ui-checkbox-group' ? 'ui-checkbox' : 'ui-toggle';
+    if (root.querySelector('template,[data-live]')) throw Error(`${profile.tag} requires statically authored items`);
+    const seen = new Set();
+    for (const item of ownParts(root, profile, itemTag)) {
+      if (itemTag === 'ui-checkbox' && item.hasAttribute('parent')) continue;
+      const key = item.getAttribute('value');
+      if (!key || /[{}]/.test(key) || seen.has(key)) throw Error(`${profile.tag} items need a distinct literal value`);
+      seen.add(key);
+    }
+  }
+  if (profile.tag === 'ui-stepper') {
+    if (root.querySelector('template,[data-live]')) throw Error('Stepper requires statically authored items');
+    const seen = new Set();
+    for (const item of ownParts(root, profile, 'ui-stepper-item')) {
+      const key = item.getAttribute('value');
+      if (!key || /[{}]/.test(key) || seen.has(key)) throw Error('Stepper items need a distinct literal value');
+      seen.add(key);
+    }
+    for (const control of ownParts(root, profile, 'ui-stepper-trigger, ui-stepper-previous, ui-stepper-next')) {
+      if (control.children.length !== 1 || control.firstElementChild.localName !== 'button') {
+        throw Error(`${control.localName} requires one native button`);
+      }
+    }
+  }
+  if (profile.tag === 'ui-toggle' || profile.tag === 'ui-toggle-group') {
     for (const icon of ownParts(root, profile, 'ui-toggle-icon')) {
       if (!icon.parentElement.matches('ui-toggle > button') || icon.querySelector('button,a,input,[data-live],template')) {
         throw Error('A toggle icon belongs inside its native button');
@@ -381,8 +430,13 @@ export function validateControlStructure(root, profile, {authored = true, repeat
     const empty = palette && children[1]?.localName === 'ui-command-empty' ? children.splice(1, 1)[0] : null;
     if (empty && (empty.children.length || empty.closest('template,[data-live]'))) throw Error('Command empty message requires static text');
     const [trigger, content] = children;
-    if (children.length !== 2 || trigger.localName !== (palette ? 'ui-command-input' : 'ui-menu-trigger') ||
-        trigger.children.length !== 1 || trigger.firstElementChild.localName !== (palette ? 'input' : 'button') ||
+    const validTrigger = palette
+      ? trigger?.localName === 'ui-command-input' && trigger.children.length === 1 && trigger.firstElementChild.localName === 'input'
+      : (trigger?.localName === 'ui-menu-trigger' && trigger.children.length === 1 && trigger.firstElementChild.localName === 'button') ||
+        (trigger?.localName === 'ui-menu-context-trigger' &&
+          !trigger.querySelector('template,[data-live],button,a,input,select,textarea') &&
+          ![...trigger.querySelectorAll('*')].some(el => el.localName.startsWith('ui-')));
+    if (children.length !== 2 || !validTrigger ||
         content.localName !== (palette ? 'ui-command-list' : 'ui-menu-content')) throw Error(profile.tag + ' requires a local control and item list');
     validateActionItems(content, palette, new Set());
   }

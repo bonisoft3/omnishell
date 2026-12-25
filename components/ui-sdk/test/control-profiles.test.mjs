@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {controlProfiles, controlProfilesJSON} from '../src/control-profiles.js';
 import {parseControlValue, validateControlConfig} from '../src/controls.js';
 
-const families = ['checkbox', 'switch', 'toggle', 'radio-group', 'segmented-control', 'tabs', 'accordion', 'collapsible', 'number-input', 'slider', 'rating', 'pagination', 'input', 'textarea', 'password-input', 'otp-input', 'listbox', 'select', 'progress', 'meter'];
+const families = ['checkbox', 'checkbox-group', 'switch', 'toggle', 'toggle-group', 'stepper', 'radio-group', 'segmented-control', 'tabs', 'accordion', 'collapsible', 'number-input', 'slider', 'rating', 'pagination', 'input', 'textarea', 'password-input', 'otp-input', 'listbox', 'select', 'progress', 'meter'];
 
 const passive = ['button', 'avatar', 'separator', 'toolbar', 'scroll-area'];
 
@@ -31,11 +31,11 @@ test('opaque boundaries are explicit and SDK template generation is limited', ()
   }
   assert.equal(controlProfiles.listbox.dom.rows.owner, 'ivm');
   assert.deepEqual(controlProfiles['otp-input'].dom.opaque, [{part: 'ui-otp-input-slot', many: true}]);
-  assert.deepEqual(controlProfiles.select.dom.opaque, [{part: 'ui-select-value'}]);
+  assert.deepEqual(controlProfiles.select.dom.opaque, [{part: 'ui-select-value'}, {part: 'ui-select-value-icon', optional: true}, {part: 'ui-select-empty', optional: true}, {part: 'ui-select-item-text', optional: true, many: true}]);
   assert.deepEqual(controlProfiles.progress.dom.opaque, [{part: 'ui-progress-value'}]);
   assert.deepEqual(controlProfiles.meter.dom.opaque, [{part: 'ui-meter-value'}]);
   assert.equal(controlProfiles.select.dom.rows.owner, 'ivm');
-  assert.deepEqual(controlProfiles.select.dom.selection, []);
+  assert.deepEqual(controlProfiles.select.dom.selection, [{part: 'ui-select-input input', optional: true}]);
   assert.deepEqual(controlProfiles.select.dom.document, ['ui-sdk-shared-styles']);
   assert.deepEqual(controlProfiles['number-input'].forbiddenParts, ['ui-number-input-scrub-area', 'ui-number-input-scrub-area-cursor']);
 });

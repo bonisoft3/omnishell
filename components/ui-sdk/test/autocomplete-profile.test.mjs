@@ -23,7 +23,7 @@ test('autocomplete proof is bounded to text state and in-place nonmodal suggesti
   assert.deepEqual(profile.state,{property:'value',event:'valuechange',codec:'string'});
   assert.deepEqual(profile.static.presentation.values,['popover']);
   assert.deepEqual(profile.static.modal.values,[false]);
-  assert.deepEqual(profile.dom.opaque,[]);
+  assert.deepEqual(profile.dom.opaque,[{part:'ui-autocomplete-empty',optional:true},{part:'ui-autocomplete-item-text',optional:true,many:true}]);
   const root=parseHTML(markup).document.querySelector('ui-autocomplete');
   validateControlStructure(root,profile);
   const label=root.querySelector('ui-autocomplete-label');

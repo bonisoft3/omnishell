@@ -29,6 +29,7 @@ its esbuild input packages against that inventory. The package carries two pnpm 
 | --- | --- |
 | Input hydration | A retained input can be typed into before its part connects. The web renderer defers the first value write for an edited input until the component has bound it. The component can adopt the edit with its selection intact or apply its authoritative value. |
 | Autocomplete and async options | Restore stored text quietly on disabled and read-only controls. When the current suggestion request fails, clear its items and pagination so Enter cannot select a stale result. |
+| Checkbox group | Allow non-agent imperative `setValue` restoration while disabled so row replay stays exact. |
 | Async mention menus | An authored option stays mounted when its key is absent from the latest query. The loader’s result determines which options appear, including when a failed read clears the list. |
 | Calendar and date input | Clear transient keyboard focus on disposal, stop range validation at the last representable date, and use the declared reference date for partial input during replay. |
 | Resizable | The adapter subscribes through the resizable controller. Panel reconciliation publishes the count after it has applied panel constraints, layout and handle assignments. A pending structural change clears the count. |

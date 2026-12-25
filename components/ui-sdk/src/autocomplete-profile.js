@@ -1,9 +1,10 @@
 import {overlayProfiles} from './overlay-profiles.js';
+import {collectionGroupParts, itemIconPresentation} from './command-controls.js';
 
 const scalar = type => ({type});
 const choice = values => ({type: 'enum', values});
 const tag = 'ui-autocomplete';
-const tags = ['label', 'input', 'trigger', 'content', 'list', 'item'].map(part => `${tag}-${part}`);
+const tags = ['label', 'input', 'clear', 'trigger', 'content', 'list', 'empty', 'status', 'item', 'item-text', 'item-icon', 'group', 'group-label', 'separator', 'arrow'].map(part => `${tag}-${part}`);
 const part = (selector, attributes, styles = []) => ({part: selector, scope: tag, writes: ['sdk-autocomplete-presentation'], attributes: ['data-slot', ...attributes], styles});
 const formAttributes = ['data-disabled', 'data-readonly', 'data-required'];
 const popup = overlayProfiles.popover.dom.presentation.find(target => target.part === 'ui-popover-content');
@@ -22,22 +23,28 @@ export const autocompleteProfile = Object.freeze({
   forbiddenParts: [
     ...tags.map(part => `${part}[as-child], ${part}[container], ${part}[anchor]`),
     ...tags.filter(part => part !== 'ui-autocomplete-label').map(part => `${part}[for]`),
-    'ui-autocomplete-clear, ui-autocomplete-empty, ui-autocomplete-status, ui-autocomplete-item-text, ui-autocomplete-item-icon, ui-autocomplete-group, ui-autocomplete-group-label, ui-autocomplete-separator, ui-autocomplete-arrow',
   ],
   partReferences: [{part: 'ui-autocomplete-label', attribute: 'for', target: 'ui-autocomplete-input > input'}],
-  partAttributes: {'ui-autocomplete-label': {for: scalar('string')}, 'ui-autocomplete-item': {value: scalar('string'), label: scalar('string'), disabled: scalar('boolean'), index: scalar('number')}},
-  interactiveParts: ['ui-autocomplete-trigger button'],
+  partAttributes: {'ui-autocomplete-label': {for: scalar('string')}, 'ui-autocomplete-item': {value: scalar('string'), label: scalar('string'), disabled: scalar('boolean'), index: scalar('number')}, 'ui-autocomplete-item-icon': {mirror: scalar('boolean')}},
+  interactiveParts: ['ui-autocomplete-trigger button', 'ui-autocomplete-clear button'],
   lifecycle: [{property: 'open', value: false}],
   dom: {
-    opaque: [],
+    opaque: [{part: 'ui-autocomplete-empty', optional: true}, {part: 'ui-autocomplete-item-text', optional: true, many: true}],
     presentation: [
       {writes: ['sdk-control-state'], attributes: ['data-package-ready', 'data-slot', 'value', 'open', 'presentation', 'modal', 'disabled', 'read-only', 'submit-on-select', 'filter', 'inline-complete', 'auto-highlight', 'open-on-focus', 'loop', 'dismissible', 'status']},
       part('ui-autocomplete-label', ['id', 'for', ...formAttributes]),
       part('ui-autocomplete-input input', ['id', 'role', 'value', 'autocomplete', 'autocapitalize', 'spellcheck', 'name', 'form', 'required', 'readonly', 'disabled', 'aria-expanded', 'aria-activedescendant', 'aria-autocomplete', 'aria-controls', 'aria-labelledby', 'data-open', 'data-closed', ...formAttributes], ['anchor-name']),
+      part('ui-autocomplete-clear button', ['id', 'type', 'hidden', 'disabled', 'aria-disabled', 'data-disabled', 'data-empty']),
       part('ui-autocomplete-trigger button', ['id', 'type', 'tabindex', 'disabled', 'aria-expanded', 'aria-controls', 'data-open', 'data-closed', ...formAttributes]),
       part('ui-autocomplete-content', [...popup.attributes, 'id', 'aria-multiselectable', 'aria-label', 'aria-busy'], popup.styles),
       part('ui-autocomplete-list', ['id', 'role', 'aria-multiselectable', 'aria-labelledby', 'aria-label', 'aria-busy']),
-      part('ui-autocomplete-item', ['id', 'role', 'tabindex', 'aria-disabled', 'aria-selected', 'aria-posinset', 'aria-setsize', 'hidden', 'data-disabled', 'data-highlighted']),
+      part('ui-autocomplete-empty', ['role', 'aria-live', 'aria-atomic', 'data-empty', 'data-loading']),
+      part('ui-autocomplete-status', ['role', 'aria-live', 'aria-atomic', 'data-status']),
+      part('ui-autocomplete-item', ['id', 'role', 'tabindex', 'aria-disabled', 'aria-selected', 'aria-posinset', 'aria-setsize', 'hidden', 'data-disabled', 'data-highlighted', 'data-has-icon']),
+      part('ui-autocomplete-item-text', ['id', 'data-matched']),
+      part('ui-autocomplete-arrow', ['data-side'], ['position', 'top', 'left', 'right', 'bottom', 'transform']),
+      ...collectionGroupParts('ui-autocomplete'),
+      itemIconPresentation('ui-autocomplete'),
     ],
     selection: [{part: 'ui-autocomplete-input input', scope: tag}],
     scroll: [],
@@ -47,6 +54,6 @@ export const autocompleteProfile = Object.freeze({
   },
   limitations: Object.freeze([
     'string text binding only; same-label choices do not report a distinct selected identity',
-    'sheet presentation, external targets, data items, callbacks, submit projection and optional rich suggestion parts are not admitted',
+    'sheet presentation, external targets, data items, callbacks and submit projection are not admitted',
   ]),
 });

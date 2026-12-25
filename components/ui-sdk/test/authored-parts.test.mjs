@@ -55,8 +55,8 @@ test('entry recognition grants neither alternate roots nor unreviewed same-entry
   for (const [family, refused] of Object.entries({
     checkbox: ['ui-checkbox-group'], toggle: ['ui-toggle-group'],
     input: ['ui-input-group', 'ui-input-clear'], 'field-input': ['ui-input', 'ui-field-set', 'ui-field-group', 'ui-field-legend'],
-    tabs: ['ui-tabs-indicator', 'ui-tabs-tab-icon'], listbox: ['ui-listbox-item-icon'],
-    select: ['ui-select-clear', 'ui-select-input', 'ui-select-select-all'],
+    'color-picker': ['ui-color-picker-eye-dropper'],
+    menu: ['ui-menu-checkbox-item', 'ui-menu-radio-group', 'ui-menu-radio-item'],
     drawer: ['ui-drawer-shortcut', 'ui-drawer-outlet'], carousel: ['ui-carousel-play-toggle'],
   })) {
     for (const tag of refused) {

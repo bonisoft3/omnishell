@@ -878,11 +878,29 @@
       "checkbox": [
         "ui-checkbox-indicator"
       ],
+      "checkbox-group": [
+        "ui-checkbox-indicator"
+      ],
       "switch": [
         "ui-switch-thumb"
       ],
       "toggle": [
         "ui-toggle-icon"
+      ],
+      "toggle-group": [
+        "ui-toggle-icon"
+      ],
+      "stepper": [
+        "ui-stepper-list",
+        "ui-stepper-item",
+        "ui-stepper-trigger",
+        "ui-stepper-indicator",
+        "ui-stepper-separator",
+        "ui-stepper-title",
+        "ui-stepper-description",
+        "ui-stepper-panel",
+        "ui-stepper-previous",
+        "ui-stepper-next"
       ],
       "radio-group": [
         "ui-radio",
@@ -895,6 +913,8 @@
       "tabs": [
         "ui-tabs-list",
         "ui-tabs-tab",
+        "ui-tabs-tab-icon",
+        "ui-tabs-indicator",
         "ui-tabs-panel"
       ],
       "accordion": [
@@ -948,17 +968,34 @@
       ],
       "listbox": [
         "ui-listbox-item",
-        "ui-listbox-item-indicator"
+        "ui-listbox-item-indicator",
+        "ui-listbox-item-icon",
+        "ui-listbox-group",
+        "ui-listbox-group-label",
+        "ui-listbox-separator"
       ],
       "select": [
         "ui-select-label",
         "ui-select-trigger",
         "ui-select-value",
+        "ui-select-value-icon",
+        "ui-select-clear",
         "ui-select-content",
+        "ui-select-input",
         "ui-select-list",
+        "ui-select-empty",
+        "ui-select-status",
+        "ui-select-select-all",
         "ui-select-item",
         "ui-select-item-indicator",
-        "ui-select-item-text"
+        "ui-select-item-icon",
+        "ui-select-item-text",
+        "ui-select-group",
+        "ui-select-group-label",
+        "ui-select-separator",
+        "ui-select-arrow",
+        "ui-select-scroll-up-arrow",
+        "ui-select-scroll-down-arrow"
       ],
       "progress": [
         "ui-progress-track",
@@ -1023,12 +1060,15 @@
       ],
       "color-picker": [
         "ui-color-picker-area",
+        "ui-color-picker-area-canvas",
         "ui-color-picker-area-thumb",
         "ui-color-picker-slider",
         "ui-color-picker-slider-thumb",
         "ui-color-picker-input",
         "ui-color-picker-channel-input",
-        "ui-color-picker-swatch"
+        "ui-color-picker-swatch",
+        "ui-color-picker-swatches",
+        "ui-color-picker-swatch-item"
       ],
       "tree": [
         "ui-tree-item",
@@ -1102,7 +1142,10 @@
       "date-picker": [
         "ui-date-picker-input",
         "ui-date-picker-trigger",
-        "ui-date-picker-content"
+        "ui-date-picker-content",
+        "ui-date-picker-clear",
+        "ui-date-picker-hint",
+        "ui-date-picker-preset"
       ],
       "timeline": [
         "ui-timeline-item",
@@ -1129,15 +1172,28 @@
       "autocomplete": [
         "ui-autocomplete-label",
         "ui-autocomplete-input",
+        "ui-autocomplete-clear",
         "ui-autocomplete-trigger",
         "ui-autocomplete-content",
         "ui-autocomplete-list",
-        "ui-autocomplete-item"
+        "ui-autocomplete-empty",
+        "ui-autocomplete-status",
+        "ui-autocomplete-item",
+        "ui-autocomplete-item-text",
+        "ui-autocomplete-item-icon",
+        "ui-autocomplete-group",
+        "ui-autocomplete-group-label",
+        "ui-autocomplete-separator",
+        "ui-autocomplete-arrow"
       ],
       "menu": [
         "ui-menu-trigger",
+        "ui-menu-context-trigger",
         "ui-menu-content",
+        "ui-menu-arrow",
         "ui-menu-item",
+        "ui-menu-item-indicator",
+        "ui-menu-shortcut",
         "ui-menu-sub",
         "ui-menu-sub-trigger",
         "ui-menu-sub-content",
@@ -1160,7 +1216,9 @@
         "ui-command-item-icon"
       ],
       "field-group": [],
-      "field-set": []
+      "field-set": [
+        "ui-field-legend"
+      ]
     },
     "packages": {
       "calendar": [

@@ -620,3 +620,23 @@ diff --git a/dist/foundation/lists/listbox-engine.js b/dist/foundation/lists/lis
    function warnIfShared(key, el) {
      const other = registry.get(key)?.el;
      if (!other || other === el || !other.isConnected) {
+diff --git a/dist/components/checkbox/checkbox-group.js b/dist/components/checkbox/checkbox-group.js
+--- a/dist/components/checkbox/checkbox-group.js
++++ b/dist/components/checkbox/checkbox-group.js
+@@ -15,6 +15,7 @@
+ import { createController } from "../../foundation/kernel/controller.js";
+ import { definePrimitive } from "../../foundation/kernel/primitive.js";
+ import { createChange } from "../../foundation/kernel/input-source.js";
++import { byAgent } from "../../foundation/kernel/details.js";
+ import { keepsValueOnReset } from "../../foundation/forms/value.js";
+ function groupChecked(selected, all) {
+   const count = all.filter((value) => selected.includes(value)).length;
+@@ -66,7 +67,7 @@
+   const api = {
+     id,
+     getValue: () => store.get().value,
+-    setValue: (value, { reason = "imperative", event } = {}) => !disabled() && setValue(value, { reason, event }),
++    setValue: (value, { reason = "imperative", event } = {}) => (!disabled() || reason === "imperative" && !byAgent()) && setValue(value, { reason, event }),
+     focus: () => firstEnabled()?.focus(),
+     name: () => store.get().name,
+     form: () => store.get().form,

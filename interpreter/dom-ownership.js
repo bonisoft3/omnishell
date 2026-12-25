@@ -188,7 +188,7 @@ export function prepareHostDomOwnership(screen, declarations, { authored = true 
         const parts = allElements(component).filter(element => matchesTarget(component, target, element));
         const scopedScroll = target.scope && contract.effects?.scroll?.includes(target);
         if (target.many !== undefined && (target.many !== true || !(contract.opaque.includes(target) || scopedScroll))) throw Error(`Invalid host-DOM multiplicity: ${name}`);
-        if (target.optional !== undefined && (target.optional !== true || !target.part || !contract.opaque.includes(target))) throw Error(`Invalid host-DOM optional part: ${name}`);
+        if (target.optional !== undefined && (target.optional !== true || !target.part || !(contract.opaque.includes(target) || contract.effects?.selection?.includes(target)))) throw Error(`Invalid host-DOM optional part: ${name}`);
         if (!visual && (target.many ? !target.optional && parts.length === 0 : parts.length !== 1 && !(target.optional && parts.length === 0))) throw Error(`Host-DOM ${name} needs ${target.many ? 'at least one' : 'one'} declared part in ${label}`);
         if (visual && (target.attributes !== undefined || target.styles !== undefined)) {
           if (!Array.isArray(target.attributes ?? []) || (target.attributes ?? []).some(attribute => typeof attribute !== 'string')) throw Error(`Invalid host-DOM presentation attributes: ${name}`);
@@ -213,7 +213,7 @@ export function prepareHostDomOwnership(screen, declarations, { authored = true 
           owned.push(target);
           attributes.set(component, owned);
         }
-        if (contract.effects?.selection?.includes(target)) {
+        if (contract.effects?.selection?.includes(target) && parts.length) {
           const editor = parts[0];
           if (authored && (editor.hasAttribute('data-value') || editor.hasAttribute('data-value-adapter') || /\{[^{}]+\}/.test(editor.getAttribute('value') ?? ''))) throw Error(`Host-DOM ${name} editing value conflicts with a declarative binding`);
           claim(editor, "editing", name);

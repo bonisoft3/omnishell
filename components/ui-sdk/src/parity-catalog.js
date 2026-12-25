@@ -2,7 +2,7 @@ const entrypoints = ['accordion','alert-dialog','autocomplete','avatar','button'
 
 export const pinnedWebVersion = '0.1.0-beta.26';
 export const pinnedEntrypoints = Object.freeze(entrypoints);
-export const unadoptedEntrypoints = Object.freeze(['stepper']);
+export const unadoptedEntrypoints = Object.freeze([]);
 
 function profileFor(profiles, tag) {
   return Object.values(profiles).find(profile => profile.tag === tag);

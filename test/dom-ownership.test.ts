@@ -52,6 +52,17 @@ Deno.test("optional opaque parts allow absence without weakening present-part ow
   assert.throws(() => prepareHostDomOwnership(parse(html), {field: {dom: {profile: 'field', opaque: [], effects: {presentation: [{root: 'field', part: 'small', optional: true}]}}}}), /optional part/);
 });
 
+Deno.test("optional selection parts allow absence while preserving editing ownership when present", () => {
+  const declaration = {picker: {dom: {profile: 'picker', opaque: [], effects: {selection: [{root: 'picker', part: 'input', optional: true}]}}}};
+  const absent = parse('<section><div id="picker"><button>Open</button></div></section>');
+  prepareHostDomOwnership(absent, declaration);
+  assert.equal(ownsHostDomEditing(absent.querySelector('#picker')), false);
+  const present = parse('<section><div id="picker"><input type="search"></div></section>');
+  prepareHostDomOwnership(present, declaration);
+  assert.equal(ownsHostDomEditing(present.querySelector('input')), true);
+  assert.throws(() => prepareHostDomOwnership(parse('<section><div id="picker"><input data-value="{query}"></div></section>'), declaration), /editing value conflicts/);
+});
+
 Deno.test("vendor static templates require an explicit grant and cannot hide renderer bindings", () => {
   const html = '<section><ui-rating id="rating"><template><ui-rating-item><span>★</span></ui-rating-item></template></ui-rating></section>';
   const profile = (templates?: string) => ({rating: {dom: {profile: 'rating', opaque: [{root: 'rating', ...(templates ? {templates} : {})}]}}});
