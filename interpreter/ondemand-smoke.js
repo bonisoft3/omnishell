@@ -899,7 +899,7 @@ Deno.test({
   sanitizeResources: false,
   async fn() {
     const fake = electric(world(), SCHEMA);
-    const fold = { fold: true, from: "player_game", to: "stat", key: "player_id", projects: "games", retracted: "retracted_at", watermark: "w", pair: { table: "player", total: "t", counted: "c" } };
+    const fold = { fold: true, from: "player_game", to: "stat", key: "player_id", projects: "games", retracted: "retracted_at", watermark: "w", pair: { table: "player", total: "t", counted: "c", asOf: "v" }, evidence: { column: "o", worth: "1" } };
     const validation = `({ context, event }) => context.rows.player_game.length >= 0;\n`;
     const asked = [];
     const fetch = (input, init) => {

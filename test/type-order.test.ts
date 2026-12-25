@@ -70,14 +70,17 @@ describe("type order", () => {
     expect([...rows].sort(compareBy("txid.desc", order)).map((r) => r.txid)).toEqual([null, "10", "9"])
   })
 
-  it("trusts a watermark that is ahead of the reader only by value", () => {
+  it("matches the pair to the reader's version by value", () => {
     const fold = {
       from: "favorite", to: "article_stats", key: "article_id", projects: "favorite_count",
       watermark: "counted_txid", retracted: "deleted_at",
       pair: { table: "favorite_count", counted: "mine_counted", total: "total_at_read", asOf: "as_of_txid" },
+      evidence: { column: "others_at_write", worth: "(deleted_at IS NULL)::int" },
     }
-    const mine = { article_id: "a1", txid: "9", deleted_at: null, $hasPendingWrites: false }
-    // As strings "10" >= "9" is false, and the reader would be counted twice.
-    expect(othersFor(fold, { article_id: "a1", favorite_count: 7, counted_txid: "10" }, mine, undefined, compareTxid, (row: Record<string, unknown>) => row.deleted_at == null ? 1 : 0)).toBe(6)
+    const mine = { article_id: "a1", txid: "9", deleted_at: null, others_at_write: 0, $hasPendingWrites: false }
+    // The pair arrives as a number and the row's txid as a string; compared as
+    // text they differ, the pair is passed over and the row's older read shown.
+    const pair = { article_id: "a1", mine_counted: 1, total_at_read: 7, as_of_txid: 9 }
+    expect(othersFor(fold, { article_id: "a1", favorite_count: 7, counted_txid: "10" }, mine, pair, compareTxid)).toBe(6)
   })
 })

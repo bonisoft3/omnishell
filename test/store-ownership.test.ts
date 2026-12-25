@@ -756,7 +756,7 @@ test("visitor mode reads a public fold sink without calling /auth/shape or minti
 	const shapeConfig = {
 		schema: {
 			deck_stats: { deck_id: { type: "text" }, favorite_count: { type: "int4" }, counted_txid: { type: "int8" } },
-			favorite: { id: { type: "text" }, user_id: { type: "text" }, deck_id: { type: "text" }, deleted_at: { type: "text" }, txid: { type: "int8" } },
+			favorite: { id: { type: "text" }, user_id: { type: "text" }, deck_id: { type: "text" }, deleted_at: { type: "text" }, others_at_write: { type: "int4" }, txid: { type: "int8" } },
 			favorite_count: { id: { type: "text" }, user_id: { type: "text" }, deck_id: { type: "text" }, mine_counted: { type: "int4" }, total_at_read: { type: "int4" }, as_of_txid: { type: "int8" } },
 		},
 		rows: {
@@ -787,7 +787,7 @@ test("visitor mode reads a public fold sink without calling /auth/shape or minti
 			},
 			schema: {
 				deck_stats: { fields: [{ name: "deck_id", type: "string", pk: true }, { name: "favorite_count", type: "int32" }, { name: "counted_txid", type: "int64" }] },
-				favorite: { fields: [{ name: "id", type: "string", pk: true }, { name: "user_id", type: "string" }, { name: "deck_id", type: "string" }, { name: "deleted_at", type: "string" }, { name: "txid", type: "int64" }] },
+				favorite: { fields: [{ name: "id", type: "string", pk: true }, { name: "user_id", type: "string" }, { name: "deck_id", type: "string" }, { name: "deleted_at", type: "string" }, { name: "others_at_write", type: "int32" }, { name: "txid", type: "int64" }] },
 				favorite_count: { fields: [{ name: "id", type: "string", pk: true }, { name: "user_id", type: "string" }, { name: "deck_id", type: "string" }, { name: "mine_counted", type: "int32" }, { name: "total_at_read", type: "int32" }, { name: "as_of_txid", type: "int64" }] },
 			},
 			pipelines: [{
@@ -800,6 +800,7 @@ test("visitor mode reads a public fold sink without calling /auth/shape or minti
 					dedupe: ["user_id", "deck_id"],
 					retracted: "deleted_at",
 					pair: { table: "favorite_count", counted: "mine_counted", total: "total_at_read", asOf: "as_of_txid" },
+					evidence: { column: "others_at_write", worth: "(deleted_at IS NULL)::int" },
 				},
 			}],
 			ensureWriteSession: async () => { mintCalls++; },

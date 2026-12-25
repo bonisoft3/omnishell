@@ -639,30 +639,38 @@ export function worthOf(fold, p, row) {
  * What a fold sink holds of OTHER readers' rows, before this reader's own intent.
  *
  * Pure on purpose: the caller looks the reader's source row and private pair
- * out of the local collections and hands them in with what a row is worth,
- * so the rule this file exists to state can be tested without a client, a
- * network or a store.
+ * out of the local collections and hands them in, so the rule this file
+ * exists to state can be tested without a client, a network or a store.
+ *
+ * Every answer is one read's view of the others. The public total is never
+ * paired with the reader's row: whether that read counted this reader is not
+ * a function of the total, its watermark and the reader's txid — two reads
+ * can agree on all three and disagree about the reader — so the evidence
+ * rides on the reader's own row, stamped by the write's own read, and on the
+ * private pair a later read writes. Each is older than the sink, never wrong.
  */
 // Every input is a synced, persisted collection, so this answers at boot and
 // stays answerable offline — there is no branch that waits on the network.
-export function othersFor(p, sinkRow, mine, pair, compareTxid, worth) {
+export function othersFor(p, sinkRow, mine, pair, compareTxid) {
   const total = sinkRow[p.projects];
-  const acked = mine !== undefined && mine.$hasPendingWrites !== true && mine.txid != null;
-  // The public total's read is at or after this exact acknowledged version,
-  // so it counted the reader as the row now reads. No pair needed, and this
-  // is the one question a watermark answers exactly: two server txids about
-  // versions that exist. It is also what keeps a first favourite from
-  // spiking — the total starts including the reader before their pair
-  // arrives, and without this the reader adds themselves twice.
-  if (acked && sinkRow[p.watermark] != null && compareTxid(sinkRow[p.watermark], mine.txid) >= 0) {
-    return total - worth(mine);
+  // No row of the reader's exists, so no read has counted them.
+  if (mine === undefined) return total;
+  // The pair's read saw this very version of the row, so it is at least as
+  // recent as the write that stamped the evidence.
+  if (pair !== undefined && mine.txid != null && compareTxid(pair[p.pair.asOf], mine.txid) === 0) {
+    return pair[p.pair.total] - pair[p.pair.counted];
   }
-  // The read predates the reader's latest change, so the freshest total
-  // cannot be paired with anything the reader knows. The pair's own read is
-  // internally consistent whatever has happened since: older, never wrong,
-  // and never a frozen pixel.
-  if (pair !== undefined) return pair[p.pair.total] - pair[p.pair.counted];
-  // No pair was ever written, so no read has ever counted this reader.
+  // The write's own read of everyone else, carried on the row it wrote. An
+  // unacknowledged write keeps the last acknowledged version's, since no
+  // uncommitted write can have been counted by anyone; a first write carries
+  // the sink total the reader saw before writing (firstWriteEvidence).
+  const evidence = mine[p.evidence.column];
+  if (evidence != null) return evidence;
+  if (mine.txid != null && mine.$hasPendingWrites !== true) {
+    throw new Error(`fold ${p.fold}: ${p.from} row ${mine[p.key]} was acknowledged without ${p.evidence.column}`);
+  }
+  // A first write in flight with no sink row to have read: no total counts
+  // the reader yet, this one included.
   return total;
 }
 
@@ -1976,6 +1984,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   const foldSinks = new Map(
     (cfg.pipelines ?? []).filter((p) => p.fold).map((p) => [p.to, p]),
   );
+  // By source, for the read a first write carries (firstWriteEvidence).
+  const foldSources = new Map();
+  for (const p of foldSinks.values()) foldSources.set(p.from, [...(foldSources.get(p.from) ?? []), p]);
   const folds = new Map();
   const foldLoads = new Map();
   function loadFold(p) {
@@ -2032,7 +2043,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const intent = mine === undefined ? 0 : worth(mine);
       // The projected column is the one the fold DECLARES; the interpreter is
       // generic and must never name an app's column.
-      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid, worth) + intent };
+      return { ...sinkRow, [p.projects]: othersFor(p, sinkRow, mine, pair, compareTxid) + intent };
     }));
   }
 
@@ -3440,9 +3451,30 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       // minted here, since nothing else will supply it.
       const pk = keyOf(table);
       const id = values[pk] ?? crypto.randomUUID();
-      return write(table, [{ key: id, row: { ...values, [pk]: id } }], onRefused);
+      return write(table, [{ key: id, row: { ...values, ...firstWriteEvidence(table, values), [pk]: id } }], onRefused);
     }
     return patch(table, [{ key: existing[keyOf(table)], changes: values }], onRefused);
+  }
+
+  // A reader's first row of a group, before the server acknowledges it. The
+  // sink total this reader holds came from a read that counted them as
+  // nothing, so it is their read of the others, and the row carries it until
+  // the write's own replaces it (othersFor). Without it the sink can come to
+  // count the committed write before its acknowledgement arrives, and the
+  // total of that moment is no longer the reader's to add their intent to.
+  // A synced sink that holds no row for the group counted no reader; one
+  // read lazily holds only the rows its views loaded, so a group it lacks is
+  // unknown and the row goes unstamped, for othersFor to take the total.
+  function firstWriteEvidence(table, values) {
+    const stamped = {};
+    for (const p of foldSources.get(table) ?? []) {
+      const sink = client.collections[p.to];
+      if (sink === undefined || !sink.isReady()) continue;
+      const row = sink.toArray.find((r) => String(r[p.key]) === String(values[p.key]));
+      if (row !== undefined) stamped[p.evidence.column] = row[p.projects];
+      else if (!lazy(p.to)) stamped[p.evidence.column] = 0;
+    }
+    return stamped;
   }
 
   async function drop(table, keys, onRefused, { reconcile = false } = {}) {
