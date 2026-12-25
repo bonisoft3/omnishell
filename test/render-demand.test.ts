@@ -49,12 +49,13 @@ Deno.test({
     const online = Object.getOwnPropertyDescriptor(navigator, "onLine")
     Object.defineProperty(navigator, "onLine", { value: true, configurable: true })
     try {
-      await withBrowser({ fetch: fetcher }, async (createStore: typeof CreateStore) => {
-        const store = createStore("http://render-demand", cfg)
+      await withBrowser({ fetch: fetcher }, async () => {
+        const { createRenderStores } = await import("../interpreter/data-sync.js")
+        const { store, openDocument } = createRenderStores("http://render-demand", { ...cfg, local: { session: "tab" } }, {})
         await warmEagerTables(store, cfg)
         expect(requests).toHaveLength(0)
         const renderer = createRenderer({
-          store, origin: "https://example.test", capacity: 1, queue: 2,
+          store, openDocument, origin: "https://example.test", capacity: 1, queue: 2,
           route: pathname => ({ route: { screen: "card", path: "/:id", ssr: "ssr" }, params: { id: pathname.slice(1) } }),
           async render(found, watched) {
             const opts = { filter: `id=eq.${found.params.id}` }

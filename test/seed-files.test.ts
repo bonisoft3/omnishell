@@ -37,6 +37,37 @@ async function withMockEnv(
   }
 }
 
+Deno.test({ name: "renderer seeds retain the door path even with a document", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const door = "http://localhost:3500/v1.0/invoke/caddy/method"
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document")
+  const { parseHTML } = await import("linkedom")
+  const { document } = parseHTML(`<html><head><base href="${door}/"></head><body></body></html>`)
+  Object.defineProperty(globalThis, "document", { value: document, configurable: true })
+  try {
+    await withMockEnv(
+      (input) => {
+        expect(String(input)).toEqual(`${door}/shell/seed/notes.jsonl`)
+        return new Response('{"id":"n1","title":"first"}\n')
+      },
+      async () => {
+        const store = createStore(door, {
+          app: "seed-files-test", carriers: FIXTURE_CARRIERS, schema,
+          local: { notes: "tab" }, tables: [], keepReads: false,
+          seedFiles: { notes: "/shell/seed/notes.jsonl" },
+        })
+        try {
+          expect((await store.query("notes", "id.asc", {})).length).toEqual(1)
+        } finally {
+          await store.close()
+        }
+      },
+    )
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "document", previous)
+    else Reflect.deleteProperty(globalThis, "document")
+  }
+} })
+
 Deno.test({ name: "seed(table) lazily fetches JSONL from cfg.seedFiles and populates local collection", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   const requested: string[] = []
   await withMockEnv(

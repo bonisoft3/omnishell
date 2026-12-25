@@ -682,7 +682,24 @@ export function refetchOnControl(container, urls, fetcher) {
   return () => container.removeEventListener("controllerchange", again);
 }
 
-export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient } = {}) {
+export function createRenderStores(base, cfg, options) {
+  let shared;
+  // The renderer owns one rotating refresh token across concurrent documents.
+  const transport = createTransport(cfg.ensureSession);
+  const store = createStore(base, { ...cfg, local: {} }, {
+    ...options, transport,
+    createClient(config) {
+      shared = createMechaClient(config);
+      return shared;
+    },
+  });
+  const openDocument = Object.keys(cfg.local ?? {}).length
+    ? () => createStore(base, cfg, { ...options, shared, transport })
+    : undefined;
+  return { store, openDocument, collections: shared.collections };
+}
+
+export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient, shared = undefined, transport = createTransport(cfg.ensureSession) } = {}) {
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
@@ -721,7 +738,6 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if (token()) notifySessionAvailable();
   }
   const queuedProvisionally = () => token() === null && provisionalSubject() !== null;
-  const transport = createTransport(pendingSession);
   const { send } = transport;
   // What the document was served with, taken out of it by the first request
   // after it arrived, and the address it was served at. A remote write, or the
@@ -836,7 +852,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     for (const wake of flagListeners) wake();
   });
   if (liveFlags) globalThis.addEventListener?.("offline", disconnected);
-  const client = createClient({
+  const owned = createClient({
     ...((liveFlags || cfg.onReconnect) && { onShapeConnection(table, state) {
       if (table === "pronto_client_flags") connected(state);
       if (state && globalThis.navigator?.onLine) cfg.onReconnect?.();
@@ -854,7 +870,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     // cfg.access rides along so the client knows which tables a grant can
     // reach; a note shared to this subject is not in its scopes, and arrives
     // one shape per row instead.
-    tables: tables.map((t) => ({
+    tables: (shared ? Object.keys(local) : tables).map((t) => ({
       id: t,
       table: t,
       key: cfg.keys?.[t],
@@ -863,7 +879,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       fields: local[t] === undefined
         ? cfg.schema?.[t]?.fields?.map((f) => (f.subject ? { ...f, default: "auth_uid()" } : f))
         : cfg.schema?.[t]?.fields,
-      durability: local[t],
+      durability: shared ? "tab" : local[t],
       checkpoint: visitTable(t),
       // An account-gated public declaration can have additional database
       // policies. Mint its shape token and keep its cache per account.
@@ -899,7 +915,16 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   });
 
   // Debug seam: the running client is inspectable from the console.
-  globalThis.__mechaClient = client;
+  if (!shared) globalThis.__mechaClient = owned;
+  // A server document may join local and synced rows. Borrow only the reader;
+  // its writes, device storage and cleanup must never touch another document.
+  const client = shared ? {
+    ...owned,
+    collections: { ...shared.collections, ...owned.collections },
+    ready: Promise.all([shared.ready, owned.ready]),
+    invalidationEpoch: shared.invalidationEpoch,
+    subscribeInvalidation: shared.subscribeInvalidation,
+  } : owned;
 
   // cfg.access is the emitted RLS mirror (shell.yaml `access`). A synced
   // table's rows are the ones its shape's predicate admits, which the gate
@@ -1123,10 +1148,12 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // on the server (keepReads below), where there is no worker to keep them
   // and a store per render, so its modules load on a write, if one comes.
   const seedUrl = (target) => {
-    const resolved = globalThis.document ? assetURL(target).href : target;
-    return typeof base === "string" && base !== "" && !/^[a-z]+:/i.test(resolved)
-      ? `${base.replace(/\/$/, "")}${resolved.startsWith("/") ? "" : "/"}${resolved}`
-      : resolved;
+    // The renderer's door may include a Dapr invocation path. Resolving a
+    // root-relative seed against the document first loses that path.
+    const resolved = typeof base === "string" && base !== "" && !/^[a-z]+:/i.test(target)
+      ? `${base.replace(/\/$/, "")}${target.startsWith("/") ? "" : "/"}${target}`
+      : target;
+    return globalThis.document ? assetURL(resolved).href : resolved;
   };
   let unwatchControl = () => {};
   if (cfg.keepReads !== false) {
@@ -1638,7 +1665,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // Debug seam, like the client above: which reads entered the graph, and
   // which fell to the snapshot path, is the first question when a region
   // re-renders more than it should.
-  globalThis.__prontoViews = views;
+  if (!shared) globalThis.__prontoViews = views;
   function maintainedView(table, opts = {}, create = false, purpose = "display") {
     const order = opts.order;
     // Views are keyed by the read they stand for, so the many nested regions
@@ -3760,9 +3787,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       await Promise.all([...views.values()].map(entry => entry.dispose()));
       mutatilazys.clear();
       client.dispose?.();
-      await Promise.all(Object.values(client.collections).map(c => c.cleanup()));
+      await Promise.all(Object.values(owned.collections).map(c => c.cleanup()));
       await snapshots?.close();
-      transport.close();
+      if (!shared) transport.close();
       await new Promise((r) => setTimeout(r, 0));
     },
   };

@@ -92,6 +92,8 @@ const ALL = Symbol("all");
  */
 export function createRenderer({
   store,
+  openDocument,
+  isLocal = () => false,
   origin,
   route,
   render,
@@ -107,6 +109,8 @@ export function createRenderer({
   authRequired = false,
 }: {
   store: Store;
+  openDocument?: () => Store & { close(): Promise<void> };
+  isLocal?: (table: string) => boolean;
   /** What every document's absolute links are spelled against. */
   origin: string;
   /** What an address says, or null where it names no screen. */
@@ -142,7 +146,7 @@ export function createRenderer({
       job.abort.abort(deadlineReason(job));
     }
   };
-  const watch = (ticket: Ticket, job: Job, screen: string): Store => new Proxy(store, {
+  const watch = (ticket: Ticket, job: Job, screen: string, source: Store): Store => new Proxy(source, {
     get(target, name, receiver) {
       if (name === "query") return async (table: string, order: unknown, opts: unknown) => {
         job.abort.signal.throwIfAborted();
@@ -163,14 +167,16 @@ export function createRenderer({
         }
       };
       if (name !== "subscribe") return Reflect.get(target, name, receiver);
-      return (table: string, fn: () => void, opts?: unknown) => {
+      return (table: string, fn: () => void, opts?: { reads?: string[] }) => {
         job.abort.signal.throwIfAborted();
+        if (isLocal(table)) return target.subscribe(table, fn, opts);
         if (!cacheableRead(table)) ticket.cacheable = false;
         else {
-          ticket.stops.push(target.subscribe(table, () => {
+          const retained = opts?.reads ? { ...opts, reads: opts.reads.filter(t => !isLocal(t)) } : opts;
+          ticket.stops.push(store.subscribe(table, () => {
             ticket.stale = true;
             if (ticket.key !== undefined && held.get(ticket.key)?.ticket === ticket) drop(ticket.key);
-          }, opts));
+          }, retained));
         }
         return target.subscribe(table, fn, opts);
       };
@@ -239,7 +245,8 @@ export function createRenderer({
       report(job, found.route.screen, "started");
       const ticket: Ticket = { stale: false, cacheable: retain, stops: [] };
       const { found: asked, note } = noting(found);
-      const watched = watch(ticket, job, found.route.screen);
+      const document = openDocument?.();
+      const watched = watch(ticket, job, found.route.screen, document ?? store);
       try {
         const { html, gone } = await render(asked, watched, base, stream, job.abort.signal);
         expire(job);
@@ -264,6 +271,7 @@ export function createRenderer({
         return { html, gone, admitted };
       } finally {
         if (ticket.key === undefined) stopAll(ticket);
+        await document?.close();
       }
     }, job.abort.signal, job.priority);
 
@@ -639,7 +647,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   await ensureSes();
   const { renderDocument } = await import("../interpreter/document.js");
   const { entryConfig, routeAt } = await import("../interpreter/fragment.js");
-  const { carryReads, createStore, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
+  const { carryReads, createRenderStores, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
 
   onStarting?.();
@@ -661,7 +669,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
   Object.defineProperty(globalThis, "localStorage", { value: sessionStorage, configurable: true });
   const appBase = new URL(`${door}/`);
   // Carry the answers the renderer used, including answers maintained locally.
-  const store = createStore(door, { ...cfg, appBase, keepReads: false, visitor: true }, { refreshUrl: `${door}/auth/refresh` });
+  const { store, openDocument, collections } = createRenderStores(door, { ...cfg, appBase, keepReads: false, visitor: true }, { refreshUrl: `${door}/auth/refresh` });
   const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
 
   const worker = crypto.randomUUID();
@@ -669,6 +677,8 @@ export async function createRenderServer(env: (name: string) => string | undefin
     const routed = entryConfig(cfg, parseHTML(entry).document);
     return createRenderer({
       store,
+      openDocument,
+      isLocal: (table) => Object.hasOwn(cfg.local ?? {}, table),
       origin,
       capacity,
       queue,
@@ -710,9 +720,8 @@ export async function createRenderServer(env: (name: string) => string | undefin
 
   // Each retained document's subscriptions hold its lazy views.
   await warmEagerTables(store, cfg);
-  const cols = (globalThis as unknown as { __mechaClient?: { collections?: Record<string, { subscribeChanges?: (fn: () => void) => unknown }> } }).__mechaClient?.collections;
   for (const t of cfg.tables.filter((t: string) => cfg.schema?.[t]?.durability !== "server" && cfg.read?.[t] !== "lazy")) {
-    cols?.[t]?.subscribeChanges?.(() => {});
+    collections[t]?.subscribeChanges?.(() => {});
   }
   return async (req: Request) => {
     if (new URL(req.url).pathname === "/health") return new Response("ok\n");

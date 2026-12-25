@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@test/harness"
 import { admittedOrigin, boundedFetch, createRenderer, inhabit, renderWithReads, serve, untilAnswered, warmEagerTables } from "../server/render.ts"
-import { carryReads, createStore, servedReadsScript } from "../interpreter/data-sync.js"
+import { carryReads, createRenderStores, createStore, servedReadsScript } from "../interpreter/data-sync.js"
 import { FIXTURE_CARRIERS } from "../interpreter/fixture-types.js"
 import { until, withBrowser } from "../interpreter/smoke-browser.js"
 
@@ -172,6 +172,32 @@ describe("the server terminal", () => {
     await expect(warmEagerTables({ query: async () => { throw new Error("shape refused") } }, {
       tables: ["settings"],
     })).rejects.toThrow("shape refused")
+  })
+
+  it("keeps tab dependencies on the live document only when a server region reads both", async () => {
+    const shared = fakeStore()
+    const doc = fakeStore()
+    const opts = { filter: "id=eq.1", reads: ["archive_page", "team"] }
+    const renderer = createRenderer({
+      store: shared.store,
+      openDocument: () => ({ ...doc.store, async close() {} }),
+      isLocal: table => table === "archive_page",
+      origin: ORIGIN,
+      capacity: 2,
+      queue: 8,
+      route,
+      async render(_found, store) {
+        const stop = store.subscribe("player", () => {}, opts)
+        stop()
+        return { html: "player", gone: false }
+      },
+    })
+    await renderer.handle(new Request(`${ORIGIN}/jogo/1`))
+    expect(doc.subs[0].opts).toEqual({ filter: "id=eq.1", reads: ["archive_page", "team"] })
+    expect(shared.subs[0].opts).toEqual({ filter: "id=eq.1", reads: ["team"] })
+    expect(renderer.held).toBe(1)
+    shared.change("player")
+    expect(renderer.held).toBe(0)
   })
 
   for (const subscribed of [true, false]) {
@@ -477,6 +503,24 @@ describe("the renderer's reads through its door", () => {
 })
 
 describe("the server terminal's store", () => {
+  it("overlapping documents cannot overwrite one another’s route or device rows", async () => {
+    const { store, openDocument } = createRenderStores("https://example.test", {
+      carriers: FIXTURE_CARRIERS, local: { session: "tab", preference: "device" }, visitor: true,
+    }, {})
+    const deck = openDocument!()
+    const card = openDocument!()
+    try {
+      for (const table of ["session", "preference"]) {
+        await Promise.all([deck.add(table, [{ id: "one", hint: "deck" }]), card.add(table, [{ id: "one", hint: "mars" }])])
+        expect((await deck.query(table, null, {}))[0].hint).toBe("deck")
+        expect((await card.query(table, null, {}))[0].hint).toBe("mars")
+      }
+    } finally {
+      await Promise.all([deck.close(), card.close()])
+      await store.close()
+    }
+  })
+
   for (const [firstStatus, name] of [
     [200, "refreshes a refused guest through the Dapr door and retries the reads"],
     [401, "ends the renderer when its refresh token is refused"],
@@ -509,27 +553,36 @@ describe("the server terminal's store", () => {
           return Promise.resolve(auth === "Bearer renewed" ? Response.json([{ id: "1" }]) : new Response("", { status: 401 }))
         }
         localStorage.setItem("pronto-token", JSON.stringify({ token: "refused", refresh_token: "refresh-old", user: guest }))
-        const store = createStore(door, { tables: [], carriers: FIXTURE_CARRIERS, keepReads: false }, { refreshUrl: `${door}/auth/refresh` })
-        const read = store.query("game", null, {})
-        if (firstStatus === 200) {
-          expect(await Promise.all([read, store.query("team", null, {})])).toEqual([[{ id: "1" }], [{ id: "1" }]])
-          expect(reads.filter((auth) => auth === "Bearer refused").length).toBe(2)
-          expect(reads.filter((auth) => auth === "Bearer renewed").length).toBe(2)
-          expect(died).toBe(undefined)
-          expect(JSON.parse(localStorage.getItem("pronto-token")!)).toEqual({
-            token: "renewed", refresh_token: "refresh-new", user: guest,
-          })
-        } else if (firstStatus === 503) {
-          await expect(read).rejects.toThrow("503")
-          expect(died).toBe(undefined)
-          expect(JSON.parse(localStorage.getItem("pronto-token")!).refresh_token).toBe("refresh-old")
-          expect(await store.query("game", null, {})).toEqual([{ id: "1" }])
-        } else {
-          // The real reload exits. The stub records it while the old read waits.
-          expect(await Promise.race([read.then(() => "answered"), new Promise((r) => setTimeout(() => r("pending"), 10))])).toBe("pending")
-          expect(String(died)).toContain("refused")
+        const { store, openDocument } = createRenderStores(door, {
+          tables: [], local: { route: "tab" }, carriers: FIXTURE_CARRIERS, keepReads: false,
+        }, { refreshUrl: `${door}/auth/refresh` })
+        const first = openDocument!()
+        const second = openDocument!()
+        try {
+          const read = first.query("game", null, {})
+          if (firstStatus === 200) {
+            expect(await Promise.all([read, second.query("team", null, {})])).toEqual([[{ id: "1" }], [{ id: "1" }]])
+            expect(reads.filter((auth) => auth === "Bearer refused").length).toBe(2)
+            expect(reads.filter((auth) => auth === "Bearer renewed").length).toBe(2)
+            expect(died).toBe(undefined)
+            expect(JSON.parse(localStorage.getItem("pronto-token")!)).toEqual({
+              token: "renewed", refresh_token: "refresh-new", user: guest,
+            })
+          } else if (firstStatus === 503) {
+            await expect(read).rejects.toThrow("503")
+            expect(died).toBe(undefined)
+            expect(JSON.parse(localStorage.getItem("pronto-token")!).refresh_token).toBe("refresh-old")
+            expect(await first.query("game", null, {})).toEqual([{ id: "1" }])
+          } else {
+            // The real reload exits. The stub records it while the old read waits.
+            expect(await Promise.race([read.then(() => "answered"), new Promise((r) => setTimeout(() => r("pending"), 10))])).toBe("pending")
+            expect(String(died)).toContain("refused")
+          }
+          expect(refreshes).toBe(firstStatus === 503 ? 2 : 1)
+        } finally {
+          await Promise.all([first.close(), second.close()])
+          await store.close()
         }
-        expect(refreshes).toBe(firstStatus === 503 ? 2 : 1)
       } finally {
         for (const [n, d] of ambient) {
           if (d === undefined) delete global[n]
