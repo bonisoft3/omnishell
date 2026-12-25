@@ -1,1 +1,0 @@
-import{ff as o}from"./chunk-VLBAQEDO.js";var a=e=>()=>o(e.parentElement?.closest("ui-toolbar"))?.api.internal.scopeIn(!!e.parentElement?.closest('ui-toolbar-group[disabled]:not([disabled="false"])'));export{a};

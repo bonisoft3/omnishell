@@ -44,3 +44,35 @@ test('select list retains its listbox naming, status and IVM rows through a live
     await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
   }
 });
+
+// The trigger's text is written once per selection change, so a rename arriving
+// from the data left a closed select showing the old name.
+test('a closed select shows its selected item\'s new label', async () => {
+  const labelled = html.replace('<ui-select-item value="{id}">', '<ui-select-item value="{id}" label="{label}">')
+    .replace(".setAttribute('value',id);", ".setAttribute('value',id);clone.querySelector('ui-select-item').setAttribute('label',label);")
+    .replace('multiple:true,', '');
+  const server = createServer((request,response) => {response.writeHead(200,{'content-type':request.url==='/app.js'?'text/javascript':'text/html'});response.end(request.url==='/app.js'?bundle.outputFiles[0].text:labelled.replace(`value:'["ana"]'`, `value:'"ana"'`))});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({headless:true});
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.locator('#choice[data-package-ready]').waitFor();
+    const rename=(id,label)=>page.evaluate(([id,label])=>document.querySelector(`ui-select-item[value="${id}"]`).setAttribute('label',label),[id,label]);
+    await expect(page.locator('#value')).toHaveText('Ana');
+    await rename('ana','Ana Lima');
+    await expect(page.locator('#value')).toHaveText('Ana Lima');
+    await rename('bea','Bea Costa');
+    await expect(page.locator('#value')).toHaveText('Ana Lima');
+    await page.locator('#button').click();
+    await rename('ana','Ana Reis');
+    await expect(page.locator('#value')).toHaveText('Ana Reis');
+    await expect(page.locator('#choice')).toHaveJSProperty('open',true);
+    await expect(page.locator('ui-select-item[value="ana"]')).toHaveAttribute('aria-selected','true');
+    assert.deepEqual(await page.evaluate(()=>probe.commits),[]);
+  } finally {
+    await browser.close();
+    await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  }
+});

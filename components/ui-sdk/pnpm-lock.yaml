@@ -9,7 +9,7 @@ patchedDependencies:
     hash: eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07
     path: patches/@ui-sdk__core@0.1.0-beta.26.patch
   '@ui-sdk/web@0.1.0-beta.26':
-    hash: 6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0
+    hash: f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e
     path: patches/@ui-sdk__web@0.1.0-beta.26.patch
 
 importers:
@@ -24,7 +24,7 @@ importers:
         version: 0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07)
       '@ui-sdk/web':
         specifier: 0.1.0-beta.26
-        version: 0.1.0-beta.26(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07))
+        version: 0.1.0-beta.26(patch_hash=f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e)(@ui-sdk/core@0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07))
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -377,7 +377,7 @@ snapshots:
 
   '@ui-sdk/core@0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07)': {}
 
-  '@ui-sdk/web@0.1.0-beta.26(patch_hash=6fa1c6fd70ac2a301e7168ff06bc5aec8e7c94b188a025db1830f53848bca7b0)(@ui-sdk/core@0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07))':
+  '@ui-sdk/web@0.1.0-beta.26(patch_hash=f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e)(@ui-sdk/core@0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07))':
     dependencies:
       '@ui-sdk/core': 0.1.0-beta.26(patch_hash=eb49f98fe8158cf0cd1b6c0ccf94cc63721cd5ec9801600cbf1eecff2515be07)
 

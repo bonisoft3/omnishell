@@ -369,6 +369,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     const cfg = entryConfig(configUrl.pathname.endsWith(".json")
       ? JSON.parse(text)
       : (await import("./vendor/js-yaml.js")).load(text), document, home);
+    // A hint's copy answers the next fetch of its file, whatever was saved since.
+    if (cfg.sources) preload = false;
     const rowAttachments = createRowAttachments(Object.fromEntries(Object.entries(cfg.cortex?.actors ?? {}).filter(([, binding]) => binding.via === "rows")));
     // A served document's head already says what it is.
     if (served === null) document.title = cfg.title ?? cfg.app;
@@ -2464,6 +2466,23 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       return checking;
     };
     const heed = () => checkRelease()?.catch(unheard);
+    // A development door's saved files, by the mechanisms a release's take.
+    const takeSources = async (paths) => {
+      const screens = cfg.routes.map((r) => ({
+        html: new URL(r.files.html, appBase).pathname,
+        css: new URL(r.files.css, appBase).pathname,
+        handlers: (r.files.handlers ?? []).map((f) => new URL(f, appBase).pathname),
+      }));
+      const shared = paths.filter((p) => p.endsWith(".css") && !screens.some((s) => s.css === p));
+      const files = paths.filter((p) => !shared.includes(p));
+      const plan = planRelease(Object.fromEntries(files.map((p) => [p, ""])), Object.fromEntries(files.map((p) => [p, "saved"])), screens);
+      if (plan.kind === "restart" || plan.catalogues?.length) return location.reload();
+      forgetFiles(files);
+      await sourceSync.refreshStyles(shared);
+      if (plan.kind === "unchanged") return;
+      await updateHandlers(plan.handlers);
+      await updateScreens(plan.screens);
+    };
     // A control losing focus only retries what was found while editing, and
     // with nothing found it schedules nothing: every blur and change on the
     // page would otherwise cost a task.
@@ -2477,7 +2496,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     document.addEventListener("focusout", retry);
     document.addEventListener("change", retry);
 
+    // Followed from before the first screen's files are drawn, and taken after:
+    // a save between the two is not missed.
+    const sourceSync = cfg.sources && await import("./source-sync.js");
+    let drawn;
+    if (sourceSync) {
+      const first = new Promise((resolve) => { drawn = resolve; });
+      sourceSync.followSources(new URL(cfg.sources, location.origin), (paths) => first.then(() => takeSources(paths)).catch(unheard), () => location.reload()).catch(banner);
+    }
     await show();
+    drawn?.();
     if (running && arriving && (arriving.route.offlineReads !== "replicated" || cfg.auth?.required || cfg.auth?.guests === false) &&
         navigator.serviceWorker?.controller && !document.querySelector('meta[name="pronto-kept"]')) {
       void revalidateNavigation(new URL(bootPath, location.origin).href, { presentedRelease: await checkpointRelease(running) });

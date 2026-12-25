@@ -74,3 +74,16 @@ index 2819cad..07237f6 100644
            placed: !el.hosted,
            label: authorLabels.get(el)
          };
+diff --git a/dist/select.js b/dist/select.js
+--- a/dist/select.js
++++ b/dist/select.js
+@@ -198,7 +198,8 @@
+         return { id: selectAllKey(group ? autoId(group) : void 0) };
+       }
+     },
+-    item: { tag: "ui-select-item", display: "block", properties: ["value"] },
++    // Bound again on a new label, so a closed trigger shows it.
++    item: { tag: "ui-select-item", display: "block", properties: ["value"], rebind: ["label"] },
+     "item-indicator": {
+       tag: "ui-select-item-indicator",
+       feature: selectItemIndicator
