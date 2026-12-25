@@ -1,3 +1,5 @@
+import {insideHostDom} from './dom-ownership.js';
+
 export function bindAction({source, event, decode, actions, signal}) {
   let active = !signal.aborted;
   function receive(input) {
@@ -130,4 +132,116 @@ export function bindCommands(screen, {root, signal}, commands, profile) {
       }]]),
     });
   }
+}
+
+const COPY_WAIT_MS = 10_000;
+const COPY_SHOWN_MS = 2_000;
+const MOTION = ['animationstart', 'animationiteration', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'];
+
+/** A screen's copy buttons: `data-copy="<text>"` puts its text on the
+ * clipboard, `data-copy-from="<region id>"` the text of that region's answer to
+ * this press. A browser takes a write only from the gesture itself, so one is
+ * promised the answer in the click rather than begun when it lands.
+ *
+ * `mint` names a press, `after` is the screen's clock, and a `held` clock
+ * writes nothing. Whether a write landed is the browser's word, which no row
+ * records: it is shown on the button for a moment and dispatched to no one,
+ * the motion a stylesheet draws it with included, or a reduce that wakes on
+ * motion would write what a replay does not. */
+export function copyButtons({screen, mint, after, held}) {
+  const presses = new WeakMap();
+  const open = new Set();
+
+  // Async, so a browser missing half the API refuses like one that says no.
+  async function write(text, promised) {
+    if (held || text === '') return;
+    if (!navigator.userActivation?.isActive) throw new Error('The clipboard is closed to this press');
+    if (text !== undefined) return await navigator.clipboard.writeText(text);
+    const blob = promised.then(value => new Blob([value], {type: 'text/plain'}));
+    blob.catch(() => {});
+    await navigator.clipboard.write([new ClipboardItem({'text/plain': blob})]);
+  }
+
+  function press(button) {
+    presses.get(button)?.drop();
+    const {promise, resolve, reject} = Promise.withResolvers();
+    promise.catch(() => {});
+    const from = button.getAttribute('data-copy-from') ?? undefined;
+    const text = from === undefined ? button.getAttribute('data-copy') : undefined;
+    const unanswered = () => reject(new Error('No text answered this press'));
+    let cancel = () => {};
+    let settled = false;
+    const end = () => {
+      if (!open.delete(mine)) return;
+      cancel();
+      delete button.dataset.copyState;
+    };
+    const settle = outcome => {
+      if (settled || !open.has(mine)) return;
+      settled = true;
+      cancel();
+      button.dataset.copyState = outcome;
+      cancel = after(COPY_SHOWN_MS, end, {kind: 'copy'});
+    };
+    const mine = {
+      from,
+      id: from === undefined ? undefined : mint(),
+      waiting: from !== undefined,
+      answer(value) {
+        mine.waiting = false;
+        if (value) resolve(value);
+        else mine.fail();
+      },
+      fail() {
+        unanswered();
+        settle('failed');
+      },
+      drop() {
+        unanswered();
+        end();
+      },
+    };
+    presses.set(button, mine);
+    open.add(mine);
+    button.dataset.copyState = 'pending';
+    // A browser may hold a write open, as while it asks its reader.
+    cancel = after(COPY_WAIT_MS, mine.fail, {kind: 'copy'});
+    if (from === undefined) mine.answer(text);
+    write(text, promise).then(() => promise).then(() => settle('copied'), () => settle('failed'));
+  }
+
+  const clicked = event => {
+    const button = event.target.closest?.('button[data-copy], button[data-copy-from]');
+    // Basecoat's code block copies its own code.
+    if (button && !insideHostDom(button) && !button.closest('.code-block')) press(button);
+  };
+  screen.addEventListener('click', clicked, true);
+  const moved = event => {
+    if (event.target.matches?.('button[data-copy], button[data-copy-from]')) event.stopImmediatePropagation();
+  };
+  for (const type of MOTION) screen.addEventListener(type, moved, true);
+
+  return {
+    /** The press a button's command is asked under: none for one that copies
+     * its own text, whose command says nothing of the copy. */
+    of(button) {
+      const mine = presses.get(button);
+      return mine?.id === undefined ? undefined : mine;
+    },
+    /** A region was drawn: the presses its own rows answer have their text. */
+    drawn(region) {
+      const mine = [...open].filter(press => press.waiting && press.from === region.id);
+      if (mine.length === 0) return;
+      const answers = [region, ...region.querySelectorAll('[data-copy-answer]')].filter(node => node.closest('[data-live]') === region);
+      for (const press of mine) {
+        const answer = answers.find(node => node.getAttribute('data-copy-answer') === press.id);
+        if (answer) press.answer(answer.getAttribute('data-copy'));
+      }
+    },
+    stop() {
+      screen.removeEventListener('click', clicked, true);
+      for (const type of MOTION) screen.removeEventListener(type, moved, true);
+      for (const press of [...open]) press.drop();
+    },
+  };
 }

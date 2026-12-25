@@ -318,6 +318,52 @@ they must agree.
 | `data-key='{…}'` | a key in APG's set submits the form it names, the way a form with no submit button submits on change. A literal form id naming nothing throws; an interpolated one resolving to nothing is a no-op |
 | `data-drag-handle` | the grab point within a row template; its presence makes a region's items draggable |
 
+### Copying
+
+| Attribute | Meaning |
+|---|---|
+| `data-copy="{pix}"` | on a `<button>`, the text a press puts on the clipboard |
+| `data-copy-from="<region id>"` | on a `<button>` that also sends a command, the region whose answer the press copies |
+| `data-copy-answer="{ask}"` | inside that region, beside `data-copy="{value}"`: the press this row answers |
+| `data-copy-state` | set by the terminal on the button: `pending`, then `copied` or `failed` for two seconds |
+
+`data-copy-state` is for the stylesheet, as a label or a toast drawn by
+`button[data-copy-state="copied"]::after`. No event reports it to a handler or a
+machine: whether the browser took the text is in no row, so a row written from
+it would differ when the session is replayed. For the same reason the button's
+own animations and transitions reach no `data-on-animationend`. Style the state
+without moving the layout: a handler that reads a pointer's or a scroller's
+position would read the difference.
+
+A value the server holds until it is asked for takes one press:
+
+```html
+<form data-entity="payout_copy_ask" data-action="create">
+  <input type="hidden" name="advance" data-value="{id}">
+  <button data-copy-from="payout-copy">Copy</button>
+</form>
+<div id="payout-copy" data-live="payout_copy" hidden>
+  <template data-item><data data-copy="{value}" data-copy-answer="{ask}"></data></template>
+</div>
+```
+
+The press has an id. A `create` form's row takes it as its key, and a form
+whose control gives the row another key is refused. A `data-on-click` handler
+reads it as `event.press` to write where it likes; a machine's `click` does not
+carry it. The answer row carries it
+back, so a row left by an earlier press is never copied. Only the region's own
+rows answer, not those of a region nested in it.
+
+The copy fails when the answer's `data-copy` is empty, when the form's write is
+refused, when the browser denies the clipboard, and after ten seconds. A write
+the browser is still holding by then, as while it asks the reader, cannot be
+taken back and may yet land.
+
+The clipboard is promised the text during the click because browsers refuse a
+write begun later. Under `?clock=manual` nothing is written, and an answer
+shows as `copied` whatever a browser would have said. The text is in the page
+while its row is: delete the row once it has served.
+
 A default is cancelled only for a gesture the
 markup declared; the displacing set is `contextmenu` (`DISPLACING_EVENTS`,
 `screen.js`). Why each is so is [machines](docs/machines.md#gestures-and-cancels).

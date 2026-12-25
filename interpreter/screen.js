@@ -2,7 +2,7 @@
 // store. The binding vocabulary is the pronto SPEC's; the shell owns every
 // effect and the whole state machine — screens only style states.
 import { presentationOutputs } from "./presentation-outputs.js";
-import { bindCommands, nativeButtonCommand } from "./action-binding.js";
+import { bindCommands, copyButtons, nativeButtonCommand } from "./action-binding.js";
 import { bindScreenShortcuts, screenShortcuts } from "./screen-shortcuts.js";
 import { withSignal } from "./abort.js";
 import { readOf } from "./read-contract.js";
@@ -2477,13 +2477,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // What a binding reads off the app rather than off its row: the route table
   // and the locales every link's address is composed from (routeHref).
   const cfg = { routes: opts.routes, i18n: opts.i18n, schema: opts.schema, keys: opts.keys, carriers: opts.carriers, prefix: opts.prefix, endowments: opts.endowments };
-  const createRow = (table, values = {}) => {
+  const createRow = (table, values = {}, mint = mintUuid) => {
     const fields = cfg.schema?.[table]?.fields;
     const primary = fields?.filter(f => f.pk) ?? [];
     if (primary.length > 1) return values;
     const key = primary[0]?.name ?? cfg.keys?.[table] ?? "id";
-    const row = uuidCreateRow(fields, key, values, mintUuid);
-    return key === "id" && row.id === undefined ? { ...row, id: mintUuid() } : row;
+    const row = uuidCreateRow(fields, key, values, mint);
+    return key === "id" && row.id === undefined ? { ...row, id: mint() } : row;
   };
   // Loaded below, before anything binds; the ctx carries the map so an adapter
   // is reached the way a message catalogue is, and every derived ctx keeps it.
@@ -2606,6 +2606,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     throw error;
   };
   screen.addEventListener("submit", refuseUnreadySubmit, true);
+  // Ahead of every listener that sends what a press asks.
+  const copies = copyButtons({ screen, mint: mintUuid, after: time.after, held: MANUAL });
+  cleanups.push(copies.stop);
   cleanups.push(() => screen.removeEventListener("submit", refuseUnreadySubmit, true));
 
   const readyForm = (form) => {
@@ -3141,7 +3144,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       const entity = form.dataset.entity;
       const action = form.dataset.action;
       const invalid = form.querySelector(".invalid");
+      const copy = copies.of(e.submitter);
       if (!form.checkValidity()) {
+        copy?.fail();
         invalid?.removeAttribute("hidden");
         setState("validation-error");
         return;
@@ -3185,6 +3190,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // refusal's own rollback triggers exactly such a refresh, which would
       // clobber the state within milliseconds.
       const refused = (err) => {
+        copy?.fail();
         report(err);
         // With a mutation reduce mounted on the form's region, the refusal is
         // the reduce's event (see wireEvents' deliver) — the reduce writes the
@@ -3207,7 +3213,11 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // retries are only idempotent because the key travels with each attempt.
           if (action === "create") {
             const row = await values();
-            await store.add(entity, [createRow(entity, row)], refused);
+            const created = createRow(entity, row, copy && (() => copy.id));
+            if (copy && !Object.values(created).includes(copy.id)) {
+              throw new ProgramError(`data-copy-from="${copy.from}" needs the "${entity}" key to be the press's, and this form gives its row another`);
+            }
+            await store.add(entity, [created], refused);
           }
           // Write the row for this natural key, existing or not. The form says
           // what the row should be; whether that is an insert or an update is the
@@ -3749,7 +3759,11 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
               // The DOM id and not the class: the class is how a thing looks,
               // and a reduce that branched on it would be reading the styling.
               if (el.id !== "") fired.from = el.id;
-              if (event === "click") announceCommand(e, el);
+              if (event === "click") {
+                announceCommand(e, el);
+                const press = copies.of(e.target?.closest?.("[data-copy-from]"))?.id;
+                if (press !== undefined) fired.press = press;
+              }
               if ((event === "input" || event === "change" || event === "keydown") && typeof el.value === "string") {
                 fired.value = el.value;
               }
@@ -5695,6 +5709,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           begin();
           checkSettlement(region);
           await refresh(changes);
+          // Before a queued pass, which may take the answer's row away.
+          if (!stopped) copies.drawn(region);
           changes = queuedChanges;
           queuedChanges = undefined;
           if (queued) {

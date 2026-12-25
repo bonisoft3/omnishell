@@ -1051,7 +1051,8 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
     const type = attr("type")?.toLowerCase();
     // A control that opens a surface or drives terminal auth is wired by naming
     // it: `commandfor`, `popovertarget`, `data-auth-action`, or `data-auth-provider`.
-    const invoker = has("data-file-choose") || has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
+    // So is one that copies text it already carries.
+    const invoker = has("data-copy") || has("data-file-choose") || has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
     const form = stack.findLast(el => el.tag === "form")?.cover;
     if (form?.form && tag === "input" && type === "file" && has("data-image-file")) imageForms.add(form);
     if (form?.form && tag === "input" && type === "file" && attr("name") && !has("form") && (has("data-image-file") || has("data-upload"))) {
@@ -1117,6 +1118,45 @@ export function scrollLint(html: string): string[] {
     }
     return { tag, repeated };
   });
+  return out;
+}
+
+/** What a copy button names has to be there to copy: an answer is an element of
+ * the region the button names, carrying the text beside the press it answers. */
+export function copyLint(html: string): string[] {
+  const out: string[] = [];
+  const answering = new Set<string>();
+  const named = new Set<string>();
+  const stampers = new Map<string, string>();
+  const asked: { from: string; who: string }[] = [];
+  walkTags<{ tag: string; region?: string; template?: string; creates?: boolean; clicks?: boolean }>(html, (tag, attrText, stack) => {
+    const { attr, has } = attrsOf(attrText);
+    const who = label(tag, attr);
+    const region = has("data-live") ? attr("id") : stack.at(-1)?.region;
+    // A region's rows are its own, whatever template it stands in.
+    const template = has("data-live") ? undefined : tag === "template" ? attr("data-name") : stack.at(-1)?.template;
+    const creates = tag === "form" ? attr("data-action") === "create" : stack.at(-1)?.creates;
+    const clicks = has("data-on-click") || stack.at(-1)?.clicks;
+    const stamped = has("data-live") ? attr("data-template") : undefined;
+    if (region && stamped) stampers.set(region, stamped);
+    if (has("data-copy-answer")) {
+      if (!has("data-copy")) out.push(`${who} declares data-copy-answer without the data-copy it answers with`);
+      if (region) answering.add(region);
+      if (template) named.add(template);
+    } else if (has("data-copy") && tag !== "button") {
+      out.push(`${who} declares data-copy, which only a <button> or a data-copy-answer carries`);
+    }
+    if (has("data-copy-from")) {
+      if (tag !== "button" || has("data-copy")) out.push(`${who} declares data-copy-from, which needs a <button> with no data-copy of its own`);
+      const submits = (creates || has("form")) && (attr("type") ?? "submit") === "submit";
+      if (!submits && !clicks) out.push(`${who} declares data-copy-from, but neither a create form nor a data-on-click takes its press to the server`);
+      asked.push({ from: attr("data-copy-from") ?? "", who });
+    }
+    return { tag, region, template, creates, clicks };
+  });
+  for (const { from, who } of asked) {
+    if (!answering.has(from) && !named.has(stampers.get(from) ?? "")) out.push(`${who} data-copy-from="${from}" names no [data-live] region of this screen holding a data-copy-answer`);
+  }
   return out;
 }
 
