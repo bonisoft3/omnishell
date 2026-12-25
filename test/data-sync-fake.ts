@@ -3,7 +3,7 @@
 // drives both with the same writes and holds them to the same rows, wakes and
 // refusals.
 
-import { parseFilter, parseLimit } from "../interpreter/fragment.js";
+import { parseFilter, parseLimit, uuidCreateRow } from "../interpreter/fragment.js";
 import { upsertKey as resolveKey } from "../interpreter/data-sync.js";
 import { batched } from "../interpreter/batched-store.js";
 import { seedEmbedDeps, seedQuery } from "./seed-query.ts";
@@ -28,7 +28,7 @@ export type Change = { value?: Row; previousValue?: Row };
  * values the caller handed over, the patch for an update and the whole row
  * otherwise, so a write can be asked what it CARRIED and not only that it
  * happened. */
-export type Call = { op: string; table: string; id?: string; row?: Row };
+export type Call = { op: string; table: string; id?: string; row?: Row; ignored?: true };
 
 export type FakeDataSync = {
   query(table: string, order?: string | null, opts?: Record<string, unknown>): Promise<Row[]>;
@@ -82,6 +82,9 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
   const mintId = (table: string) => {
     const n = (minted.get(table) ?? 0) + 1;
     minted.set(table, n);
+    if (cluster.schema?.[table]?.fields.find(f => f.name === keyOf(table))?.type === "uuid") {
+      return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+    }
     return `${table}-${n}`;
   };
   const store = {
@@ -202,20 +205,31 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
     };
   };
 
+  // A synced collection rejects a known key locally. Only the gateway sees
+  // a hidden conflict, where resolution=ignore-duplicates leaves the row intact.
+  const conflict = (table: string, id: string) => {
+    const row = of(table).find((r) => String(r[keyOf(table)]) === id);
+    const durability = cluster.schema?.[table]?.durability;
+    if (durability === "live" || durability === "offline") {
+      if (row ? !visible(table, row) : cluster.hiddenKeys?.[table]?.has(id)) return "ignore";
+    }
+    return row ? "reject" : "none";
+  };
+
   store.create = async (table, values) => {
     // The shipped store mints the key when the form does not carry one
     // (data-sync.js: retries are idempotent only because the id travels with
     // every attempt), so a fake that refused would fail writes the browser
     // accepts. Minted from the mount's seeded entropy, not crypto, so a
     // created row's id is the same on every run.
-    const given = owned(table, values);
     const key = keyOf(table);
+    const given = owned(table, uuidCreateRow(cluster.schema?.[table]?.fields, key, values, () => mintId(table)));
     const row = given?.[key] === undefined ? { [key]: mintId(table), ...given } : given;
-    store.calls.push({ op: "create", table, id: String(row[key]), row: { ...row } });
+    const duplicate = conflict(table, String(row[key]));
+    store.calls.push({ op: "create", table, id: String(row[key]), row: { ...row }, ...(duplicate === "ignore" ? { ignored: true } : {}) });
     const rows = of(table);
-    if (rows.some((r) => String(r[keyOf(table)]) === String(row[keyOf(table)]))) {
-      throw new Error(`create ${table}: ${row[keyOf(table)]} is already there`);
-    }
+    if (duplicate === "ignore") return;
+    if (duplicate === "reject") throw new Error(`create ${table}: ${row[key]} is already there`);
     const value = { ...row };
     rows.push(value);
     note(table, { value });
@@ -310,11 +324,13 @@ export function fakeDataSync(tables: Record<string, Row[]>, cluster: Cluster = {
       check(table, ...a);
       return write(table, ...a);
     };
-  wrapped.add = whole((table, rows: Row[]) => {
+  const add = whole((table, rows: Row[]) => {
     const keys = rows.map((r) => String(r[keyOf(table)] ?? ""));
-    const twice = keys.find((k, i) => k !== "" && (has(table, k) || keys.indexOf(k) !== i));
+    const twice = keys.find((k, i) => k !== "" && (conflict(table, k) === "reject" || keys.indexOf(k) !== i));
     if (twice !== undefined) throw new Error(`add ${table}: ${twice} is already there`);
   }, wrapped.add);
+  wrapped.add = (table, rows) => add(table, rows.map(row =>
+    uuidCreateRow(cluster.schema?.[table]?.fields, keyOf(table), row, () => mintId(table))));
   wrapped.patch = whole((table, edits: { key: string }[]) => {
     const missing = edits.find((e) => !has(table, e.key));
     if (missing !== undefined) throw new Error(`patch ${table}: no row ${missing.key}`);

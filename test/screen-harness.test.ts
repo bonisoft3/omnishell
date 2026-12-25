@@ -3,6 +3,38 @@ import { fakeDataSync } from "./data-sync-fake.ts"
 import { mountScreen } from "./screen-harness.ts"
 
 describe("the harness store", () => {
+  for (const durability of ["live", "offline"]) {
+    it(`${durability}: a hidden key can be acknowledged without creating a visible row`, async () => {
+      const hidden = { slug: "box", owner: "other" }
+      const store = fakeDataSync({ note: [hidden] }, {
+        keys: { note: "slug" },
+        schema: { note: { durability, fields: [{ name: "slug", type: "string" }, { name: "owner", type: "string" }] } },
+        access: { note: { scope: "private", owner: "owner" } },
+        owners: { note: "owner" },
+        me: "reader",
+      })
+      await store.add("note", [{ slug: "box" }])
+      expect(await store.query("note", null, { confirmed: true })).toEqual([])
+      expect(store.version).toBe(0)
+      const fresh = { slug: "new" }
+      await store.add("note", [fresh, { slug: "box" }])
+      expect(await store.query("note")).toEqual([{ ...fresh, owner: "reader" }])
+      await expect(store.create("note", fresh)).rejects.toThrow(/already there/)
+      expect(store.rows("note")).toEqual([hidden, { ...fresh, owner: "reader" }])
+    })
+  }
+
+  it("a public sync declaration can still have a key hidden by SQL policies", async () => {
+    const store = fakeDataSync({ note: [] }, {
+      access: { note: { scope: "public" } },
+      schema: { note: { durability: "live", fields: [{ name: "id", type: "string" }] } },
+      hiddenKeys: { note: new Set(["taken"]) },
+    })
+    await store.add("note", [{ id: "taken" }, { id: "free" }])
+    expect(store.calls.map(c => [c.id, !!c.ignored])).toEqual([["taken", true], ["free", false]])
+    expect(store.rows("note")).toEqual([{ id: "free" }])
+  })
+
   it("reads through the fragment grammar's own parsers", async () => {
     const store = fakeDataSync({
       note: [

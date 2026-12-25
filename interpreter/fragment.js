@@ -1194,6 +1194,20 @@ function limitCapKey(url) {
   return { sig, limit };
 }
 
+const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Normalize before duplicate checks and outbox delivery so every retry names
+// the same row, including when PostgreSQL would have supplied a default.
+export function uuidCreateRow(fields, key, row, mint) {
+  if (fields?.find(f => f.name === key)?.type !== "uuid") return row;
+  const value = row[key];
+  if (value == null) return { ...row, [key]: mint() };
+  if (typeof value !== "string" || !canonicalUuid.test(value.toLowerCase())) {
+    throw new ProgramError(`invalid UUID for ${key}`);
+  }
+  return value === value.toLowerCase() ? row : { ...row, [key]: value.toLowerCase() };
+}
+
 export function canCoalesceSchemaEq(schema, carriers) {
   return (table, col, val) => {
     const fields = schema?.[table]?.fields;
@@ -1201,7 +1215,7 @@ export function canCoalesceSchemaEq(schema, carriers) {
     const field = fields.find((f) => f.name === col);
     if (!field || carriers?.aliases?.[field.type] !== undefined) return false;
     if (field.type === "text" || field.type === "string") return true;
-    if (field.type === "uuid") return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(val);
+    if (field.type === "uuid") return canonicalUuid.test(val);
     return false;
   };
 }

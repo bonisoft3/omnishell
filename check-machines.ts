@@ -62,6 +62,7 @@ import {
   type Mounted,
   mountScreen,
   mountApp,
+  resetScreenWorld,
   type Route,
   type Row,
   type Unit,
@@ -569,6 +570,12 @@ function stampedUnderNothing(
  * authors, and not the ones it reported as unreachable. An app floors on this:
  * a chart turned advisory is authored and undriven, and an authored-count floor
  * cannot tell those apart. */
+type ScreenWorld = {
+  tables?: Record<string, Row[]>;
+  hiddenKeys?: Cluster["hiddenKeys"];
+  created?: (screen: string, table: string, row: Row, ignored: boolean) => void;
+};
+
 type Walked = { findings: Finding[]; abandoned: boolean; walked: number; authored: number; charts: Coverage[] };
 
 type ObserveBinding = { via?: string; event?: string; suffix?: boolean; missing?: string; field?: string };
@@ -603,6 +610,7 @@ async function walkScreen(
   i18n?: I18n,
   endowments?: Record<string, string[]>,
   actors: Record<string, ObserveBinding> = {},
+  created?: ScreenWorld["created"],
 ): Promise<Walked> {
   const hostDom = await appHostDom(appDir);
   const shell = await appShell(appDir);
@@ -738,6 +746,11 @@ async function walkScreen(
               { ...harnessFor(m, el, machine, params, tables, cluster, bound, !!production), ...(production ? { explore: componentExploration(m, el, interactions!) } : {}) },
               { owner: el, sourceEvent: observationEvents(machine, actors) },
             );
+          if (created) {
+            for (const call of m.store.calls) {
+              if (call.op === "create" && call.row) created(route.screen, call.table, call.row, !!call.ignored);
+            }
+          }
           findings.push(...result.findings);
           if (result.coverage !== undefined) charts.push(result.coverage);
           accounted++;
@@ -987,15 +1000,29 @@ async function mountGuardScreen(appDir: URL, screen: GuardScreen, probe: boolean
 	}
 }
 
-export async function checkApp(appDir: URL): Promise<Walked> {
-  const seeded = await appSeed(appDir);
+export async function renderList(appDir: URL, screen: string, selector: string, rows: Record<string, Row[]>) {
+  const tables = Object.fromEntries((await appCollections(appDir)).map(t => [t, rows[t] ?? []]));
+  const m = await mountApp({
+    appDir, screen, tables, seed: SEED, epoch: EPOCH, mountUnits: false, mountHostDom: false,
+  });
+  try {
+    await m.quiet();
+    return m.all(selector).map(el => [el.getAttribute("data-record-id"), el.textContent]);
+  } finally {
+    await m.stop();
+  }
+}
+
+export async function checkApp(appDir: URL, world: ScreenWorld = {}): Promise<Walked> {
+  if (world.created) resetScreenWorld();
+  const seeded = { ...await appSeed(appDir), ...world.tables };
   // The seed states a later world than empty, so it wins over the placeholder.
   const tables: Record<string, Row[]> = Object.fromEntries(
     (await appCollections(appDir)).map((t) => [t, seeded[t] ?? []]),
   );
   // shell.yaml cannot change mid-run, and a mount per region would re-read and
   // re-parse it for every one.
-  const cluster = await appCluster(appDir);
+  const cluster = { ...await appCluster(appDir), hiddenKeys: world.hiddenKeys };
   const units = await appUnits(appDir);
   const messages = await appMessages(appDir);
   const routes = await appRoutes(appDir);
@@ -1013,7 +1040,7 @@ export async function checkApp(appDir: URL): Promise<Walked> {
       for (const [loc, content] of Object.entries(messages)) {
         files[`messages/${loc}.json`] = JSON.stringify(content);
       }
-      one = await walkScreen(appDir, route, tables, cluster, files, units, messages, routes, i18n, endowments, actors);
+      one = await walkScreen(appDir, route, tables, cluster, files, units, messages, routes, i18n, endowments, actors, world.created);
     } catch (err) {
       findings.push({ severity: "error", path: route.files.html, message: said(err) });
       continue;

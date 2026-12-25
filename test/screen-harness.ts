@@ -106,6 +106,7 @@ export type I18n = { default: string; locales: Record<string, { path: string }> 
 /** shell.yaml's `schema:`, keyed by table, in the one shape a mount reads out
  * of it: the columns and the table a foreign key refers to. */
 export type Schema = Record<string, {
+  durability?: string;
   fields: { name: string; type: string; default?: string | number | boolean | null; ref?: string }[];
 }>;
 
@@ -117,6 +118,8 @@ export type Catalogs = Record<string, Record<string, unknown>>;
  * omits all of it can still read and create; only upsert needs a key to
  * resolve against. */
 export type Cluster = {
+  /** Keys occupied outside the reader's SQL projection. No hidden rows reach the screen. */
+  hiddenKeys?: Record<string, ReadonlySet<string>>;
   uniques?: Record<string, string[][]>;
   owners?: Record<string, string>;
   /** The pk of every table whose pk is not `id` (shell.yaml `keys:`), which is
@@ -739,6 +742,10 @@ function captureDispatch(document: unknown): void {
 
 /** Every store call a mount made that was not a read. */
 export const writes = (m: Mounted): Call[] => m.store.calls.filter((c) => c.op !== "query");
+
+export function resetScreenWorld() {
+  if (engine) (global.__prontoClock as { reset(): void }).reset();
+}
 
 export async function mountScreen(spec: MountSpec): Promise<Mounted> {
   const { interpretScreen } = await interpreter(

@@ -353,6 +353,15 @@ A hook makes runaway cascades cheap too, so the terminal owns the depth: 8
 steps, then `handler chain did not settle`. An app cannot bound a cycle it
 cannot see.
 
+## UUID keys on create
+
+For a single UUID primary key, a form or machine create mints a version-4
+UUID when the key is absent or null. A supplied key must have the standard
+hyphenated UUID format. The terminal normalizes it to lowercase and keeps
+it through retries. A database default still applies to direct SQL inserts
+that omit the column. An explicit SQL NULL remains subject to the primary
+key constraint.
+
 ## A refused write is an event
 
 A replicated write settles twice: accepted optimistically and already on screen, then

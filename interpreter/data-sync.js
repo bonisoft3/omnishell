@@ -27,7 +27,7 @@ import {
   not,
   or,
 } from "./vendor/mecha-client.js";
-import { ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
+import { uuidCreateRow, ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
@@ -3230,7 +3230,10 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     await ensurePrepared(table);
     const key = keyOf(table);
     const as = userId();
-    const judged = rows.map((r) => blank(table, subjected(table, behaved(table, r))));
+    const judged = rows.map((r) => {
+      const row = uuidCreateRow(cfg.schema?.[table]?.fields, key, r, () => crypto.randomUUID());
+      return blank(table, subjected(table, behaved(table, row)));
+    });
     await interactions.admit(table, judged);
     const edgeIndex = new Map();
     for (const row of judged) await validate(table, "insert", row, undefined, edgeIndex);

@@ -78,6 +78,24 @@ async function both(ops: Op[], table: Table = NOTE): Promise<{ shipped: Seen[]; 
   return { shipped: await run(shipped, table, ops), fake: await run(fake, table, ops) }
 }
 
+Deno.test("UUID creates mint missing and null keys once, preserve supplied keys and validate before writing", async () => {
+  const schema = { note: { durability: "tab", fields: [{ name: "id", type: "uuid", pk: true }] } }
+  const shipped = createStore("", { carriers: FIXTURE_CARRIERS, local: { note: "tab" }, schema })
+  try {
+    for (const store of [shipped, fakeDataSync({ note: [] }, { schema })] as unknown as Store[]) {
+      const supplied = "613213fa-7bb4-4f6c-81a8-ac91b532146b"
+      await store.add("note", [{}, { id: null }, { id: supplied.toUpperCase() }])
+      const ids = (await store.query("note", null, {})).map(r => r.id)
+      expect(new Set(ids).size).toBe(3)
+      expect(ids.includes(supplied)).toBe(true)
+      for (const id of ids) expect(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(String(id))).toBe(true)
+      await expect((async () => await store.add("note", [{}, { id: "bad" }]))()).rejects.toThrow(/UUID/)
+      await expect((async () => await store.add("note", [{ id: supplied }]))()).rejects.toThrow()
+      expect((await store.query("note", null, {})).length).toBe(3)
+    }
+  } finally { await shipped.close() }
+})
+
 const CASES: Record<string, Op[]> = {
   "an add, then the same key added again": [
     ["add", [{ id: "a", title: "x", n: 1 }]],

@@ -36,6 +36,7 @@ import {
   SCROLL_EVENTS,
   Unanswered,
   IMAGE_WIDTHS,
+  uuidCreateRow,
 } from "./fragment.js";
 import { evaluateRole } from "./jessie.js";
 import { ownsHostDomScroll, ownsHostDomChildren, preservesHostDomAttribute, hasActiveHostDomModal, retainHostDomDocumentAttributes, insideHostDom, rendererElements, copyHostDomOwnership, retainHostDomAttributes } from "./dom-ownership.js";
@@ -2386,6 +2387,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // What a binding reads off the app rather than off its row: the route table
   // and the locales every link's address is composed from (routeHref).
   const cfg = { routes: opts.routes, i18n: opts.i18n, schema: opts.schema, keys: opts.keys, carriers: opts.carriers, prefix: opts.prefix, endowments: opts.endowments };
+  const createRow = (table, values = {}) => {
+    const fields = cfg.schema?.[table]?.fields;
+    const primary = fields?.filter(f => f.pk) ?? [];
+    if (primary.length > 1) return values;
+    const key = primary[0]?.name ?? cfg.keys?.[table] ?? "id";
+    const row = uuidCreateRow(fields, key, values, mintUuid);
+    return key === "id" && row.id === undefined ? { ...row, id: mintUuid() } : row;
+  };
   // Loaded below, before anything binds; the ctx carries the map so an adapter
   // is reached the way a message catalogue is, and every derived ctx keeps it.
   let adapters = null;
@@ -3108,7 +3117,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // retries are only idempotent because the key travels with each attempt.
           if (action === "create") {
             const row = await values();
-            await store.add(entity, [row.id === undefined ? { id: mintUuid(), ...row } : row], refused);
+            await store.add(entity, [createRow(entity, row)], refused);
           }
           // Write the row for this natural key, existing or not. The form says
           // what the row should be; whether that is an insert or an update is the
@@ -3513,10 +3522,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           refused = true;
           deliver(entity, id, err);
         };
-        const row = eff.op === "create" && eff.values?.id === undefined
-          ? { id: mintUuid(), ...eff.values }
-          : eff.values;
         try {
+          const row = eff.op === "create" ? createRow(entity, eff.values) : eff.values;
           if (eff.op === "upsert") {
             await submitMutation(upsertFn.call(store, entity, eff.values, wrappedRefused), active);
           } else if (eff.op === "create") {

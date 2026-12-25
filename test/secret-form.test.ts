@@ -114,29 +114,31 @@ async function sealingStore() {
   return { store, sent, open, keyReads }
 }
 
+const paymentId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+
 Deno.test({ name: "every write of a secret field leaves sealed to its row, whichever writer states it", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   const { store, sent, open } = await sealingStore()
   try {
-    await store.patch("payment", [{ key: "p1", changes: { amount: 990, pin: "4321" } }])
-    await store.add("payment", [{ id: "p2", amount: 990, pin: "8765" }])
+    await store.patch("payment", [{ key: paymentId(1), changes: { amount: 990, pin: "4321" } }])
+    await store.add("payment", [{ id: paymentId(2), amount: 990, pin: "8765" }])
     const writes = sent.filter((r) => r.method !== "GET")
     expect(writes.map((r) => r.method)).toEqual(["PATCH", "POST"])
     // Ciphertext alone in the pin; the rest of each body is the writer's.
     expect(writes[0].body.pin).toMatch(SEAL2)
     expect(writes[1].body[0].pin).toMatch(SEAL2)
-    expect(await open(writes[0].body.pin, "p1")).toBe("4321")
-    expect(await open(writes[1].body[0].pin, "p2")).toBe("8765")
+    expect(await open(writes[0].body.pin, paymentId(1))).toBe("4321")
+    expect(await open(writes[1].body[0].pin, paymentId(2))).toBe("8765")
     // One RSA-OAEP block holds 318 bytes; a bearer token is longer.
     for (const token of ["t".repeat(391), "k".repeat(4096), "x".repeat(16384)]) {
-      await store.patch("payment", [{ key: "p1", changes: { pin: token } }])
+      await store.patch("payment", [{ key: paymentId(1), changes: { pin: token } }])
       expect(sent.at(-1)!.body.pin).toMatch(SEAL2)
-      expect(await open(sent.at(-1)!.body.pin, "p1")).toBe(token)
+      expect(await open(sent.at(-1)!.body.pin, paymentId(1))).toBe(token)
     }
     const before = sent.length
-    await expect(store.patch("payment", [{ key: "p1", changes: { pin: "x".repeat(16385) } }])).rejects.toThrow("payment.pin holds at most 16384 bytes")
+    await expect(store.patch("payment", [{ key: paymentId(1), changes: { pin: "x".repeat(16385) } }])).rejects.toThrow("payment.pin holds at most 16384 bytes")
     expect(sent.length).toBe(before)
     // Left blank, it is not sent.
-    await store.patch("payment", [{ key: "p1", changes: { amount: 1, pin: "" } }])
+    await store.patch("payment", [{ key: paymentId(1), changes: { amount: 1, pin: "" } }])
     expect("pin" in sent.at(-1)!.body).toBe(false)
   } finally { await store.close() }
 } })
@@ -146,11 +148,11 @@ Deno.test({ name: "every write of a secret field leaves sealed to its row, which
 Deno.test({ name: "a write reads the published seal key once, and the next write reads it again", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   const { store, sent, open, keyReads } = await sealingStore()
   try {
-    await store.add("payment", [{ id: "p3", amount: 1, pin: "1111" }, { id: "p4", amount: 2, pin: "2222" }, { id: "p5", amount: 3, pin: "3333" }])
+    await store.add("payment", [{ id: paymentId(3), amount: 1, pin: "1111" }, { id: paymentId(4), amount: 2, pin: "2222" }, { id: paymentId(5), amount: 3, pin: "3333" }])
     expect(keyReads.n).toBe(1)
     const posted = sent.filter((r) => r.method === "POST").at(-1)!.body
-    expect(await open(posted[2].pin, "p5")).toBe("3333")
-    await store.patch("payment", [{ key: "p3", changes: { pin: "4444" } }])
+    expect(await open(posted[2].pin, paymentId(5))).toBe("3333")
+    await store.patch("payment", [{ key: paymentId(3), changes: { pin: "4444" } }])
     expect(keyReads.n).toBe(2)
   } finally { await store.close() }
 } })
