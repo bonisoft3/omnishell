@@ -687,6 +687,7 @@ async function loadRenderers(screen, appBase, route, endowmentsMap, document) {
 const REGION_ATTRS = new Set([
   "data-text", "data-filter", "data-select", "data-empty", "data-empty-row", "data-when",
   "data-project", "data-order", "data-display-order", "data-exit-motion", "data-machine", "data-cortex",
+  "data-value-label",
 ]);
 
 /** Whether the running region `h` is not the one `from` states. */
@@ -1795,10 +1796,46 @@ function bindTexts(scope, ctx, renderers = {}, pass) {
 const SDK_VALUE_BINDINGS = new Map([
   ["ui-date-picker", "nullable-string"],
   ["ui-select", "select"],
+  ["ui-combobox", "select"],
   ["ui-password-input", "string"],
   ["ui-otp-input", "string"],
   ["ui-slider", "slider"],
 ]);
+
+/** Names selections whose options the list has not loaded, as the row states
+ * them in data-value-label. A label seen in the list wins: right after a
+ * submit the row can hold the new selection beside the previous names.
+ * Returns whether a drawn selection has a new name. */
+function bindSelectedLabels(el, valueTemplate, ctx) {
+  const template = el.getAttribute("data-value-label");
+  if (template === null) return false;
+  if (!WHOLE_PLACEHOLDER.test(template)) throw new ProgramError(`data-value-label="${template}" must be one placeholder`);
+  const keys = [lookup(valueTemplate.slice(1, -1), ctx) ?? []].flat();
+  const names = [lookup(template.slice(1, -1), ctx) ?? []].flat();
+  const mounted = el._prontoLabels !== undefined;
+  const labels = (el._prontoLabels ??= { names: undefined, stated: new Map(), seen: new Map() });
+  // Names that have not moved are the previous selection's: each stays with
+  // the key it named, and a key they never named shows as itself.
+  const text = JSON.stringify(names);
+  let renamed = false;
+  if (names.length === keys.length && text !== labels.names) {
+    keys.map(String).forEach((key, index) => {
+      const name = names[index] ?? undefined;
+      if (labels.stated.get(key) !== name) renamed = true;
+      labels.stated.set(key, name);
+      labels.seen.delete(key);
+    });
+    labels.names = text;
+  }
+  if (mounted && !renamed) return false;
+  // A new function has the component draw its chips again.
+  el.itemToLabel = (key) => {
+    const option = [...el.querySelectorAll("ui-combobox-item")].find((item) => item.getAttribute("value") === key);
+    if (option?.hasAttribute("label")) labels.seen.set(key, option.getAttribute("label"));
+    return labels.seen.get(key) ?? labels.stated.get(key) ?? key;
+  };
+  return mounted;
+}
 
 /** Marks a control edited once the reader types into it, until its form
  * resets, so no binding overwrites what has not been sent. */
@@ -2041,12 +2078,15 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
               const value = interpolate(template, ctx);
               el.value = value === "" ? null : value;
             } else if (sdkKind === "select") {
+              const renamed = el.localName === "ui-combobox" && bindSelectedLabels(el, template, ctx);
               const multiple = el.hasAttribute("multiple") && el.getAttribute("multiple") !== "false";
               if (multiple) {
                 const raw = lookup(template.slice(1, -1), ctx);
                 el.value = Array.isArray(raw) ? raw : raw === null || raw === undefined || raw === "" ? [] : [String(raw)];
               } else {
                 const value = interpolate(template, ctx);
+                // The input takes a selection's name only as its value arrives.
+                if (renamed && el.value === value) el.value = null;
                 el.value = value === "" ? null : value;
               }
             } else if (sdkKind === "slider") {

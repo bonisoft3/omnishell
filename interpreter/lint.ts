@@ -161,6 +161,7 @@ const CONTROLS = new Map([
   ["textarea", "textarea"],
   ["select", "select"],
   ["ui-select", "select"],
+  ["ui-combobox", "select"],
   ["ui-date-picker", "date"],
   ["ui-slider", "range"],
   ["ui-password-input", "password"],
@@ -1104,15 +1105,17 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
  * sibling. */
 export function scrollLint(html: string): string[] {
   const out: string[] = [];
-  walkTags<{ tag: string }>(html, (tag, attrText) => {
+  walkTags<{ tag: string; repeated: boolean }>(html, (tag, attrText, stack) => {
     const { attr, has } = attrsOf(attrText);
     const id = attr("id");
+    // The component assigns a repeated combobox's content its id, where none may be authored.
+    const repeated = has("data-sdk-repeated") || stack.some((frame) => frame.repeated);
     for (const name of ["data-on-scroll", "data-on-scrollend"]) {
-      if (has(name) && !id) {
+      if (has(name) && !id && !(repeated && tag === "ui-combobox-content")) {
         out.push(`${label(tag, attr)} declares ${name} without an id; a heard scroller must carry its own id`);
       }
     }
-    return { tag };
+    return { tag, repeated };
   });
   return out;
 }

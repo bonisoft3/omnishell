@@ -168,9 +168,8 @@ export function prepareHostDomOwnership(screen, declarations, { authored = true 
         ? elements.filter(element => element.getAttribute('data-sdk-repeated') === target.repeated)
         : elements.filter(element => element.id === target.root);
       if (repeated) {
-        if (authored && matches.length !== 1) throw Error(`Host-DOM ${name} needs one repeated root [data-sdk-repeated="${target.repeated}"]`);
-        if (authored) {
-          const component = matches[0];
+        if (authored && matches.length === 0) throw Error(`Host-DOM ${name} needs a repeated root [data-sdk-repeated="${target.repeated}"]`);
+        if (authored) for (const component of matches) {
           if (!isDynamic(component)) throw Error(`Host-DOM ${name} repeated root [data-sdk-repeated="${target.repeated}"] must be inside a dynamic region or template`);
           if (component.hasAttribute('id') || component.querySelector('[id]')) throw Error(`Host-DOM ${name} repeated root [data-sdk-repeated="${target.repeated}"] cannot declare static id attributes`);
         }

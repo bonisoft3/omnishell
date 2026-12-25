@@ -653,3 +653,17 @@ describe("Codex review regressions", () => {
     await m.stop()
   })
 })
+
+describe("scrollLint inside a repeated control", () => {
+  const field = (marker: string) =>
+    `<div data-live="expense"><template data-item><form><ui-combobox${marker}><ui-combobox-content data-on-scrollend="more"></ui-combobox-content></ui-combobox><ul data-on-scrollend="more"></ul></form></template></div>`
+
+  // The generator refuses ids there and the component assigns its content one;
+  // the terminal refuses the scroll of anything else without its own.
+  it("asks no id of a repeated combobox's content, and still asks what is in and beside it", () => {
+    const marked = field(' data-sdk-repeated="category"')
+    expect(scrollLint(marked).length).toBe(1)
+    expect(scrollLint(field("")).length).toBe(2)
+    expect(scrollLint(marked.replace("</ui-combobox-content>", '<div data-on-scroll="more"></div></ui-combobox-content>')).length).toBe(2)
+  })
+})

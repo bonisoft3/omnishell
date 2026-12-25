@@ -463,8 +463,18 @@ Deno.test("repeated host-DOM targets own opaque parts inside templates, reject s
   assert.throws(() => prepareHostDomOwnership(parse('<section><ui-date-picker data-sdk-repeated="row-dp"><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker></section>'), declaration), /dynamic region or template/);
 
   // Empty or stale served markup may legitimately contain zero repeated instances;
-  // authored markup still requires exactly one repeated root.
+  // authored markup requires at least one repeated root.
   const emptyServed = parse('<section><div data-live="items"></div></section>');
   prepareHostDomOwnership(emptyServed, declaration, {authored: false});
-  assert.throws(() => prepareHostDomOwnership(emptyServed, declaration), /one repeated root/);
+  assert.throws(() => prepareHostDomOwnership(emptyServed, declaration), /needs a repeated root/);
+
+  // Create and edit templates may share a marker; each root is owned and checked.
+  const template = html.slice('<section>'.length, -'</section>'.length);
+  const shared = parse(`<section>${template}${template}</section>`);
+  prepareHostDomOwnership(shared, declaration);
+  for (const each of shared.querySelectorAll("template")) {
+    assert.equal(ownsHostDomChildren(each.firstElementChild!.querySelector("ui-date-picker-content")!), true);
+  }
+  const second = template.replace('<input type="text">', '<input id="dup" type="text">');
+  assert.throws(() => prepareHostDomOwnership(parse(`<section>${template}${second}</section>`), declaration), /static id/);
 });

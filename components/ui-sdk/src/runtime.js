@@ -601,11 +601,25 @@ function mountCalendar({root: calendar, signal, onDispose}, screen, {store, call
   calendar.dataset.packageReady = 'true';
 }
 
+// The row's form reads and submits a repeated combobox and the live list
+// renders its options, so the mount owns only the popups left open.
+function mountRepeatedCombobox(screen, {signal}, spec) {
+  if (!name.test(spec.repeated)) throw Error('Repeated combobox needs a simple marker');
+  if (signal.aborted) return () => {};
+  const dispose = () => {
+    signal.removeEventListener('abort', dispose);
+    for (const root of screen.querySelectorAll(`ui-combobox[data-sdk-repeated="${spec.repeated}"]`)) root.open = false;
+  };
+  signal.addEventListener('abort', dispose, {once: true});
+  return dispose;
+}
+
 export function mountPackage(screen, env, spec) {
   const ids = identifiers(spec);
   if (spec?.version !== 1) throw Error('Component package needs version 1');
   if (spec.kind === 'token-editor') return mountInteraction(screen, env.signal, spec.editor.element, scope => mountTokenEditor(scope, screen, env, spec, ids));
   if (spec.kind === 'sdk-calendar') return mountInteraction(screen, env.signal, spec.element, scope => mountCalendar(scope, screen, env, spec));
+  if (spec.kind === 'sdk-combobox' && spec.repeated !== undefined) return mountRepeatedCombobox(screen, env, spec);
   if (spec.kind === 'sdk-combobox') return mountInteraction(screen, env.signal, spec.element, scope => mountCombobox(scope, screen, env, spec, ids));
   throw Error(`Unsupported component package kind: ${spec?.kind}`);
 }
