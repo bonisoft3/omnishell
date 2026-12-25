@@ -7,10 +7,11 @@ const route = (name: string, path: string) => ({ path, screen: name, nav: { labe
 
 /** A development door: files as they stand, and the shape a save is told by. */
 function door() {
+  const config = { app: "sources", sources: "/pronto/source", tables: [], routes: [route("home", "/"), route("other", "/other")] }
   const files = new Map<string, string>([
     ["/shell/index.html", `<!doctype html><html><head><base href="/shell/"><link rel="stylesheet" href="shell.css"></head><body><div id="app"></div><script type="module" src="boot.js"></script></body></html>`],
     ["/shell/boot.js", `import { createShell } from "/omnishell/interpreter/shell.js"; createShell({ config: "./shell.json", mount: document.getElementById("app") }).then((app) => { window.navigate = app.navigate })`],
-    ["/shell/shell.json", JSON.stringify({ app: "sources", sources: "/pronto/source", tables: [], routes: [route("home", "/"), route("other", "/other")] })],
+    ["/shell/shell.json", JSON.stringify(config)],
     ["/shell/shell.css", `@import url("shared/tokens.css");`],
     ["/shell/shared/tokens.css", "body { --token: before }"],
     ["/shell/screens/home.html", home()],
@@ -45,6 +46,7 @@ function door() {
     return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } })
   })
   return {
+    config,
     origin: `http://127.0.0.1:${server.addr.port}`,
     holding: () => holding,
     save(path: string, text: string) {
@@ -91,6 +93,114 @@ describe("a development door's saved files", () => {
         await browserExpect.poll(() => variable('[data-screen="other"]', "--other")).toBe("after")
         expect(await page.evaluate(() => (globalThis as unknown as { same?: boolean }).same)).toBe(true)
         expect(errors).toEqual([])
+      })
+    } finally { await dev.close() }
+  })
+
+  it("that lint refuses are listed over the page until they are fixed", async () => {
+    const dev = door()
+    const finding = (message: string) => JSON.stringify([{ severity: "error", path: "shell/screens/home.html", message }])
+    try {
+      dev.save("/shell/shell.json", JSON.stringify({ ...dev.config, findings: "/shell/findings.json" }))
+      dev.save("/shell/findings.json", finding("found before the page opened"))
+      await withPage(async (page) => {
+        await page.goto(dev.origin)
+        const panel = page.locator("[data-pronto-findings]")
+        await browserExpect(panel).toContainText("found before the page opened")
+        await browserExpect.poll(dev.holding).toBe(1)
+        await page.evaluate(() => { (globalThis as unknown as { same: boolean }).same = true })
+        await page.locator("#draft").fill("half a thought")
+
+        // A message is text, whatever it quotes from the markup.
+        dev.save("/shell/findings.json", finding('<img src="x"> reads "nothing"'))
+        await browserExpect(panel).toContainText('<img src="x"> reads "nothing"')
+        await browserExpect(panel).toContainText("shell/screens/home.html")
+        await browserExpect(page.locator("#draft")).toBeFocused()
+
+        await panel.getByRole("button", { name: "Dismiss" }).click()
+        await browserExpect(panel).toHaveCount(0)
+        dev.save("/shell/findings.json", finding("another"))
+        await browserExpect(panel).toBeVisible()
+        dev.save("/shell/findings.json", "[]")
+        await browserExpect(panel).toHaveCount(0)
+        await browserExpect(page.locator("#draft")).toHaveValue("half a thought")
+        expect(await page.evaluate(() => (globalThis as unknown as { same?: boolean }).same)).toBe(true)
+      })
+    } finally { await dev.close() }
+  })
+
+  it("mend a page the last save broke, and one that never drew", async () => {
+    const dev = door()
+    const broken = home('<div data-live="nonexistent"><template data-item><p></p></template></div>')
+    try {
+      await withPage(async (page) => {
+        const error = page.locator("[data-shell-error]")
+        await page.goto(dev.origin)
+        await browserExpect.poll(dev.holding).toBe(1)
+        await page.locator("#draft").fill("half a thought")
+        dev.save("/shell/screens/home.html", broken)
+        await browserExpect(error).toContainText("nonexistent")
+
+        // Another file's save says nothing of this one, which is still broken.
+        dev.save("/shell/shared/tokens.css", "body { --token: after }")
+        await browserExpect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--token"))).toBe("after")
+        await browserExpect(error).toContainText("nonexistent")
+        dev.save("/shell/screens/home.html", home())
+        await browserExpect(error).toHaveCount(0)
+        // The markup it was broken from, whole again, though it was on show before.
+        await browserExpect(page.locator('[data-live="nonexistent"]')).toHaveCount(0)
+        await browserExpect(page.locator("#draft")).toHaveValue("half a thought")
+
+        dev.save("/shell/screens/home.html", broken)
+        await browserExpect(error).toBeVisible()
+        await page.reload()
+        await browserExpect(error).toContainText("nonexistent")
+        await browserExpect.poll(dev.holding).toBe(1)
+        dev.save("/shell/screens/home.html", home('<p id="mended">Mended</p>'))
+        await browserExpect(page.locator("#mended")).toHaveText("Mended")
+        await browserExpect(error).toHaveCount(0)
+      })
+    } finally { await dev.close() }
+  })
+
+  it("made before a page opened in the background is first seen reach it", async () => {
+    const dev = door()
+    try {
+      await withPage(async (page) => {
+        await page.addInitScript(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }))
+        await Promise.all([page.waitForResponse((res) => res.url().includes("/pronto/source")), page.goto(dev.origin)])
+        await browserExpect(page.locator("h1")).toHaveText("Home")
+        dev.save("/shell/screens/home.css", ".screen { --home: missed }")
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { value: false, configurable: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+        })
+        await browserExpect.poll(() => page.locator(".screen").first().evaluate((el) => getComputedStyle(el).getPropertyValue("--home"))).toBe("missed")
+      })
+    } finally { await dev.close() }
+  })
+
+  it("leave an open dialog usable under what lint finds", async () => {
+    const dev = door()
+    try {
+      dev.save("/shell/shell.json", JSON.stringify({ ...dev.config, findings: "/shell/findings.json" }))
+      dev.save("/shell/findings.json", "[]")
+      await withPage(async (page) => {
+        await page.goto(dev.origin)
+        await browserExpect.poll(dev.holding).toBe(1)
+        await page.evaluate(() => {
+          const dialog = document.createElement("dialog")
+          dialog.style.cssText = "inset:auto 0 0 0;margin:0"
+          dialog.innerHTML = "<button>Under</button>"
+          dialog.querySelector("button")!.onclick = () => dialog.close()
+          document.body.append(dialog)
+          dialog.showModal()
+        })
+        dev.save("/shell/findings.json", JSON.stringify([{ severity: "error", path: "a", message: "b" }]))
+        await browserExpect(page.locator("[data-pronto-findings]")).toBeVisible()
+        await page.getByRole("button", { name: "Under" }).click()
+        await page.getByRole("button", { name: "Dismiss" }).click()
+        await browserExpect(page.locator("[data-pronto-findings]")).toHaveCount(0)
       })
     } finally { await dev.close() }
   })

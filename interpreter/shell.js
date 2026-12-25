@@ -302,12 +302,13 @@ export async function createShell({ config, mount, preload = true, hostDomModule
   let servedStrip = mount.previousElementSibling?.localName === "nav" ? mount.previousElementSibling : null;
   const servedCas = document.querySelector('meta[name="pronto-cas"]')?.getAttribute("content");
   const dismissSplash = () => document.getElementById("pronto-splash")?.remove();
+  const clearBanner = () => mount.querySelector(":scope > [data-shell-error]")?.remove();
   const banner = (err) => {
     dismissSplash();
     // A slot is a screen on its way: one taken out of the mount draws where
     // nobody sees it, and the page stays blank once the screen presents.
     if (!mount.querySelector(":scope > .shell-screen")) mount.replaceChildren();
-    mount.querySelector(":scope > [data-shell-error]")?.remove();
+    clearBanner();
     const pre = document.createElement("pre");
     pre.dataset.shellError = "";
     pre.setAttribute("role", "alert");
@@ -986,7 +987,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       presented = entry;
       dismissSplash();
       syncAuthDOM(nav, session, { signOut, chrome, cfg, lifecycle: sessionLifecycle });
-      mount.querySelector(":scope > [data-shell-error]")?.remove();
+      clearBanner();
       evict(entry.route);
     };
     const restorePresentation = async (failed) => {
@@ -1851,7 +1852,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         await current.handle.retarget(params);
         if (turn !== showing) return;
         feedback.settle();
-        mount.querySelector(":scope > [data-shell-error]")?.remove();
+        clearBanner();
         describe(document, cfg, { route, params, locale, written, el: current.el, origin: location.origin });
         linkPrefetch.idle();
         return;
@@ -2263,6 +2264,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (templateHash(html) !== entry.cas) {
           const saved = captureFields(entry.el);
           morphDrafts.set(entry.el, saved);
+          // A morph that fails partway leaves the screen on no template.
+          entry.cas = null;
           try {
             await entry.handle.morph(html, { preserve: () => restoreFields(entry.el, saved) });
           } finally {
@@ -2467,7 +2470,16 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     };
     const heed = () => checkRelease()?.catch(unheard);
     // A development door's saved files, by the mechanisms a release's take.
-    const takeSources = async (paths) => {
+    // A save the page could not take is taken again with the next.
+    const untaken = new Set();
+    const takeSources = async (saved, drew) => {
+      if (saved.includes(cfg.findings)) sourceSync.showFindings(cfg.findings).catch(unheard);
+      const served = saved.filter((p) => p !== cfg.findings);
+      if (served.length === 0) return;
+      if (!drew) return location.reload();
+      for (const path of served) untaken.add(path);
+      const paths = [...untaken];
+      clearBanner();
       const screens = cfg.routes.map((r) => ({
         html: new URL(r.files.html, appBase).pathname,
         css: new URL(r.files.css, appBase).pathname,
@@ -2479,9 +2491,11 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (plan.kind === "restart" || plan.catalogues?.length) return location.reload();
       forgetFiles(files);
       await sourceSync.refreshStyles(shared);
-      if (plan.kind === "unchanged") return;
-      await updateHandlers(plan.handlers);
-      await updateScreens(plan.screens);
+      if (plan.kind !== "unchanged") {
+        await updateHandlers(plan.handlers);
+        await updateScreens(plan.screens);
+      }
+      untaken.clear();
     };
     // A control losing focus only retries what was found while editing, and
     // with nothing found it schedules nothing: every blur and change on the
@@ -2499,13 +2513,15 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // Followed from before the first screen's files are drawn, and taken after:
     // a save between the two is not missed.
     const sourceSync = cfg.sources && await import("./source-sync.js");
-    let drawn;
+    const { promise: first, resolve: drawn } = Promise.withResolvers();
     if (sourceSync) {
-      const first = new Promise((resolve) => { drawn = resolve; });
-      sourceSync.followSources(new URL(cfg.sources, location.origin), (paths) => first.then(() => takeSources(paths)).catch(unheard), () => location.reload()).catch(banner);
+      sourceSync.followSources(new URL(cfg.sources, location.origin), (paths) => first.then((drew) => takeSources(paths, drew)).catch(unheard), () => location.reload()).catch(banner);
+      if (cfg.findings) sourceSync.showFindings(cfg.findings).catch(unheard);
     }
-    await show();
-    drawn?.();
+    await show().then(() => drawn(true), (error) => {
+      drawn(false);
+      throw error;
+    });
     if (running && arriving && (arriving.route.offlineReads !== "replicated" || cfg.auth?.required || cfg.auth?.guests === false) &&
         navigator.serviceWorker?.controller && !document.querySelector('meta[name="pronto-kept"]')) {
       void revalidateNavigation(new URL(bootPath, location.origin).href, { presentedRelease: await checkpointRelease(running) });
