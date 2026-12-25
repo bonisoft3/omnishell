@@ -16,6 +16,8 @@ say:
           - do: mise exec -- deno cache --frozen --lock server/deno.lock --config server/deno.json server/prepare.ts
   generate:
     rulemap:
+      auto-bayt:
+        cmds: [{use: "project:../bayt/stacks/sayt/auto-bayt.nu", do: "auto-bayt"}]
       bundle:
         priority: 1
         cmds:
@@ -46,12 +48,12 @@ say:
           - do: "deno check --config test/deno.json src/ test/ check-visual.ts runtime/cli.ts server/prepare.ts"
   test:
     jobs: 4
-    unitCache:
-      runtime: ../bayt/runtime/cache.nu
+    runner:
+      module: ../bayt/stacks/sayt/rules.nu
       root: ../..
       entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|js)$'
       exclude: ["plugins/*/docs/**/*.md", "libraries/*/docs/**/*.md"]
-      sources:
+      srcs:
         - "plugins/omnishell/**"
         - "plugins/sayt/**"
         - "plugins/bayt/**"
@@ -92,7 +94,7 @@ say:
           - do: "sh -c 'cd android && ./gradlew test'"
           - do: "sh -c 'cd ios && swift test'"
       runtime:
-        unit: {seeded: false}
+        unit: &runtimeTests {seeded: false, exclude: ["libraries/mecha/**"]}
         priority: -1
         cmds:
           - do: "deno test --config test/deno.json --allow-read --allow-write --allow-run runtime/cli_test.ts"
@@ -102,7 +104,7 @@ say:
       # The stub is named rather than the launchers wrapping it: a shebang
       # elects one platform, and this rule stands on every platform sayt does.
       battery:
-        unit: {seeded: false}
+        unit: *runtimeTests
         priority: -1
         cmds:
           - do: "mise tool-stub runtime/deno.toml run --no-lock --no-check --node-modules-dir=none --config test/deno.json --allow-read=. --allow-write=. --allow-env runtime/cli.ts check battery --self-test"

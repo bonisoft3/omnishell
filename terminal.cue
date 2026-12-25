@@ -595,7 +595,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			verb:      "lint" | "test" | "integrate"
 			cmds:      [...string]
 			note:      string
-			if verb == "test" {unit?: {files: [...string], seeded?: bool, env?: [...string]}}
+			if verb == "test" {unit?: {...}}
 		}
 		checks: visual: {
 			// A laid-out page over real content, so the cluster has to be up

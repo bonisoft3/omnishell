@@ -169,10 +169,10 @@ From `plugins/omnishell`, run `mise exec -- pnpm test` and
 entry points are:
 
 ```sh
-mise exec -- nu -I ../../plugins/sayt -c 'use task-leaf.nu; task-leaf doctor'
-mise exec -- nu -I ../../plugins/sayt -c 'use task-leaf.nu; task-leaf generate'
-mise exec -- nu -I ../../plugins/sayt -c 'use task-leaf.nu; task-leaf lint'
-mise exec -- nu -I ../../plugins/sayt -c 'use task-leaf.nu; task-leaf test'
+mise exec -- nu -I ../../plugins/sayt -c 'use ../../plugins/bayt/stacks/sayt/task-leaf.nu; task-leaf doctor'
+mise exec -- nu -I ../../plugins/sayt -c 'use ../../plugins/bayt/stacks/sayt/task-leaf.nu; task-leaf generate'
+mise exec -- nu -I ../../plugins/sayt -c 'use ../../plugins/bayt/stacks/sayt/task-leaf.nu; task-leaf lint'
+mise exec -- nu -I ../../plugins/sayt -c 'use ../../plugins/bayt/stacks/sayt/task-leaf.nu; task-leaf test'
 ```
 
 Use the app's ordinary `./saytw integrate` for its complete generated integration
