@@ -1671,7 +1671,13 @@ function clearBindings(scope) {
     for (const name of Object.keys(el._prontoAttrs ?? {})) {
       // Resolved at submit (resolveHidden), never bound back.
       if (name === "data-value" && el.type === "hidden") continue;
+      // Read again for the row that next stands here.
+      if (name === "data-bind-open") continue;
       el.removeAttribute(name);
+    }
+    if (el.hasAttribute("data-bind-open")) {
+      el.open = false;
+      holdOpen(el, undefined);
     }
   }
   const targets = scope.matches?.("[data-text]") ? [scope] : [];
@@ -1835,6 +1841,46 @@ function bindSelectedLabels(el, valueTemplate, ctx) {
     return labels.seen.get(key) ?? labels.stated.get(key) ?? key;
   };
   return mounted;
+}
+
+/** Admits a row's open state to the component that shows it (wireOpen writes
+ * the other way). A change of the reader's still on its way to the row holds,
+ * and the row is read again once it lands. */
+function admitOpen(el, template, ctx) {
+  if (!WHOLE_PLACEHOLDER.test(template)) throw new ProgramError(`data-bind-open="${template}" must be one placeholder`);
+  if (ctx.inert) return;
+  const open = Boolean(lookup(template.slice(1, -1), ctx));
+  if (Boolean(el.open) === open) return;
+  if (el._prontoOpening > 0) el._prontoOpenStale = true;
+  else el.open = open;
+}
+
+/** Names what keeps a component's open state: the row it shows now, or nothing
+ * while no row stands, when it does not open. One listener asks for whichever
+ * holder stands, since an element outlives the regions hydrated on it. */
+function holdOpen(el, holder) {
+  el._prontoHolder = holder;
+  if (el._prontoOpening !== undefined) return;
+  el._prontoOpening = 0;
+  el.addEventListener("openchange", async (event) => {
+    if (event.target !== el || event.defaultPrevented || !el.hasAttribute("data-bind-open")) return;
+    const writer = el._prontoHolder;
+    if (!writer?.stands()) return event.preventDefault();
+    el._prontoOpening += 1;
+    let kept = false;
+    try {
+      kept = await writer.write(event.detail.value);
+    } catch {
+      // The write's own track reports it; the component goes back to its row.
+    }
+    el._prontoOpening -= 1;
+    const now = el._prontoHolder;
+    if (!kept || now?.ctx !== writer.ctx) el._prontoOpenStale = true;
+    if (el._prontoOpening > 0 || !el._prontoOpenStale) return;
+    el._prontoOpenStale = false;
+    if (now === undefined) el.open = false;
+    else now.reread();
+  });
 }
 
 /** Marks a control edited once the reader types into it, until its form
@@ -2001,6 +2047,10 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
       if (template === null || !PLACEHOLDER.test(template)) continue;
       stash[name] = template;
       const attr = { name, value: template };
+      if (name === "data-bind-open") {
+        admitOpen(el, template, ctx);
+        continue;
+      }
       // The fixture adapter: an interpolated img src would fire a real request
       // the moment it is set; a transparent pixel keeps the layout box instead.
       if (ctx.inert && el.localName === "img" && (attr.name === "src" || attr.name === "data-image-src")) {
@@ -3761,6 +3811,31 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         detail: { screen: route.screen, action: command.replace(/^--/, ""), fields: [], params },
       }));
     }
+    // A component opens and closes on its own, so its row follows it. Wired
+    // ahead of any data-on-openchange, whose own writes then land after.
+    const wireOpen = (root, id) => {
+      const row = () => id === undefined ? getRows()[0] : getRows().find((row) => String(row.id) === id);
+      for (const el of [root, ...rendererElements(root, "[data-bind-open]")]) {
+        if (!el.hasAttribute("data-bind-open") || (el !== root && !ownedBy(el, root))) continue;
+        const field = el.getAttribute("data-bind-open").slice(1, -1);
+        holdOpen(el, {
+          ctx,
+          stands: () => row() !== undefined,
+          // A paused screen reads its rows as it resumes.
+          reread: () => { if (held === "shown") region._prontoReread(); },
+          write: (value) => {
+            const current = row();
+            const stated = { id: current.id, row: { [field]: value } };
+            // A slot still on its data-empty-row has no row to patch.
+            const kept = applyUpdates([current === region._prontoFallbackRow
+              ? { op: "put", ...stated, absent: current }
+              : { op: "patch", ...stated }], deliver);
+            track(kept).catch(failed);
+            return kept;
+          },
+        });
+      }
+    };
     // Down the tree, not just at its root: an affordance is rarely the element
     // that declares the read. Inside an item it acts on that row and carries
     // its id; outside one it acts on what the region read. The walk stops at
@@ -3795,10 +3870,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // listeners outlive the refresh, so walking it again is a walk of the
     // whole list per write. Nothing else of a list's is left to bind — its
     // markup outside the items is swept on the first render.
-    if (items === null) bindTree(region, undefined);
-    else {
+    if (items === null) {
+      wireOpen(region, undefined);
+      bindTree(region, undefined);
+    } else {
       bind(region, undefined);
-      for (const item of items) bindTree(item, item.dataset.id);
+      for (const item of items) {
+        wireOpen(item, item.dataset.id);
+        bindTree(item, item.dataset.id);
+      }
     }
 
     // data-machine: the #Machine subset — machine.cue holds the vocabulary
@@ -5762,7 +5842,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         wireForm(form, () => currentRow.id, () => ({ params: ctx.params, row: currentRow }), region);
       }
     };
-    if (templates.length === 0) wireSlotForms();
+    if (templates.length === 0) {
+      wireSlotForms();
+      for (const el of rendererElements(region, "[data-bind-open]")) {
+        if (ownedBy(el, region)) holdOpen(el, undefined);
+      }
+    }
+    region._prontoReread = () => guarded();
     const attempt = guarded();
     attempt.then(finishActions, finishActions);
     // A nested region's ProgramError reaches its enclosing row through
@@ -6176,6 +6262,9 @@ function adoptTree(from, to, { rows, live = false, pairs, enter = false, present
   }
   if (Object.keys(stash).length > 0) to._prontoAttrs = stash;
   else delete to._prontoAttrs;
+  // Names a field instead of showing one, so the element states it as written.
+  if (stash["data-bind-open"] === undefined) to.removeAttribute("data-bind-open");
+  else to.setAttribute("data-bind-open", stash["data-bind-open"]);
   // Typed into before the shell arrived: an edit its binding must not
   // overwrite, as one typed after is. A running control's value is its
   // binding's, set apart from the attribute, and says nothing of the reader.

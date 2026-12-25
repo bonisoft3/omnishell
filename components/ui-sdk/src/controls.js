@@ -495,7 +495,7 @@ export function mountRepeatedControl(screen, environment, spec) {
   if (signal.aborted) return () => {};
   checkedObject(spec, ['family', 'name', 'repeated', 'static', 'local'], 'Repeated control spec must be an object');
   const profile = controlProfile(spec.family);
-  if (!repeatedControls.includes(spec.family) || profile.controllerFactory || profile.notifications || profile.modalPart) {
+  if (!repeatedControls.includes(spec.family) || profile.controllerFactory || profile.notifications) {
     throw Error(`Control ${spec.family} cannot be mounted as a repeated control`);
   }
   if (!name.test(spec.name ?? '')) throw Error('Control needs a simple name');
@@ -513,6 +513,8 @@ export function mountRepeatedControl(screen, environment, spec) {
     for (const root of screen.querySelectorAll(`[data-sdk-repeated="${spec.repeated}"]`)) {
       if (root.localName !== profile.tag) continue;
       if (phase === 'mount') applyStatic(root, profile, effectiveStatic);
+      // The row has already said whether a bound root is open.
+      if (phase === 'mount' && root.hasAttribute('data-bind-open')) continue;
       resetTransient(root, profile, phase);
     }
   };
