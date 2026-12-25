@@ -128,6 +128,45 @@ Deno.test({
   },
 });
 
+const unanswered = {
+  lost: "an unanswered natural-key insert is unacknowledged without a matching row",
+  committed: "an unanswered natural-key insert is confirmed by its minted key",
+  truncated: "a natural-key insert whose reply body is cut off is confirmed by its minted key",
+};
+for (const [reply, name] of Object.entries(unanswered)) Deno.test({
+  name,
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fake = server();
+    const inserted = [];
+    const committed = reply !== "lost";
+    const fetch = async (url, init) => {
+      if (init?.method !== "POST") return fake.fetch(url, init);
+      const [row] = JSON.parse(init.body);
+      inserted.push(row.id);
+      if (!committed) throw new TypeError("no response");
+      const res = await fake.fetch(url, init);
+      if (reply === "committed") throw new TypeError("no response");
+      const cut = new ReadableStream({ start: controller => controller.error(new TypeError("reply cut off")) });
+      return new Response(cut, { status: res.status, headers: res.headers });
+    };
+    await withBrowser({ fetch, storage: { "pronto-token": { token: "reader-token", user: { id: "reader" } } } }, async createStore => {
+      const store = createStore(fake.base, {
+        tables: ["note"], carriers: FIXTURE_CARRIERS, uniques: { note: [["slug"]] },
+        schema: { note: { durability: "server", fields: [{ name: "id", type: "string" }, { name: "slug", type: "string" }] } },
+      });
+      try {
+        const error = await store.upsertBy("note", { slug: "fresh" }).then(() => null, error => error);
+        if (committed) assert(error === null, `confirmed insert must settle: ${error}`);
+        else assert(error instanceof TypeError && error.message === "no response", "an absent generated key must preserve the failed write");
+        assert(inserted.length === 1 && fake.writes === Number(committed), "reconciliation never repeats the insert");
+        assert(fake.requests.at(-1).url.searchParams.get("id") === `eq.${inserted[0]}`, "check the id this invocation minted");
+      } finally { await store.close(); }
+    });
+  },
+});
+
 Deno.test({
   name: "a server command waits for acceptance beyond the queue window and forwards its eventual refusal without waking readers",
   sanitizeOps: false,

@@ -35,6 +35,8 @@ import { assetURL } from "./preloads.js";
 
 export { columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseLimit, parseSelect, routeOf };
 
+class UnansweredInsert extends TypeError {}
+
 const HEADERS = { "Content-Type": "application/json" };
 
 // RSA deployments keep seal2 until their published key rotates to X-Wing.
@@ -325,7 +327,14 @@ function createTransport(pendingSession = null) {
     let conflicted = false;
     for (let sent = 1; ; sent++) {
       requireOpen();
-      res = await fetch(url, init);
+      try {
+        res = await fetch(url, init);
+      } catch (cause) {
+        if (init?.method === "POST" && headers.has("Idempotency-Key") && cause instanceof TypeError && !init.signal?.aborted) {
+          throw new UnansweredInsert(cause.message, { cause });
+        }
+        throw cause;
+      }
       requireOpen();
       conflicted = res.status === 500 && (await res.clone().text()).includes('"code":"40001"');
       if (!conflicted || sent >= CONFLICT_SENDS) break;
@@ -645,7 +654,8 @@ export function worthOf(fold, p, row) {
  * Every answer is one read's view of the others. The public total is never
  * paired with the reader's row: whether that read counted this reader is not
  * a function of the total, its watermark and the reader's txid — two reads
- * can agree on all three and disagree about the reader — so the evidence
+ * can agree on all three and disagree about the reader
+ * (plugins/pronto/lean/Snapshot.lean, no_public_overlay) — so the evidence
  * rides on the reader's own row, stamped by the write's own read, and on the
  * private pair a later read writes. Each is older than the sink, never wrong.
  */
@@ -3151,7 +3161,14 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       },
       body,
     });
-    const rows = await res.json();
+    let rows;
+    try {
+      rows = await res.json();
+    } catch (cause) {
+      // A body cut off after the status line is as unanswered as no reply.
+      if (method === "POST" && cause instanceof TypeError) throw new UnansweredInsert(cause.message, { cause });
+      throw cause;
+    }
     if (!Array.isArray(rows)) throw new ProgramError(`${method} ${table}: CRUD returned no row array`);
     const identity = key => String(literal(table, keyOf(table), String(key)) ?? key);
     const keys = rows.map(row => {
@@ -3440,7 +3457,21 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const rows = await readServer(table, null, { filter, confirmed: true });
       if (rows.length > 1) throw new ProgramError(`upsert ${table}: its natural key identifies ${rows.length} rows`);
       if (rows.length === 1) return patch(table, [{ key: rows[0][keyOf(table)], changes: values }], onRefused);
-      return add(table, [{ [keyOf(table)]: crypto.randomUUID(), ...values }], onRefused);
+      const pk = keyOf(table);
+      if (Object.hasOwn(values, pk)) return add(table, [values], onRefused);
+      const id = crypto.randomUUID();
+      const subject = userId();
+      try {
+        return await add(table, [{ ...values, [pk]: id }], onRefused);
+      } catch (error) {
+        if (!(error instanceof UnansweredInsert) || userId() !== subject) throw error;
+        // Only this invocation minted the key. A natural-key match could be
+        // another writer's row and cannot acknowledge our insert.
+        const found = await requestRows(`${crud(table)}?${pk}=eq.${encodeURIComponent(id)}`, { cache: "no-store" });
+        if (found.length !== 1 || found[0][pk] !== id || userId() !== subject) throw error;
+        notifySettled(table, [id]);
+        return;
+      }
     }
     const collection = await mutationCollection(table, "an upsert by natural key");
     const existing = seeing(() => collection.toArray.find(
