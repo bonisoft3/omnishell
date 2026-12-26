@@ -34,6 +34,9 @@ Deno.test({
       ["invalid-relation", "declared relationships"],
       ["unsupported-filter", "outside the grammar"],
       ["blocked-invalid", "unknown column param_card.misspelled"],
+      ["invalid-logic", "unknown column game_card.misspelled"],
+      ["invalid-logic-group", "outside the grammar"],
+      ["invalid-logic-path", "not selected"],
     ]) {
       const findings = byScreen(name);
       if (findings.length !== 1 || findings[0].severity !== "error" || !findings[0].message.includes(reason)) {
@@ -48,10 +51,16 @@ Deno.test({
     if (unresolved.length !== 2 || unresolved.some((f) => f.severity !== "advisory" || !f.message.includes("no seeded row answers"))) {
       throw new Error(`empty parameter dependencies failed to terminate as unresolved: ${JSON.stringify(unresolved)}`);
     }
+    // A row's column states the whole condition list: one read answers its chart,
+    // and one that matches nothing leaves the chart under it unmounted.
+    const logic = byScreen("logic");
+    if (logic.length !== 1 || logic[0].severity !== "advisory") {
+      throw new Error(`a filter list bound from a row was not read: ${JSON.stringify(logic)}`);
+    }
     // Both segment orders share each dependency screen. Every valid chart
     // must be driven, including those whose filter fields are not projected;
     // healthy siblings prevent the zero-walk floor masking a skipped chart.
-    if (run.authored !== 26 || run.walked !== 24 || run.findings.length !== 13) {
+    if (run.authored !== 28 || run.walked !== 25 || run.findings.length !== 17) {
       throw new Error(`relationship or dependency coverage changed: ${JSON.stringify(run)}`);
     }
     const empty = await checkApp(new URL("./fixtures/relationship-machines-empty/", import.meta.url));

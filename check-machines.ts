@@ -526,6 +526,13 @@ function stampedFilter(m: Mounted, region: El, filter: string, params: Record<st
   return open ? undefined : bound;
 }
 
+/** A filter to check before any row fills it: a value reads as "0", and a
+ * placeholder standing for a logic tree's whole condition stays, which
+ * seedQuery reads as one it cannot know. */
+const unfilled = (filter: string | undefined) =>
+  filter?.replace(PLACEHOLDERS, (whole, _expr, at: number, text: string) =>
+    /[(,]/.test(text[at - 1]) && /[,)]/.test(text[at + whole.length]) ? whole : "0");
+
 /** Whether a row-stamped chart is stamped under no row at all: every chain
  * of regions that stamps it is read off the seed level by level, outermost
  * first, each level's filter filled the way the interpreter fills it from a
@@ -546,7 +553,7 @@ function stampedUnderNothing(
   return enclosing.every((chain) => {
     let parents: (Row | undefined)[] = [undefined];
     for (const { table, filter, select } of [...chain].reverse()) {
-      seedQuery(tables, cluster, table, { filter: filter?.replace(PLACEHOLDERS, "0"), select });
+      seedQuery(tables, cluster, table, { filter: unfilled(filter), select });
       const rows: Row[] = [];
       for (const parent of parents) {
         let open = false;

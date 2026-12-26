@@ -1,4 +1,4 @@
-import { parseEmbeds, parseFilter, parseLimit } from "../interpreter/fragment.js";
+import { parseEmbeds, parseFilter, parseLimit, PLACEHOLDER } from "../interpreter/fragment.js";
 import type { Cluster, Row } from "./screen-harness.ts";
 
 type Embed = { alias: string; rel: string; hints: string[]; spread: boolean; cols: string[]; embeds: Embed[] };
@@ -86,6 +86,67 @@ export function selectWithFields(select: string | undefined, columns: string[]):
   return serialize(tree);
 }
 
+const CONDITION = /([a-z_][a-z0-9_]*)\.(not\.)?(?:(in\.\((?:"(?:[^"\\]|\\.)*"|[^"()])*\))|((?!in\.)[a-z]+\.)(?:"((?:[^"\\]|\\.)*)"|([^",)][^,)]*)?))/iy;
+const GROUP = /(not\.)?(and|or)\(/y;
+const BOUND_CONDITION = new RegExp(PLACEHOLDER.source, "y");
+
+/** A PostgREST logic tree, `or(a.eq.1,not.and(b.gt.2,c.is.null))`, as a row
+ * predicate and the columns it reads; null outside the grammar. The browser
+ * never evaluates one: parseFilterSpec refuses it, which sends the read to the
+ * server. A comparison with null is unknown as in SQL, so `not` cannot turn a
+ * missing value into a match; a condition still to be bound, `and=({conds})`,
+ * is unknown too. `encoded` is the clause as the query string carries it, where a
+ * bound value is encoded, so its braces are text and not a placeholder. */
+function parseLogicTree(encoded: string): { cols: string[]; pred: Predicate } | null {
+  type Truth = boolean | null;
+  type Node = (row: Row) => Truth;
+  const cols: string[] = [];
+  const unbound = PLACEHOLDER.test(encoded);
+  const text = decodeURIComponent(encoded.replaceAll("+", " "));
+  let at = 0;
+  const take = (re: RegExp) => {
+    re.lastIndex = at;
+    const m = re.exec(text);
+    if (m !== null) at = re.lastIndex;
+    return m;
+  };
+  const negated = (not: string | undefined, node: Node): Node => not === undefined ? node : (row) => {
+    const v = node(row);
+    return v === null ? null : !v;
+  };
+  const group = (open: RegExpExecArray): Node | null => {
+    const nodes: Node[] = [];
+    for (let next = ","; next !== ")"; next = text[at++]) {
+      const node = next === "," ? tree() : null;
+      if (node === null) return null;
+      nodes.push(node);
+    }
+    const settles = open[2] === "or";
+    return negated(open[1], (row) => {
+      const values = nodes.map((n) => n(row));
+      return values.includes(settles) ? settles : values.includes(null) ? null : !settles;
+    });
+  };
+  const condition = (): Node | null => {
+    if (unbound && take(BOUND_CONDITION) !== null) return () => null;
+    const m = take(CONDITION);
+    if (m === null) return null;
+    const [, col, not, membership, op, quoted, plain] = m;
+    const expr = membership ?? op + (quoted?.replace(/\\(.)/g, "$1") ?? plain ?? "");
+    const preds = parseFilter(`${col}=${encodeURIComponent(expr)}`) as Predicate[] | null;
+    if (preds === null) return null;
+    cols.push(col);
+    return negated(not, (row) => op !== "is." && row[col] == null ? null : preds.every((p) => p(row)));
+  };
+  const tree = (): Node | null => {
+    const open = take(GROUP);
+    return open === null ? condition() : group(open);
+  };
+  const open = take(GROUP);
+  const root = open && group(open);
+  return root === null || at !== text.length ? null : { cols, pred: (row) => root(row) === true };
+}
+
 /** The seed answers the server's declared to-one joins and aggregate selects.
  * A query this model cannot resolve fails before looking at rows, including an
  * empty seed. */
@@ -122,10 +183,19 @@ export function seedQuery(
       if (!/^\d+$/.test(match[2])) throw new Error(`filter outside the grammar for ${table}: ${query.filter}`);
       continue;
     }
-    const preds = parseFilter(`${leaf}=${match[2]}`) as Predicate[] | null;
+    let cols = [leaf];
+    let preds: Predicate[] | null;
+    if (leaf === "and" || leaf === "or") {
+      const not = path.at(-1) === "not" ? `${path.pop()}.` : "";
+      const tree = parseLogicTree(`${not}${leaf}${match[2]}`);
+      cols = tree?.cols ?? [];
+      preds = tree && [tree.pred];
+    } else {
+      preds = parseFilter(`${leaf}=${match[2]}`) as Predicate[] | null;
+    }
     if (preds === null) throw new Error(`filter outside the grammar for ${table}: ${query.filter}`);
     const key = path.join(".");
-    filterCols.push({ path: key, leaf });
+    filterCols.push(...cols.map((col) => ({ path: key, leaf: col })));
     filters.set(key, [...(filters.get(key) ?? []), ...preds]);
   }
 
@@ -176,10 +246,10 @@ export function seedQuery(
         }
       }
     }
-    for (const { path, leaf } of filterCols) {
+    for (const path of filters.keys()) {
       if (path !== "") throw new Error(`filter relationship "${path}" is not selected on ${table}`);
-      column(table, leaf);
     }
+    for (const { leaf } of filterCols) column(table, leaf);
     for (const term of orderTerms) {
       if (!plainSet.has(term.col)) throw new Error(`order outside aggregate query for ${table}: ${term.col}`);
     }

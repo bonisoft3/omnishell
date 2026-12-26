@@ -30,6 +30,9 @@
     ],
     "param_peer": [
       {}
+    ],
+    "advance_view": [
+      {}
     ]
   },
   "schema": {
@@ -179,6 +182,22 @@
           "type": "string"
         }
       ]
+    },
+    "advance_view": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conds",
+          "type": "string"
+        },
+        {
+          "name": "none",
+          "type": "string"
+        }
+      ]
     }
   },
   "seed": {
@@ -254,6 +273,13 @@
         "id": "r1",
         "slug": "other",
         "season": "2027"
+      }
+    ],
+    "advance_view": [
+      {
+        "id": "v1",
+        "conds": "id.eq.g1,or(slug.eq.other,slug.like.base*)",
+        "none": "state.eq.absent"
       }
     ]
   },
@@ -425,6 +451,42 @@
       "screen": "case",
       "files": {
         "html": "shell/screens/unresolved.html",
+        "css": "shell/case.css",
+        "handlers": []
+      }
+    },
+    {
+      "path": "/logic",
+      "screen": "case",
+      "files": {
+        "html": "shell/screens/logic.html",
+        "css": "shell/case.css",
+        "handlers": []
+      }
+    },
+    {
+      "path": "/invalid-logic",
+      "screen": "case",
+      "files": {
+        "html": "shell/screens/invalid-logic.html",
+        "css": "shell/case.css",
+        "handlers": []
+      }
+    },
+    {
+      "path": "/invalid-logic-group",
+      "screen": "case",
+      "files": {
+        "html": "shell/screens/invalid-logic-group.html",
+        "css": "shell/case.css",
+        "handlers": []
+      }
+    },
+    {
+      "path": "/invalid-logic-path",
+      "screen": "case",
+      "files": {
+        "html": "shell/screens/invalid-logic-path.html",
         "css": "shell/case.css",
         "handlers": []
       }

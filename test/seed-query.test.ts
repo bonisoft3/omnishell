@@ -57,6 +57,34 @@ describe("seed queries use declared relationships", () => {
     expect(await store.query("game_card", null, { filter: "state=in.(on)" })).toEqual([]);
   });
 
+  it("answers PostgREST's logic trees, nested, negated and quoted", async () => {
+    const store = fakeDataSync({ advance: [
+      { id: "own", company: "x", solicitor: "a", centre: null, note: "a,b" },
+      { id: "centre", company: "x", solicitor: "z", centre: "c", note: "(c d)" },
+      { id: "neither", company: "x", solicitor: "z", centre: "d", note: null },
+      { id: "elsewhere", company: "y", solicitor: "a", centre: "c", note: null },
+    ] }, { schema: { advance: { fields: ["id", "company", "solicitor", "centre", "note"].map((name) => ({ name, type: "string" })) } } });
+    const ids = async (filter: string) => (await store.query("advance", null, { filter })).map((r) => r.id);
+    const mine = "company.eq.x,or(solicitor.in.(a,b),centre.in.(c))";
+    expect(await ids(`and=(${mine})&limit=20&offset=0`)).toEqual(["own", "centre"]);
+    // A tree a placeholder filled arrives encoded whole.
+    expect(await ids(`and=(${encodeURIComponent(mine)})`)).toEqual(["own", "centre"]);
+    expect(await ids("company=eq.x&or=(solicitor.eq.a,centre.eq.d)")).toEqual(["own", "neither"]);
+    expect(await ids('or=(note.eq."a,b",note.in.("(c+d)"))')).toEqual(["own", "centre"]);
+    expect(await ids("or=(solicitor.not.eq.z,note.not.is.null)")).toEqual(["own", "centre", "elsewhere"]);
+    // SQL's third value: a comparison with null is unknown, and so is its negation.
+    expect(await ids("not.or=(centre.eq.c,solicitor.eq.q)")).toEqual(["neither"]);
+    expect(await ids("and=(not.and(centre.eq.c,company.eq.y))")).toEqual(["own", "centre", "neither"]);
+    expect(await ids("or=(centre.neq.c,centre.not.in.(c))")).toEqual(["neither"]);
+  });
+
+  it("filters an embed by a logic tree", async () => {
+    const store = fakeDataSync(tables, { schema });
+    expect(await store.query("game_card", null, {
+      select: "id,game:id!inner(slug)", filter: "game.or=(slug.like.chosen*,slug.is.null)",
+    })).toEqual([{ id: "match", game: { slug: "chosen&game" } }]);
+  });
+
   it("refuses invalid queries before inspecting an empty seed", async () => {
     const store = fakeDataSync(Object.fromEntries(Object.keys(tables).map((t) => [t, []])), { schema });
     const cases = [
@@ -66,7 +94,14 @@ describe("seed queries use declared relationships", () => {
       [{ select: "*,game:id!inner(slug)", filter: "wrong.slug=eq.x" }, /not selected/],
       [{ filter: "misspelled=eq.x" }, /unknown column game_card.misspelled/],
       [{ filter: "state=in.off,on" }, /outside the grammar/],
-      [{ filter: "or=(state.eq.off,state.eq.on)" }, /outside the grammar/],
+      ...[
+        "or=()", "or=state.eq.off", "or=(state.eq.off", "or=(state.eq.off))", "or=(state.eq.off,)", "or=(state)",
+        'or=(state.in."(off)")', `or=(${encodeURIComponent("{oops},state.eq.off")})`,
+        "and=(or(state.eq.off)x)", "or=(state.fts.off)", "or=(state.in.off)", 'or=(state.eq."off)', "xor=(state.eq.off)",
+        'and=(or(state.eq."off"xstate.eq.on)',
+      ].map((filter) => [{ filter }, /outside the grammar/] as const),
+      [{ filter: "and=(state.eq.off,or(misspelled.eq.x,state.is.null))" }, /unknown column game_card.misspelled/],
+      [{ filter: "wrong.or=(slug.eq.x)" }, /not selected/],
       [{ filter: "state=eq.off&" }, /outside the grammar/],
       [{ select: "*,game:id!unsupported(slug)" }, /outside the grammar/],
       [{ select: "state::text" }, /outside the grammar/],
