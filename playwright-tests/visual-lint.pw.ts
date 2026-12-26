@@ -726,3 +726,57 @@ describe("checkEmptyStrip", () => {
     }))
 })
 
+
+describe("visual route isolation", () => {
+  it("starts each route with the same guest and no device state from the last route", async () => {
+    const app = await Deno.makeTempDir()
+    const visits: unknown[] = []
+    let guests = 0
+    const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
+      const path = new URL(req.url).pathname
+      if (path === "/auth/guest") return Response.json({ token: "fixture", user: { id: ++guests } }, {
+        headers: { "Set-Cookie": "device=fixture; Path=/; HttpOnly" },
+      })
+      if (path === "/worker.js") return new Response("self.onactivate = e => e.waitUntil(clients.claim())", {
+        headers: { "Content-Type": "text/javascript" },
+      })
+      if (path === "/visit") {
+        visits.push({ ...await req.json(), cookies: req.headers.get("cookie") })
+        return new Response(null, { status: 204 })
+      }
+      return new Response(`<!doctype html>
+        <div id="app"><main class="shell-screen"><div class="screen" data-state="loading">Hello</div></main></div>
+        <script type="module">
+          const visit = {
+            path: location.pathname, guest: JSON.parse(localStorage.getItem("pronto-token"))?.user.id,
+            previous: localStorage.getItem("route"), controlled: !!navigator.serviceWorker.controller
+          }
+          localStorage.setItem("route", location.pathname)
+          await navigator.serviceWorker.register("/worker.js")
+          await navigator.serviceWorker.ready
+          await fetch("/visit", { method: "POST", body: JSON.stringify(visit) })
+          document.cookie = "visited=yes; Path=/"
+          document.querySelector(".screen").dataset.state = "ready"
+        </script>`, { headers: { "Content-Type": "text/html" } })
+    })
+    try {
+      await Deno.mkdir(app + "/tests")
+      await Deno.writeTextFile(app + "/tests/visual-session.ts", 'export const visualSession = (base, post) => post(base, "guest", {})')
+      await Deno.mkdir(app + "/shell")
+      await Deno.writeTextFile(app + "/shell/shell.json", JSON.stringify({
+        server: true, floors: { touch: 24 }, routes: [{ path: "/first" }, { path: "/second" }],
+      }))
+      const result = await new Deno.Command(Deno.execPath(), {
+        cwd: new URL("../", import.meta.url),
+        args: ["run", "--config", "playwright-tests/deno.json", "--lock", "playwright-tests/deno.lock", "--frozen",
+          "--cached-only", "-A", "check-visual.ts", "--viewports=phone", app],
+        env: { APP_URL: `http://127.0.0.1:${server.addr.port}`, VISUAL_LANES: "1", SETTLE_TIMEOUT_MS: "10000" },
+      }).output()
+      if (!result.success) throw new Error(new TextDecoder().decode(result.stderr))
+      expect(visits).toEqual(["/first", "/second"].map((path) => ({ path, guest: 1, previous: null, controlled: false, cookies: "device=fixture" })))
+    } finally {
+      await server.shutdown()
+      await Deno.remove(app, { recursive: true })
+    }
+  })
+})

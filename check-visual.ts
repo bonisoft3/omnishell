@@ -16,6 +16,7 @@
 // advisory design findings at major/minor — tap targets below the AAA size,
 // focus-order nits — and a gate that fails on advice is muted within a week,
 // focusing the criticals on real visual defects.
+import type { Browser, Cookie } from "npm:playwright@1.65.1"
 import { optionalSegment } from "./interpreter/fragment.js"
 import { checkInteractiveOverlap } from "./src/lint/playwright/checks/interactive-overlap.ts"
 import { checkClippedContent } from "./src/lint/playwright/checks/clipped-content.ts"
@@ -49,8 +50,6 @@ type PageLike = {
   evaluate(fn: unknown, arg?: unknown): Promise<unknown>
   close(): Promise<void>
 }
-/** Likewise: the one method a lane calls on a viewport's context. */
-type ContextLike = { newPage(): Promise<PageLike> }
 type Route = { path: string; screen?: string; files?: { html?: string } }
 
 export type Viewport = { name: string; width: number; height: number }
@@ -1008,7 +1007,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
     return 1
   }
   let session: Session | undefined
-  let storageState: Awaited<ReturnType<import("npm:playwright@1.65.1").APIRequestContext["storageState"]>> | undefined
+  let cookies: Cookie[] = []
   if (tiers.server) {
     const fixturePath = await visualFixturePath(appDir, shell, fixtures?.session)
     if (fixturePath || fixtures?.session === "passkey") {
@@ -1025,13 +1024,19 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
         } else {
           session = await passkeySession(base, client)
         }
-        storageState = await client.storageState()
+        cookies = (await client.storageState()).cookies
       } finally {
         await client.dispose()
       }
     } else {
       session = await guestSession(base)
     }
+  }
+
+  // Even sequential routes must not inherit a previous route's worker or device state.
+  const storageState = {
+    cookies,
+    origins: session === undefined ? [] : [{ origin: new URL(base).origin, localStorage: [{ name: "pronto-token", value: JSON.stringify(session) }] }],
   }
 
   const markup: Record<string, string> = {}
@@ -1057,22 +1062,17 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   if (tabHoles.length) {
     const browser = await chromium.launch({ args: ["--ignore-certificate-errors"] })
     try {
-      const context = await browser.newContext({ storageState })
-      try {
-        if (session !== undefined) await context.addInitScript((s) => { if (window === window.top) localStorage.setItem("pronto-token", JSON.stringify(s)) }, session)
-        for (const hole of tabHoles) {
-          const route = routes.find((r) => r.path === hole.route)
-          const parentPath = hole.route.slice(0, hole.route.lastIndexOf("/")) || "/"
-          if (!route?.screen || !routes.some((r) => r.path === parentPath)) continue
-          const known = params.get(hole.route) ?? {}
-          if (parentPath.split("/").some((p) => p.startsWith(":") && !optionalSegment(p) && known[p.slice(1)] === undefined)) continue
-          const page = await context.newPage()
-          try {
-            const found = await resolveRenderedFixture(page, shell, base, route, parentPath, known, hole.param, settleTimeout())
-            if (found) { params.set(hole.route, { ...known, ...found }); unresolved.splice(unresolved.indexOf(hole), 1) }
-          } finally { await page.close() }
-        }
-      } finally { await context.close() }
+      for (const hole of tabHoles) {
+        const route = routes.find((r) => r.path === hole.route)
+        const parentPath = hole.route.slice(0, hole.route.lastIndexOf("/")) || "/"
+        if (!route?.screen || !routes.some((r) => r.path === parentPath)) continue
+        const known = params.get(hole.route) ?? {}
+        if (parentPath.split("/").some((p) => p.startsWith(":") && !optionalSegment(p) && known[p.slice(1)] === undefined)) continue
+        await using context = await browser.newContext({ storageState })
+        const page = await context.newPage()
+        const found = await resolveRenderedFixture(page, shell, base, route, parentPath, known, hole.param, settleTimeout())
+        if (found) { params.set(hole.route, { ...known, ...found }); unresolved.splice(unresolved.indexOf(hole), 1) }
+      }
     } finally { await browser.close() }
   }
   const findings: Finding[] = []
@@ -1103,16 +1103,13 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
       ),
   )
 
-  const lintRoute = async (context: ContextLike, viewport: Viewport, route: Route, out: Finding[]) => {
+  const lintRoute = async (browser: Browser, viewport: Viewport, route: Route, out: Finding[]) => {
     const url = fillRoute(route.path, params.get(route.path) ?? {})
     const where = `${viewport.name} ${route.path}`
-    // Opening the page is inside the report: at eight pages in flight the
-    // browser can refuse one, and a lane that threw would take every finding
-    // both boards had collected with it.
-    let page: PageLike
-    let console_: ReturnType<typeof captureConsole>
+    let console_: ReturnType<typeof captureConsole> | undefined
     try {
-      page = await context.newPage()
+      await using context = await browser.newContext({ storageState, viewport: { width: viewport.width, height: viewport.height } })
+      const page: PageLike = await context.newPage()
       // Armed before navigation: the leak this hunts is transient by nature —
       // a binding's brace text painted during the hydration window — so the
       // sampler must be watching from the first frame. innerText is the
@@ -1176,19 +1173,6 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
       // states why it cannot be anywhere else.
       await armCLS(page as never)
       console_ = captureConsole(page as never)
-    } catch (err) {
-      out.push({
-        severity: "critical",
-        path: url,
-        message: `${where}: no page to lint in — ${err instanceof Error ? err.message : String(err)}`,
-      })
-      // The page is open whenever newPage was what succeeded, and the lanes
-      // reach browser.close() only after every route: leaving it would hold
-      // one per failure for the rest of the run.
-      await page!?.close().catch(() => {})
-      return
-    }
-    try {
       const { state, moving } = await openRoute(page, base, url)
       if (state === "gone") {
         out.push({
@@ -1386,50 +1370,21 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
               })
             }
           }
-          // A posed row on a device table outlives this route (the collection
-          // persists it), so the next route's base frame would wear the last
-          // frame's state — its theme. Those base rows go back before it; a
-          // tab row is the next route's to rebuild.
-          const persisted = Object.fromEntries(Object.entries(baseRows).filter(([table]) => tiers.local[table] === "device"))
-          if (Object.keys(persisted).length > 0) await page.evaluate(async (tables: Record<string, Record<string, unknown>>) => {
-            const w = window as unknown as { __prontoPose?: (t: string, r: Record<string, unknown>) => Promise<void> }
-            if (typeof w.__prontoPose !== "function") return
-            for (const [table, row] of Object.entries(tables)) await w.__prontoPose(table, row)
-            // The way back runs the same transitions the frame ran; a contrast
-            // pass that rasterized mid-way would read a colour that is neither.
-            await Promise.race([
-              Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-              new Promise((r) => setTimeout(r, 500)),
-            ])
-          }, persisted)
         }
       }
     } catch (err) {
       // What the page logged is the only account of a screen that never left
       // loading.
-      const logged = console_.messages.map((m) => `${m.type}: ${m.text}`).join(" | ")
+      const logged = console_?.messages.map((m) => `${m.type}: ${m.text}`).join(" | ")
       out.push({
         severity: "critical",
         path: url,
         message: `${where}: could not be linted — ${err instanceof Error ? err.message : String(err)}${logged ? ` (console: ${logged})` : ""}`,
       })
     } finally {
-      console_.dispose()
-      // A page whose browser already died throws on close; the findings this
-      // route produced are worth more than the tidy teardown.
-      await page.close().catch(() => {})
+      console_?.dispose()
     }
   }
-
-  // Each job owns the findings it produces. The lanes finish in whatever order
-  // they finish, and the output stays in viewport-then-route order — so the
-  // order is stable run to run even though the set need not be: a console
-  // message or a screen that misses the settle cap is wall-clock dependent.
-  const boards = viewports.map((viewport) => ({
-    viewport,
-    failure: [] as Finding[],
-    jobs: live.map((route) => ({ route, out: [] as Finding[] })),
-  }))
 
   // The door is TLS on a certificate Caddy's own CA signs, which this browser
   // does not trust; ignoring it lets the lint drive h2 without a trust install.
@@ -1437,40 +1392,23 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   // service worker's script fetch.
   const browser = await chromium.launch({ args: ["--ignore-certificate-errors"] })
   try {
-    for (const { viewport, failure, jobs } of boards) {
-      const context = await browser.newContext({
-        storageState,
-        viewport: { width: viewport.width, height: viewport.height },
-      })
-      try {
-        // The shell reads its session only behind `auth.required`, which a
-        // browser-only app never declares, so it is written only where minted.
-        if (session !== undefined) {
-          await context.addInitScript((s) => { if (window === window.top) localStorage.setItem("pronto-token", JSON.stringify(s)) }, session)
+    for (const viewport of viewports) {
+      // Publish in route order even when lanes finish out of order.
+      const jobs = live.map((route) => ({ route, out: [] as Finding[] }))
+      let next = 0
+      const lane = async () => {
+        for (;;) {
+          const job = jobs[next++]
+          if (!job) return
+          await lintRoute(browser, viewport, job.route, job.out)
         }
-        let next = 0
-        const lane = async () => {
-          for (;;) {
-            const job = jobs[next++]
-            if (!job) return
-            await lintRoute(context, viewport, job.route, job.out)
-          }
-        }
-        await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, lane))
-      } catch (err) {
-        failure.push({
-          severity: "critical",
-          path: "shell/shell.json",
-          message: `${viewport.name}: the viewport went unlinted — ${err instanceof Error ? err.message : String(err)}`,
-        })
-      } finally {
-        await context.close().catch(() => {})
       }
+      await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, lane))
+      findings.push(...jobs.flatMap((job) => job.out))
     }
   } finally {
     await browser.close()
   }
-  findings.push(...boards.flatMap((b) => [...b.failure, ...b.jobs.flatMap((j) => j.out)]))
 
   console.log(JSON.stringify(findings, null, 2))
   const critical = findings.filter((f) => f.severity === "critical")
