@@ -17,6 +17,8 @@ wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"
 
 [profile.release]
+# Paths would leak into panic messages; the output must not depend on the checkout.
+trim-paths = "object"
 lto = true
 codegen-units = 1
 opt-level = "s"

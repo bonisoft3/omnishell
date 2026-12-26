@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Rebuilds ../../interpreter/vendor/ggrs/ from src/ with GGRS pinned in
-# Cargo.toml. Needs Rust 1.94.1 with the wasm32-unknown-unknown target
+# Cargo.toml. Needs Rust 1.101.0 with the wasm32-unknown-unknown target
 # (rustup reads rust-toolchain.toml) and wasm-bindgen-cli 0.2.129, the
 # version Cargo.toml pins, which this installs under target/ if missing.
 set -euo pipefail
 
-TOOLCHAIN=1.94.1
+TOOLCHAIN=1.101.0
 BINDGEN=0.2.129
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,9 +20,6 @@ if [[ ! -x $bindgen || $("$bindgen" --version) != "wasm-bindgen $BINDGEN" ]]; th
   cargo install --locked --root "$here/target/bindgen" wasm-bindgen-cli --version "=$BINDGEN"
 fi
 
-cargo_home=${CARGO_HOME:-$HOME/.cargo}
-# Path prefixes leak into panic messages; map them to fixed names.
-export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$here=/ggrs-wasm"
 cargo build --locked --release --target wasm32-unknown-unknown
 
 mkdir -p "$out"
