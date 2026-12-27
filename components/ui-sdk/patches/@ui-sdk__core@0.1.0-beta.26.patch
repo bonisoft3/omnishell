@@ -66,6 +66,47 @@ index e2f646e..5e97ded 100644
      /** The selected value: an ISO date, a list of them, or a `[start, end]` range. */
      getValue: () => CalendarValue;
      /** Selects a value. Returns false when canceled, unchanged, disabled, read-only, or holding a date people can't pick, like one past `max`. */
+diff --git a/dist/components/combobox/combobox-api.js b/dist/components/combobox/combobox-api.js
+--- a/dist/components/combobox/combobox-api.js
++++ b/dist/components/combobox/combobox-api.js
+@@ -123,7 +123,9 @@
+   let session = 0;
+   let clearedValue = null;
+   const inputElement = () => element("input");
+-  const anchorElement = () => element("chips") ?? element("input");
++  // An input inside the popup only searches: the button beside it is the field.
++  const popupButton = () => element("input") && !store.get().inputBesideTrigger ? element("trigger") : null;
++  const anchorElement = () => popupButton() ?? element("chips") ?? element("input");
+   const contentElement = () => popup.element() ?? element("content");
+   const touchPress = createTouchPress();
+   context.onDestroy(touchPress.cancel);
+@@ -191,6 +193,12 @@
+       contains: (target) => ownsElement(target),
+       onOpenChange(open, closed) {
+         if (open) {
++          const { multiple, dirty, query } = store.get();
++          const named = !multiple && !dirty && query && query === selectedLabel();
++          // Dirty, so that closing brings the selection's name back.
++          if (named && options().query === void 0 && popupButton() && setQuery("")) {
++            store.set({ dirty: true });
++          }
+           return;
+         }
+         session++;
+@@ -214,8 +222,13 @@
+       // Unless it left, or a screen reader moved it into the list, which hands it back to the input.
+       close(_, close) {
+         const inList = store.get().focusInList && !!contentElement()?.contains(document.activeElement);
++        const button = contentElement()?.contains(document.activeElement) ? popupButton() : null;
+         close();
+         const input = inputElement();
++        if (button && !store.get().open) {
++          restoreFocus(button);
++          return;
++        }
+         if (inList && input && !store.get().open) {
+           restoreFocus(input);
+         }
 diff --git a/dist/components/date-input/date-input-api.d.ts b/dist/components/date-input/date-input-api.d.ts
 index bf19966..1aa0ca3 100644
 --- a/dist/components/date-input/date-input-api.d.ts

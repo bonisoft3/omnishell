@@ -328,3 +328,130 @@ test('a multiple row combobox names every selection the page has not loaded', ()
     await expect(chips).toHaveCount(1);
     await expect(chips.first()).toContainText('Centre 1600');
   }));
+
+const popupField = attributes => `<ui-combobox data-sdk-repeated="category" name="category_id" filter="contains" data-value="{category_id}" ${attributes}>
+  <ui-combobox-label hidden>Category</ui-combobox-label>
+  ${attributes.includes('multiple') ? '<ui-combobox-chips></ui-combobox-chips>' : ''}
+  <ui-combobox-trigger><button type="button" class="pick" data-host-dom="category" data-text="{kind}"></button></ui-combobox-trigger>
+  <ui-combobox-clear><button type="button" class="clear" data-host-dom="category">Clear all</button></ui-combobox-clear>
+  <ui-combobox-content hidden><ui-combobox-input><input autofocus aria-label="Search"></ui-combobox-input><ui-combobox-empty>No match</ui-combobox-empty>
+    <ui-combobox-list data-live="category"><template data-item><ui-combobox-item value="{id}" label="{label}"><span data-text="{label}"></span></ui-combobox-item></template></ui-combobox-list>
+  </ui-combobox-content>
+</ui-combobox>`;
+const popupScreen = attributes => `<section class="screen" data-screen="expenses"><style>ui-combobox-content{width:200px}article{margin:30px}</style><div data-live="expense">${drawer('edit', popupField(attributes))}</div><button type="button" class="elsewhere">Elsewhere</button></section>`;
+const popupRows = values => ({
+  expense: values.map((category_id, index) => ({id: `r${index + 1}`, mode: 'edit', category_id, kind: 'Pick', popup: '', open: false})),
+  category: categoryTables.category,
+});
+const besideItsButton = async row => {
+  const content = await row.locator('ui-combobox-content').boundingBox();
+  const button = await row.locator('.pick').boundingBox();
+  assert(Math.abs(content.x - button.x) < 2, `popup at ${content.x}, button at ${button.x}`);
+  const gap = Math.min(Math.abs(content.y - button.y - button.height), Math.abs(button.y - content.y - content.height));
+  assert(gap < 12, `popup ${gap}px from its button`);
+};
+
+// Regression: the SDK places the popup by its input, which moves with it, and
+// a selector names the first row's button for every row; choosing an option
+// left focus on the page, and the field opened holding the last choice.
+test('a search field inside the popup opens empty beside its own row\'s button and hands focus back', () => onScreen(popupScreen('data-on-openchange="popup"'), popupRows(['fuel', 'fuel', 'fuel']), async (page, row) => {
+  const focused = locator => expect(locator).toBeFocused();
+  for (const id of ['r3', 'r1', 'r2']) {
+    const input = row(id).locator('input');
+    await row(id).locator('.pick').click();
+    await focused(input);
+    await expect(input).toHaveValue('');
+    await expect(row(id).locator('ui-combobox-item')).toHaveCount(2);
+    await besideItsButton(row(id));
+
+    await page.keyboard.type('fo');
+    await expect(row(id).locator('ui-combobox-item[value="fuel"]')).toBeHidden();
+    await besideItsButton(row(id));
+    // Leaving a search is not a choice.
+    await page.keyboard.press('Escape');
+    await focused(row(id).locator('.pick'));
+    assert.equal(await row(id).locator('ui-combobox').evaluate(element => element.value), 'fuel');
+
+    await page.keyboard.press('Enter');
+    await focused(input);
+    await expect(input).toHaveValue('');
+    await page.keyboard.type('fo');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await focused(row(id).locator('.pick'));
+    await row(id).locator('button[type="submit"]').click();
+    await expect.poll(() => page.evaluate(id => probe.tables.expense.find(row => row.id === id).category_id, id)).toBe('food');
+  }
+  // A reader who presses another control stays on it.
+  await row('r1').locator('.pick').click();
+  await focused(row('r1').locator('input'));
+  await page.locator('.elsewhere').click();
+  await expect(row('r1').locator('ui-combobox-content')).toBeHidden();
+  await focused(page.locator('.elsewhere'));
+}));
+
+test('a multiple popup search keeps its popup open while choosing and clears every chip', () => onScreen(popupScreen('multiple'), popupRows([['fuel'], []]), async (page, row) => {
+  const chips = row('r2').locator('ui-combobox-chip');
+  await row('r2').locator('.pick').click();
+  for (const id of ['fuel', 'food']) {
+    await row('r2').locator(`ui-combobox-item[value="${id}"]`).click();
+    await expect(row('r2').locator('ui-combobox-content')).toBeVisible();
+  }
+  await expect(chips).toHaveCount(2);
+  await expect(row('r1').locator('ui-combobox-chip')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(row('r2').locator('.pick')).toBeFocused();
+  await row('r2').locator('.clear').click();
+  await expect(chips).toHaveCount(0);
+  await row('r2').locator('button[type="submit"]').click();
+  await expect.poll(() => page.evaluate(() => probe.tables.expense[1].category_id)).toEqual([]);
+}));
+
+test('a row that opens its popup search places it like the reader would, and writes nothing', () => onScreen(popupScreen('data-bind-open="{open}" data-on-querychange="search"'), popupRows(['fuel', 'food']), async (page, row) => {
+  await page.evaluate(() => { probe.tables.expense[1].open = true; probe.wake('expense'); });
+  await expect(row('r2').locator('ui-combobox-content')).toBeVisible();
+  await besideItsButton(row('r2'));
+  await expect(row('r2').locator('input')).toHaveValue('');
+  // Showing a restored row is not a search.
+  assert.deepEqual(await page.evaluate(() => probe.patches), []);
+}));
+
+test('opening a popup search clears only a selection\'s own name', async () => {
+  await onScreen(popupScreen('multiple keep-query'), popupRows([['fuel']]), async (page, row) => {
+    const input = row('r1').locator('input');
+    await row('r1').locator('.pick').click();
+    await page.keyboard.type('fo');
+    await row('r1').locator('ui-combobox-item[value="food"]').click();
+    await page.keyboard.press('Escape');
+    await row('r1').locator('.pick').click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('fo');
+  });
+  // An owner that refuses the empty search leaves nothing for the reader to have typed.
+  await onScreen(popupScreen('allow-custom-value'), popupRows(['fuel']), async (page, row) => {
+    const combobox = row('r1').locator('ui-combobox');
+    await combobox.evaluate(element => element.addEventListener('querychange', event => event.preventDefault()));
+    await row('r1').locator('.pick').click();
+    await expect(row('r1').locator('input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(row('r1').locator('ui-combobox-content')).toBeHidden();
+    assert.equal(await combobox.evaluate(element => element.value), 'fuel');
+  });
+});
+
+// Regression: a sheet moves an input written beside its button into the popup.
+test('an input beside its button keeps its own focus and name through a sheet', () => onScreen(
+  categoryScreen.replaceAll('<ui-combobox ', '<ui-combobox presentation="sheet" ')
+    .replaceAll('</ui-combobox-input>', '</ui-combobox-input><ui-combobox-trigger><button type="button" class="pick" data-host-dom="category">Open</button></ui-combobox-trigger>'),
+  categoryTables, async (page, row) => {
+    const input = row('r1').locator('input');
+    await row('r1').locator('.pick').evaluate(button => button.addEventListener('focus', () => { window.detour = true; }));
+    await input.click();
+    await expect(row('r1').locator('ui-combobox-content')).toBeVisible();
+    await expect(row('r1').locator('ui-combobox-content input')).toHaveValue('Fuel');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(row('r1').locator('ui-combobox-content')).toBeHidden();
+    await expect(input).toBeFocused();
+    assert.equal(await page.evaluate(() => window.detour), undefined);
+  }));
