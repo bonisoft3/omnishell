@@ -108,6 +108,62 @@ describe("a screen's present work", () => {
     } finally { app.stop() }
   })
 
+  // Once the screen has settled, `fails` decides each of the fold's chart writes.
+  const failing = async (fails: (store: any, attempt: number) => Promise<boolean>) => {
+    let armed = false
+    let attempts = 0
+    const app = await boot(undefined, undefined, store => {
+      const write = store.write.bind(store)
+      store.write = async (table: string, ...rest: unknown[]) => {
+        if (armed && table === "chart" && await fails(store, ++attempts)) throw new Error("the store failed")
+        return write(table, ...rest)
+      }
+      const patch = store.patch.bind(store)
+      store.patch = async (table: string, ...rest: unknown[]) => {
+        if (armed && table === "chart" && await fails(store, ++attempts)) throw new Error("the store failed")
+        return patch(table, ...rest)
+      }
+    })
+    await app.handle.settle()
+    armed = true
+    await app.store.write("point", [{ key: "p2", row: { value: "36" } }])
+    await new Promise(resolve => setTimeout(resolve, 400))
+    return { app, attempts: () => attempts }
+  }
+
+  it("folds a change that arrives during a run that fails", async () => {
+    // Regression: the failed run dropped the wake it had remembered, and the
+    // row that left meanwhile stayed on screen until some later change.
+    const { app, attempts } = await failing(async (store, attempt) => {
+      if (attempt > 1) return false
+      await store.drop("point", ["p1"])
+      await new Promise(resolve => setTimeout(resolve, 50))
+      return true
+    })
+    try {
+      expect(attempts()).toBe(2)
+      expect((await app.store.query("chart"))[0].series).toBe("36")
+      expect(app.document.querySelector(".series")?.textContent).toBe("36")
+    } finally { app.stop(); await app.store.close() }
+  })
+
+  it("stops after one more run when every run fails", async () => {
+    // Each failed write moves the fold's own source, as a write rolled back does.
+    let value = 100
+    const { app, attempts } = await failing(async store => {
+      await store.write("point", [{ key: "p1", row: { value: String(value++) } }])
+      await new Promise(resolve => setTimeout(resolve, 5))
+      return true
+    })
+    try {
+      expect(attempts()).toBe(2)
+      // The next change is folded, with its own allowance.
+      await app.store.write("point", [{ key: "p2", row: { value: "48" } }])
+      await new Promise(resolve => setTimeout(resolve, 400))
+      expect(attempts()).toBe(4)
+    } finally { app.stop(); await app.store.close() }
+  })
+
   it("settles separate chart worlds whose named reads share one parameter template", async () => {
     // The same authored read can name different chart rows. Sharing its seat
     // before binding the ID reruns only the first seed and leaves the other empty.

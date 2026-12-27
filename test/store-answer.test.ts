@@ -54,3 +54,23 @@ Deno.test({ name: "a read answered at once shows a write by the time the write s
     await store.close()
   }
 } })
+
+// Regression: the second write inserted a row the first had inserted while it
+// waited for its own update, and was refused as a duplicate.
+Deno.test({ name: "two writes at once that each change one row and create another both land", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const store = await createStore("", { carriers: FIXTURE_CARRIERS, local: { note: "tab" } }) as Store
+  try {
+    await store.write("note", [{ key: "a", row: { title: "x" } }])
+    const applied: string[] = []
+    const write = (title: string) => store.write("note", ["a", "b", "c"].map((key) => ({ key, row: { title, [title]: key } })), undefined, () => applied.push(title))
+    await Promise.all([write("y"), write("z")])
+    expect(applied.sort()).toEqual(["y", "z"])
+    // The later write patches the row that arrived, keeping what it does not state.
+    expect((await store.query("note", "id.asc", {})).map((r) => [r.id, r.title, r.y, r.z])).toEqual(["a", "b", "c"].map((id) => [id, "z", id, id]))
+    // A number and its text name one row: the second type is refused, not a second row.
+    await Promise.allSettled([1, "1"].map((key) => store.write("note", [{ key: "a", row: { title: "w" } }, { key: key as string, row: { title: "n" } }])))
+    expect((await store.query("note", null, {})).filter((r) => r.title === "n").length).toBe(1)
+  } finally {
+    await store.close()
+  }
+} })

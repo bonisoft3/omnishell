@@ -4672,7 +4672,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // wakes itself, finds the flag up, and would sleep with its own last
     // write unanswered — a hand that stops halfway through a rodada. Waking
     // again terminates for the reason the flag does: a reduce that writes
-    // nothing produces no mutation, so a settled one is not re-entered.
+    // nothing produces no mutation, so a settled one is not re-entered. A run
+    // that fails may have woken itself, so it is followed by one more run at
+    // most until the next mutation.
     if (rowsReduce) {
       // Keyed by the handler AND its declared world: regions sharing both are
       // one seat — two concurrent runs would each conclude from a world
@@ -4690,7 +4692,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           ]))
           .sort(),
       ].join("\u0000");
-      const seat = folds.get(seatKey) ?? { running: false, again: false };
+      const seat = folds.get(seatKey) ?? { running: false, again: false, retried: false };
       folds.set(seatKey, seat);
       if (seat.running) seat.again = true;
       else {
@@ -4716,11 +4718,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
               } finally {
                 seat.running = false;
               }
-              if (!seat.again || rejected || held === "stopped") return;
+              if (!seat.again || held === "stopped" || (rejected && seat.retried)) return;
               seat.again = false;
+              seat.retried = rejected;
               return wake();
             })).ready;
         };
+        seat.again = seat.retried = false;
         wake();
       }
     }

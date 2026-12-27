@@ -3269,6 +3269,11 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
       const updated = onSettled(client.update(table, standing), table, standing.map((e) => String(e.key)));
       if (fresh.length === 0) onApplied?.();
       await settle(updated, ACCEPT_MS, onRefused);
+      // Another write may have created one of the fresh rows during that wait.
+      const keys = new Set(fresh.map((r) => String(r[key])));
+      if (keys.size > 0 && collection.toArray.some((r) => keys.has(String(r[key])))) {
+        return write(table, edits.filter((e) => keys.has(String(e.key))), onRefused, onApplied);
+      }
     }
     if (fresh.length > 0) {
       const inserted = onSettled(client.insert(table, fresh), table, fresh.map((r) => String(r[key])));
