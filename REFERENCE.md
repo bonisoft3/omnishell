@@ -258,6 +258,10 @@ the same key and is a join on the wire (the gateway's
 `resolution=ignore-duplicates`, mecha `docs/proxy.md`), never a duplicate;
 `data-sync.js` `add` runs the entity's validations as an insert, nothing more.
 
+A form with `method="dialog"` closes the nearest `ui-dialog`, `ui-alert-dialog`,
+`ui-popover` or `ui-drawer` around it once the store accepts the write, through
+that overlay's `data-bind-open`.
+
 A file input carrying `data-upload` sends its blob to the store's object
 bucket first, and the row carries only the resulting key. Validation is the
 platform's: the native constraint attributes the compiler derived from the same

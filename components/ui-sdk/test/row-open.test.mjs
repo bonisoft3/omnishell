@@ -38,13 +38,21 @@ const combobox = `<form data-action="update" data-entity="expense">
     <ui-combobox-content hidden><ui-combobox-list><ui-combobox-item value="fuel" label="Fuel">Fuel</ui-combobox-item></ui-combobox-list></ui-combobox-content>
   </ui-combobox></form>`;
 const slot = `<div data-live="expense_ui" data-filter="id=eq.{id}" data-empty-row='{"id":"{id}","editing":false}'>${overlay('popover').replace(' data-on-openchange="note"', '').replace(/<form.*<\/form>/, '')}</div>`;
-const slots = {slot, bare: slot.replace(/data-empty-row='[^']*'/, 'data-empty=""'), moving: slot.replaceAll('{id}', '{ui_id}')};
+// A form on the replicated row, in an overlay whose tab-local slot holds its open state.
+const saving = name => `<div data-live="expense_ui" data-filter="id=eq.{id}" data-empty-row='{"id":"{id}","editing":false}'>${overlay(name)
+  .replace('<form ', '<form method="dialog" ').replace(' data-value="{title}"', '').replace('</form>', '<p class="store-error" hidden>Not saved</p></form>')}</div>`;
+// Updates by a named id, since the slot's row is not the expense's.
+const moving = saving('dialog').replaceAll('{id}', '{ui_id}').replace('<input ', '<input type="hidden" name="id" value="r1"><input ');
+const nested = saving('dialog').replace(/<form.*<\/form>/, saving('popover').replace(/^<div[^>]*>|<\/div>$/g, '').replace('{editing}', '{naming}'))
+  .replace('"editing":false', '"editing":false,"naming":false').replaceAll(' data-on-openchange="note"', '');
+const discarding = overlay('alert-dialog').replace('data-action="update"', 'method="dialog" data-action="delete"');
+const slots = {...Object.fromEntries(repeatedOverlays.map(name => [`${name} form`, saving(name)])), nested, discarding, 'sibling form': saving('dialog').replace('</form>', '</form><form data-entity="expense" data-action="update"><input name="note"></form>'), 'opened form': saving('dialog').replace('"editing":false', '"editing":true'), 'plain form': saving('dialog').replace(' method="dialog"', ''), 'moving form': moving, slot, bare: slot.replace(/data-empty-row='[^']*'/, 'data-empty=""'), moving: slot.replaceAll('{id}', '{ui_id}')};
 const screenOf = name => slots[name] ? `<section class="screen" data-screen="expenses"><div data-live="expense"><template data-item><article>${slots[name]}</article></template></div></section>` : `<section class="screen" data-screen="expenses"><div data-live="expense"><template data-item><article>
   <span class="seen" data-text="{seen}"></span>${name === 'combobox' ? combobox : overlay(name)}
 </article></template></div></section>`;
 
-const domOf = kind => {
-  const name = slots[kind] ? 'popover' : kind;
+const overlaysOf = kind => kind === 'nested' ? ['dialog', 'popover'] : kind === 'discarding' ? ['alert-dialog'] : ['moving form', 'sibling form', 'opened form', 'plain form'].includes(kind) ? ['dialog'] : [slots[kind] ? kind.match(/(.*) form$/)?.[1] ?? 'popover' : kind];
+const domOf = name => {
   if (name === 'combobox') return undefined;
   const {dom} = overlayProfiles[name];
   const at = targets => targets.map(target => ({repeated: name, ...target}));
@@ -57,15 +65,24 @@ const html = (name, rows) => `<!doctype html><html><body><button id="outside">Ou
 import '/app.js';
 const rows = ${JSON.stringify(rows)};
 const ui = [];
-const subs = new Set(), patches = [];
+const subs = new Set(), patches = [], strays = [];
 let refuse = false;
+// A late refusal withdraws a write the store has already accepted.
+let late = false, withdraw;
+let slow = false;
+// Runs as a query for current rows is about to answer.
+let asked;
 // A held write lands in its table, or is refused, once released.
 let held, release;
 // One late wake per burst, as the terminal's store sends them.
 let waking;
 const wake = () => { waking ??= setTimeout(() => { waking = undefined; for (const [entity, fn] of subs) fn({entity}); }, 20); };
 const store = {
-  async query(table, _order, opts) { return this.answer(table, null, opts).map(row => ({...row})); },
+  async query(table, _order, opts) {
+    const rows = this.answer(table, null, opts).map(row => ({...row}));
+    if (opts?.current) await asked?.(table);
+    return rows;
+  },
   async write(table, list) {
     for (const {key, row, absent} of list) {
       const at = ui.find(row => row.id === key);
@@ -74,34 +91,54 @@ const store = {
     wake();
   },
   subscribe(table, fn) { const entry = [table, fn]; subs.add(entry); return () => subs.delete(entry); },
-  answer(table, _order, {filter} = {}) { return table === 'expense' ? rows : ui.filter(row => filter === 'id=eq.' + row.id); },
-  async patch(entity, list) {
-    const refused = refuse;
+  answer(table, _order, {filter} = {}) { return (table === 'expense' ? rows : ui).filter(row => (table === 'expense' && !filter) || filter === 'id=eq.' + row.id); },
+  async drop(entity, ids) {
+    const table = entity === 'expense' ? rows : ui;
+    for (const id of ids) table.splice(table.findIndex(row => row.id === id), 1);
+    wake();
+  },
+  async patch(entity, list, onRefused) {
+    if (slow && entity === 'expense_ui') await new Promise(resolve => setTimeout(resolve, 200));
+    if (late && entity === 'expense') {
+      const before = structuredClone(rows);
+      withdraw = () => {
+        for (const row of rows) Object.assign(row, before.find(({id}) => id === row.id));
+        wake();
+        onRefused(Object.assign(new Error('refused'), {name: 'NonRetriableError'}));
+      };
+    }
+    const refused = refuse === true || refuse === entity;
     if (refused) await held;
     if (refused) throw Object.assign(new Error('refused'), {name: 'NonRetriableError'});
     patches.push(...list);
-    for (const {key, changes} of list) Object.assign((entity === 'expense' ? rows : ui).find(row => row.id === key), changes);
+    for (const {key, changes} of list) {
+      const at = (entity === 'expense' ? rows : ui).find(row => row.id === key);
+      if (at === undefined) { strays.push(key); throw new Error('no row ' + key); }
+      Object.assign(at, changes);
+    }
     wake();
     await held;
   },
 };
-const dom = ${JSON.stringify(domOf(name)) ?? 'undefined'};
-const spec = {version: 1, name: 'editor', repeated: '${slots[name] ? 'popover' : name}'};
-const mount = '${name}' === 'combobox'
-  ? (screen, env) => terminal.mountCombobox(screen, env, {...spec, kind: 'sdk-combobox'})
-  : (screen, env) => terminal.mountControl(screen, env, {...spec, kind: 'sdk-control', control: spec.repeated, local: true, config: {}});
+const overlays = ${JSON.stringify(overlaysOf(name).map(overlay => ({overlay, dom: domOf(overlay)})))};
+const mounts = Object.fromEntries(overlays.map(({overlay}) => {
+  const spec = {version: 1, name: 'editor-' + overlay, repeated: overlay};
+  return ['editor-' + overlay, overlay === 'combobox'
+    ? (screen, env) => terminal.mountCombobox(screen, env, {...spec, kind: 'sdk-combobox'})
+    : (screen, env) => terminal.mountControl(screen, env, {...spec, kind: 'sdk-control', control: overlay, local: true, config: {}})];
+}));
 const handle = await terminal.interpretScreen(document.getElementById('mount'), location.origin + '/',
-  {screen: 'expenses', files: {html: 'screen.html', css: 'screen.css', handlers: ['shell/handlers/note.js']}, hatches: ['editor']},
+  {screen: 'expenses', files: {html: 'screen.html', css: 'screen.css', handlers: ['shell/handlers/note.js']}, hatches: Object.keys(mounts)},
   store, {}, {
-    hostDom: {editor: {kind: 'host-dom', note: 'Row editor', src: 'shell/hatches/editor.js', ...(dom ? {dom} : {})}},
-    hostDomModules: {'shell/hatches/editor.js': {default: mount}},
+    hostDom: Object.fromEntries(overlays.map(({overlay, dom}) => ['editor-' + overlay, {kind: 'host-dom', note: 'Row editor', src: 'shell/hatches/editor-' + overlay + '.js', ...(dom ? {dom} : {})}])),
+    hostDomModules: Object.fromEntries(Object.entries(mounts).map(([name, mount]) => ['shell/hatches/' + name + '.js', {default: mount}])),
     cfg: {routes: [], schema: {expense: {fields: []}, expense_ui: {fields: []}}},
   });
-window.probe = {handle, rows, ui, patches, wake, set(id, changes) { Object.assign(rows.find(row => row.id === id), changes); wake(); }, refuse(value) { refuse = value; }, hold() { held = new Promise(resolve => { release = () => { held = undefined; resolve(); }; }); }, release() { release(); }};
+window.probe = {handle, rows, ui, patches, strays, wake, set(id, changes) { Object.assign(rows.find(row => row.id === id), changes); wake(); }, refuse(value) { refuse = value; }, late(value) { late = value; }, slow(value) { slow = value; }, withdraw() { withdraw(); }, asked(fn) { asked = fn; }, hold() { held = new Promise(resolve => { release = () => { held = undefined; resolve(); }; }); }, release() { release(); }};
 </script></body></html>`;
 
 const ses = await readFile(new URL('../../../interpreter/vendor/ses.umd.min.js', import.meta.url), 'utf8');
-const note = `({context, event}) => ({updates: [{op: 'patch', id: event.id, row: {seen: String(event.detail.value)}}]})`;
+const note = `({context, event}) => ({updates: [{op: 'patch', id: event.id ?? context.items[0].id, row: {seen: String(event.detail.value)}}]})`;
 
 async function onScreen(name, rows, check) {
   const files = {
@@ -290,6 +327,280 @@ test('a close refused after the reader left reopens on return, not on the paused
   assert.equal(await open(), false);
   await page.evaluate(() => probe.handle.resume());
   await expect(panel).toBeVisible();
+}));
+
+const saveIn = async (article, title) => {
+  await article.locator('input[name="title"]').fill(title);
+  await article.locator('button[type="submit"]').click();
+};
+const holding = (page, field = 'editing') => page.evaluate(field => probe.ui[0][field], field);
+// Long enough for a close that should not happen to show.
+const settled = page => page.waitForTimeout(150);
+
+for (const name of repeatedOverlays) {
+  const screen = `${name} form`;
+
+  test(`${name}: a method="dialog" form closes it once saved, as the reader would`, () => onScreen(screen, [row('r1'), row('r2')], async (page, at) => {
+    const panel = panelOf(at('r1'), name);
+    await page.evaluate(() => probe.hold());
+    await at('r1').locator('.trigger').click();
+    await saveIn(at('r1'), 'Taxi');
+    await expect.poll(() => page.evaluate(() => probe.rows[0].title)).toBe('Taxi');
+    await settled(page);
+    await expect(panel).toBeVisible();
+    await page.evaluate(() => probe.release());
+    await expect(panel).toBeHidden();
+    await expect(at('r1').locator('.trigger')).toBeFocused();
+    // The close is the row's, and data-on-openchange hears it.
+    await expect.poll(() => page.evaluate(() => probe.ui)).toEqual([{id: 'r1', editing: false, seen: 'false'}]);
+    const writes = await page.evaluate(() => probe.patches.length);
+    for (const editing of [true, false]) {
+      await page.evaluate(editing => { probe.ui[0].editing = editing; probe.wake(); }, editing);
+      await expect(panel).toBeVisible({visible: editing});
+    }
+    assert.equal(await page.evaluate(() => probe.patches.length), writes);
+  }));
+
+  test(`${name}: a refused method="dialog" save leaves it open with the error`, () => onScreen(screen, [row('r1')], async (page, at) => {
+    await page.evaluate(() => probe.refuse('expense'));
+    await at('r1').locator('.trigger').click();
+    await saveIn(at('r1'), 'Taxi');
+    await expect(at('r1').locator('.store-error')).toBeVisible();
+    await settled(page);
+    await expect(panelOf(at('r1'), name)).toBeVisible();
+    await expect(at('r1').locator('input[name="title"]')).toHaveValue('Taxi');
+    assert.equal(await holding(page), true);
+  }));
+
+  test(`${name}: a save refused after it closed opens it again with the error`, () => onScreen(screen, [row('r1')], async (page, at) => {
+    await page.evaluate(() => probe.late(true));
+    await at('r1').locator('.trigger').click();
+    await saveIn(at('r1'), 'Taxi');
+    await expect(panelOf(at('r1'), name)).toBeHidden();
+    await page.evaluate(() => probe.withdraw());
+    await expect(at('r1').locator('.store-error')).toBeVisible();
+    assert.equal(await holding(page), true);
+  }));
+}
+
+test('text typed while a method="dialog" save is in flight keeps the overlay open until it is saved too', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  const panel = panelOf(at('r1'), 'dialog');
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => probe.hold());
+  await saveIn(at('r1'), 'Taxi');
+  await expect.poll(() => page.evaluate(() => probe.rows[0].title)).toBe('Taxi');
+  await at('r1').locator('input[name="title"]').fill('Taxi home');
+  await page.evaluate(() => probe.release());
+  await settled(page);
+  await expect(panel).toBeVisible();
+  await expect(at('r1').locator('input[name="title"]')).toHaveValue('Taxi home');
+  await at('r1').locator('button[type="submit"]').click();
+  await expect(panel).toBeHidden();
+  assert.equal(await page.evaluate(() => probe.rows[0].title), 'Taxi home');
+}));
+
+test('text typed in another form of the overlay during the save keeps it open', () => onScreen('sibling form', [row('r1')], async (page, at) => {
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => probe.hold());
+  await saveIn(at('r1'), 'Taxi');
+  await at('r1').locator('input[name="note"]').fill('Ask for a receipt');
+  await page.evaluate(() => probe.release());
+  await settled(page);
+  await expect(at('r1').locator('input[name="note"]')).toBeVisible();
+}));
+
+test('a reader who leaves and returns during the save finds the overlay closed by it', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  const panel = panelOf(at('r1'), 'dialog');
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => probe.hold());
+  await saveIn(at('r1'), 'Taxi');
+  await page.evaluate(() => probe.handle.pause());
+  await expect(panel).toBeHidden();
+  await page.evaluate(() => probe.handle.resume());
+  await expect(panel).toBeVisible();
+  await page.evaluate(() => probe.release());
+  await expect(panel).toBeHidden();
+}));
+
+// Its row outlives the screen, and would show the saved form again on the next visit.
+test('a save that lands after the reader left the screen still closes the overlay in its row', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => { probe.late(true); probe.hold(); });
+  await saveIn(at('r1'), 'Taxi');
+  await expect.poll(() => page.evaluate(() => probe.rows[0].title)).toBe('Taxi');
+  await page.evaluate(() => { probe.handle.stop(); document.getElementById('mount').replaceChildren(); probe.release(); });
+  await expect.poll(() => holding(page)).toBe(false);
+  // The error went with the screen, so there is nothing to open it for.
+  await page.evaluate(() => probe.withdraw());
+  await settled(page);
+  assert.equal(await holding(page), false);
+}));
+
+test('a save does not write back an overlay row deleted before it landed', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await at('r1').locator('.trigger').click();
+  await settled(page);
+  await page.evaluate(() => probe.hold());
+  await saveIn(at('r1'), 'Taxi');
+  await page.evaluate(() => { probe.ui.splice(0); probe.wake(); });
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  await page.evaluate(() => probe.release());
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => probe.ui), []);
+}));
+
+test('a save closes an overlay that data-empty-row opened', () => onScreen('opened form', [row('r1')], async (page, at) => {
+  await expect(panelOf(at('r1'), 'dialog')).toBeVisible();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  assert.equal(await holding(page), false);
+}));
+
+// Neither has an open the reader made, so there is no close to compare a refusal with.
+for (const [name, screen, open] of [
+  ['a form without method="dialog"', 'plain form', at => at('r1').locator('.trigger').click()],
+  ['an overlay its row opened', 'dialog form', (_, page) => page.evaluate(() => { probe.ui.push({id: 'r1', editing: true}); probe.wake(); })],
+]) test(`${name} shows a refusal and stays open`, () => onScreen(screen, [row('r1')], async (page, at) => {
+  await page.evaluate(() => probe.refuse('expense'));
+  await open(at, page);
+  await saveIn(at('r1'), 'Taxi');
+  await expect(at('r1').locator('.store-error')).toBeVisible();
+  await expect(page.locator('.screen')).toHaveAttribute('data-state', 'validation-error');
+  assert.equal(await holding(page), true);
+}));
+
+test('a form without method="dialog" leaves its overlay open once saved', () => onScreen('plain form', [row('r1')], async (page, at) => {
+  await at('r1').locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect.poll(() => page.evaluate(() => probe.rows[0].title)).toBe('Taxi');
+  await settled(page);
+  await expect(panelOf(at('r1'), 'dialog')).toBeVisible();
+}));
+
+test('an overlay its row opened closes once saved', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await page.evaluate(() => { probe.ui.push({id: 'r1', editing: true}); probe.wake(); });
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  assert.equal(await holding(page), false);
+}));
+
+// The slot then shows its data-empty-row under the same id, which a write would bring back as a row.
+test('a late refusal does not write back a row deleted since', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await page.evaluate(() => probe.late(true));
+  await at('r1').locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  await page.evaluate(() => { probe.ui.splice(0); probe.wake(); });
+  await settled(page);
+  await page.evaluate(() => probe.withdraw());
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => probe.ui), []);
+}));
+
+test('a refusal that lands while the close is being written still ends open', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await page.evaluate(() => probe.late(true));
+  await at('r1').locator('.trigger').click();
+  await settled(page);
+  await page.evaluate(() => probe.slow(true));
+  await saveIn(at('r1'), 'Taxi');
+  await expect(page.locator('.screen')).toHaveAttribute('data-state', 'success');
+  await page.evaluate(() => probe.withdraw());
+  await page.waitForTimeout(600);
+  await expect(at('r1').locator('.store-error')).toBeVisible();
+  assert.equal(await holding(page), true);
+}));
+
+test('a late refusal opens the overlay again though another was opened since', () => onScreen('popover form', [row('r1'), row('r2')], async (page, at) => {
+  await page.evaluate(() => probe.late(true));
+  await at('r1').locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'popover')).toBeHidden();
+  await at('r2').locator('.trigger').click();
+  await expect(panelOf(at('r2'), 'popover')).toBeVisible();
+  await page.evaluate(() => probe.withdraw());
+  await expect(at('r1').locator('.store-error')).toBeVisible();
+}));
+
+test('a late refusal opens nothing in a slot that shows another row', () => onScreen('moving form', [{...row('r1'), ui_id: 'a'}], async (page, at) => {
+  await page.evaluate(() => { probe.ui.push({id: 'b', editing: false}); probe.late(true); });
+  await at('r1').locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  await page.evaluate(() => probe.set('r1', {ui_id: 'b'}));
+  await settled(page);
+  await page.evaluate(() => probe.withdraw());
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => probe.ui.map(({editing}) => editing)), [false, false]);
+}));
+
+test('a late refusal opens nothing once the row is gone', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  await page.evaluate(() => probe.late(true));
+  await at('r1').locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(panelOf(at('r1'), 'dialog')).toBeHidden();
+  await page.evaluate(() => { probe.rows.splice(0); probe.wake(); });
+  await expect(at('r1')).toHaveCount(0);
+  await page.evaluate(() => probe.withdraw());
+  await settled(page);
+  assert.equal(await holding(page), false);
+}));
+
+test('a save that lands while the screen is paused is closed on return, and one refused then is open', () => onScreen('dialog form', [row('r1')], async (page, at) => {
+  const panel = panelOf(at('r1'), 'dialog');
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => { probe.late(true); probe.hold(); });
+  await saveIn(at('r1'), 'Taxi');
+  await expect.poll(() => page.evaluate(() => probe.rows[0].title)).toBe('Taxi');
+  await page.evaluate(() => { probe.handle.pause(); probe.release(); });
+  await expect.poll(() => holding(page)).toBe(false);
+  await page.evaluate(() => probe.handle.resume());
+  await settled(page);
+  await expect(panel).toBeHidden();
+  await page.evaluate(() => { probe.handle.pause(); probe.withdraw(); });
+  await expect.poll(() => holding(page)).toBe(true);
+  await page.evaluate(() => probe.handle.resume());
+  await expect(at('r1').locator('.store-error')).toBeVisible();
+}));
+
+test('a method="dialog" form closes only the nearest overlay', () => onScreen('nested', [row('r1')], async (page, at) => {
+  const dialog = panelOf(at('r1'), 'dialog'), popover = panelOf(at('r1'), 'popover');
+  await page.evaluate(() => probe.late(true));
+  await at('r1').locator('.trigger').first().click();
+  await dialog.locator('.trigger').click();
+  await saveIn(at('r1'), 'Taxi');
+  await expect(popover).toBeHidden();
+  await expect(dialog).toBeVisible();
+  assert.equal(await holding(page), true);
+  assert.equal(await holding(page, 'naming'), false);
+  await page.evaluate(() => probe.withdraw());
+  await expect(at('r1').locator('.store-error')).toBeVisible();
+}));
+
+// The store is asked for the row before the close, and the slot can move on meanwhile.
+test('a save closes nothing in a slot that moved to another row as it landed', () => onScreen('moving form', [{...row('r1'), ui_id: 'a'}], async (page, at) => {
+  await page.evaluate(() => probe.ui.push({id: 'b', editing: true}));
+  await at('r1').locator('.trigger').click();
+  await page.evaluate(() => {
+    probe.asked(async table => {
+      if (table !== 'expense_ui') return;
+      probe.asked(undefined);
+      probe.set('r1', {ui_id: 'b'});
+      await new Promise(resolve => setTimeout(resolve, 200));
+    });
+  });
+  await saveIn(at('r1'), 'Taxi');
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => probe.ui.find(({id}) => id === 'b').editing), true);
+  await expect(panelOf(at('r1'), 'dialog')).toBeVisible();
+}));
+
+// The overlay's row goes with the delete, and a store throws at a patch of a row it does not hold.
+test('a method="dialog" form can delete the row that holds its overlay', () => onScreen('discarding', [row('r1'), row('r2')], async (page, at) => {
+  await at('r1').locator('.trigger').click();
+  await at('r1').locator('button[type="submit"]').click();
+  await expect(at('r1')).toHaveCount(0);
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => probe.strays), []);
+  await expect(at('r2')).toHaveCount(1);
 }));
 
 function panelOf(article, name) {

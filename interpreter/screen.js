@@ -1863,6 +1863,9 @@ function admitOpen(el, template, ctx) {
   else el.open = open;
 }
 
+/** What a `method="dialog"` form closes. */
+const ROW_OVERLAYS = "ui-dialog, ui-alert-dialog, ui-popover, ui-drawer";
+
 /** Names what keeps a component's open state: the row it shows now, or nothing
  * while no row stands, when it does not open. One listener asks for whichever
  * holder stands, since an element outlives the regions hydrated on it. */
@@ -3190,6 +3193,16 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // Follow arm. This marks the one form actually in flight.
       form.dataset.submitting = "";
       const editsAtSubmit = edits;
+      const overlay = form.getAttribute("method")?.toLowerCase() === "dialog" ? form.closest(ROW_OVERLAYS) : null;
+      const overlayRow = overlay?._prontoHolder?.row()?.id;
+      const typedAtSubmit = overlay?._prontoEdits;
+      // Closes as its reader would, and answers whether this save did.
+      const closeOverlay = async () => await overlay._prontoHolder?.open(overlayRow) === true && overlay._prontoEdits === typedAtSubmit &&
+        overlay.dispatchEvent(new form.ownerDocument.defaultView.CustomEvent("openchange", { cancelable: true, detail: { value: false, reason: "close-press" } }));
+      let closing;
+      const reopenOverlay = async () => {
+        if (await closing && form.isConnected && await overlay._prontoHolder?.open(overlayRow) !== undefined) await overlay._prontoHolder.write(true);
+      };
       // A store refusal (e.g. a trigger's RAISE) earns words, not just a
       // state: the submitting form's .store-error paragraph is revealed.
       // Passed into the store too, because a refusal can outrun the
@@ -3204,6 +3217,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       const refused = (err) => {
         copy?.fail();
         report(err);
+        if (closing) track(reopenOverlay()).catch(failed);
         // With a mutation reduce mounted on the form's region, the refusal is
         // the reduce's event (see wireEvents' deliver) — the reduce writes the
         // words as a row, so the .store-error side channel stays untouched.
@@ -3258,6 +3272,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           if (edits === editsAtSubmit && (action !== "create" || submitsOnChange(form))) {
             for (const control of rendererElements(form, "[name]")) control._prontoDirty = false;
           }
+          if (overlayRow !== undefined) (closing = track(closeOverlay())).catch(failed);
           setState("success");
           // A late refusal can land inside the flash window; only an
           // undisturbed success may hand back to the base state.
@@ -3287,6 +3302,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const noteEdit = (event) => {
       if (event.target?._prontoWriting || event.detail?.reason === "reset") return;
       edits++;
+      for (let el = form.closest(ROW_OVERLAYS); el; el = el.parentElement?.closest(ROW_OVERLAYS)) el._prontoEdits = (el._prontoEdits ?? 0) + 1;
       if (["validation-error", "network-error"].includes(screen.dataset.state)) {
         form.querySelector(".invalid")?.setAttribute("hidden", "");
         form.querySelector(".store-error")?.setAttribute("hidden", "");
@@ -3847,6 +3863,15 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         holdOpen(el, {
           ctx,
           stands: () => row() !== undefined,
+          row,
+          // As the store has it, which the screen can trail, or as an open
+          // data-empty-row does. Undefined when row `id` is gone or not shown.
+          open: async (id) => {
+            const [stored] = await store.query(region.dataset.live, null, { filter: `id=eq.${encodeURIComponent(id)}`, current: true });
+            const shown = el._prontoHolder?.row();
+            if (shown?.id !== id) return undefined;
+            return stored ? Boolean(stored[field]) : (shown === region._prontoFallbackRow && shown[field]) || undefined;
+          },
           // A paused screen reads its rows as it resumes.
           reread: () => { if (held === "shown") region._prontoReread(); },
           write: (value) => {
