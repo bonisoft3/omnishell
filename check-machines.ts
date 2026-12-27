@@ -31,7 +31,7 @@
 // what it covered: a line per chart with the arrows fired out of those it
 // declares, and one for the run.
 
-import { machineRegions, resolveMachineMarkup, paramPlans } from "./interpreter/lint.ts";
+import { machineRegions, resolveMachineMarkup, paramPlans, screenAccess } from "./interpreter/lint.ts";
 
 import { optionalSegment } from "./interpreter/fragment.js";
 import { ABSENT, binding, fillFilter, machineShape, PLACEHOLDER, PLACEHOLDERS, SCROLL_EVENTS } from "./interpreter/fragment.js";
@@ -1008,13 +1008,42 @@ async function mountGuardScreen(appDir: URL, screen: GuardScreen, probe: boolean
 }
 
 export async function renderList(appDir: URL, screen: string, selector: string, rows: Record<string, Row[]>) {
-  const tables = Object.fromEntries((await appCollections(appDir)).map(t => [t, rows[t] ?? []]));
+  return (await renderLists(appDir, screen, [selector], rows))[0];
+}
+
+function listBindings(html: string, table: string, explicit?: (string | null)[]) {
+  const roots: string[] = [];
+  const { reads } = screenAccess(html, (live, tag) => {
+    if (live === table) roots.push(`${tag}[data-live="${live}"] > [data-id]`);
+  });
+  if ((!explicit || explicit.includes(null)) &&
+    (!roots.length || new Set(roots).size !== roots.length || (explicit && explicit.length !== roots.length))) {
+    throw Error(`Declare explicit regions for ${table}: no unique list roots`);
+  }
+  return { reads: [...new Set(reads.flatMap(r => [r.table, ...(r.embeds ?? [])]))], regions: explicit?.map((s, i) => s ?? roots[i]) ?? roots };
+}
+
+export async function snapshotBindings(appDir: URL, screen: string, table: string, regions?: (string | null)[]) {
+  const route = await appRoute(appDir, screen);
+  const html = await Deno.readTextFile(new URL(route.files.html, appDir));
+  const markup = resolveMachineMarkup(html, await appChartBindings(appDir), screen);
+  const plan = listBindings(markup, table, regions);
+  const local = (await appShell(appDir)).local ?? {};
+  return { ...plan, reads: plan.reads.filter(t => !Object.hasOwn(local, t)) };
+}
+
+export async function renderLists(appDir: URL, screen: string, selectors: string[], rows: Record<string, Row[]>, projected = false) {
+  const empty = projected ? Object.keys((await appShell(appDir)).local ?? {}) : await appCollections(appDir);
+  const seed = await appSeed(appDir);
+  const tables = { ...Object.fromEntries(empty.map(t => [t, seed[t] ?? []])), ...rows };
+  const route = await appRoute(appDir, screen);
+  const params = resolveParams(route, (await appFiles(appDir, route))[route.files.html], tables, await appCluster(appDir));
   const m = await mountApp({
-    appDir, screen, tables, seed: SEED, epoch: EPOCH, mountUnits: false, mountHostDom: false,
+    appDir, screen, tables, params, seed: SEED, epoch: EPOCH, mountUnits: false, mountHostDom: false,
   });
   try {
     await m.quiet();
-    return m.all(selector).map(el => [el.getAttribute("data-record-id"), el.textContent]);
+    return selectors.map(selector => m.all(selector).map(el => [el.getAttribute("data-record-id") ?? el.getAttribute("data-id"), el.textContent]));
   } finally {
     await m.stop();
   }
@@ -1222,6 +1251,20 @@ export async function selfTest(): Promise<{ failures: string[] }> {
     },
   ];
   const failures: string[] = [];
+  const page = '<ul data-live="post" data-reads="user"><template data-item><i data-live="reply"></i></template></ul>';
+  const more = '<span data-live="post" data-filter="limit=1"></span>';
+  const plan = listBindings(page + more, "post");
+  if (plan.reads.join() !== "post,user,reply" || plan.regions.join() !== 'ul[data-live="post"] > [data-id],span[data-live="post"] > [data-id]') {
+    failures.push("snapshot lost a nested read or confused regions");
+  }
+  const marked = listBindings(page + more, "post", [null, "[data-next]"]);
+  if (marked.regions.join() !== plan.regions[0] + ",[data-next]") failures.push("snapshot lost an explicit marker");
+  try {
+    listBindings(page + page, "post");
+    failures.push("snapshot accepted ambiguous list roots");
+  } catch (error) {
+    if (!(error instanceof Error && error.message.includes("no unique list roots"))) throw error;
+  }
   for (const c of cases) {
     const { findings: got } = await walkFindings("t.html", "demo[id=eq.x].state", c.machine, reducerHarness(c.machine, c.opts));
     const ok = got.length === c.expect.length &&

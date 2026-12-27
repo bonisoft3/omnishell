@@ -241,7 +241,7 @@ function ordersOf(spec: string | undefined, table: string): string[] {
 
 /** Every read and write one screen's markup states, in document order; a
  * reduce in a named template is recorded last, on each region that stamps it. */
-export function screenAccess(html: string): { reads: ScreenRead[]; writes: ScreenWrite[]; controls: ScreenControl[] } {
+export function screenAccess(html: string, onLive?: (table: string, tag: string) => void): { reads: ScreenRead[]; writes: ScreenWrite[]; controls: ScreenControl[] } {
   const reads: ScreenRead[] = [];
   const writes: ScreenWrite[] = [];
   const controls: ScreenControl[] = [];
@@ -279,6 +279,7 @@ export function screenAccess(html: string): { reads: ScreenRead[]; writes: Scree
     // stampers wire it.
     const near = stack.findLast((f) => f.live !== undefined || f.named !== undefined);
     if (live !== undefined) {
+      onLive?.(live, tag);
       read = reads.length;
       reads.push(readOf(live, "live", nested, stamp(), attrs.get("data-filter"), attrs.get("data-select"), ordersOf(attrs.get("data-order"), live)));
       const template = attrs.get("data-template");
