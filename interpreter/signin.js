@@ -138,12 +138,13 @@ export async function providersOffered(cfg) {
   return { providers: declared.filter((p) => providers.includes(p)), credential, passkeys };
 }
 
-export async function adoptDeviceSession(cfg, signedIn = () => {}) {
+export async function adoptDeviceSession(cfg, signedIn = () => {}, localEntry = false) {
   const accountsOnly = cfg.auth?.required && cfg.auth.guests === false;
   if (!cfg.auth?.service || (!sessionHinted() && (!accountsOnly || localStorage.getItem("pronto-token") === null))) return null;
+  const stored = localStorage.getItem("pronto-token");
   let held = null;
   try {
-    held = JSON.parse(localStorage.getItem("pronto-token") ?? "null");
+    held = JSON.parse(stored ?? "null");
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
@@ -165,8 +166,13 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
       }
     }
   } catch (error) {
-    if (accountsOnly || !(error instanceof TypeError)) throw error;
-    return null;
+    if (!(error instanceof TypeError)) throw error;
+    if (!accountsOnly) return null;
+    // A kept local page can outlive the connection, even when the browser
+    // still reports a network. Never infer a new account or a provider return.
+    if (!localEntry || syncedReturn || !sessionHinted() || !admitsSession(cfg.auth, held) ||
+        claimsOf(held.token).sub !== held.user?.id || stored !== localStorage.getItem("pronto-token")) throw error;
+    return { offline: stored };
   }
   // Signed out elsewhere, or the link revoked: the hint is stale, and the
   // next boot need not ask.
