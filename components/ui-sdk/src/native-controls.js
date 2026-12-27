@@ -9,11 +9,15 @@ export const repeatedFormControls = Object.freeze([
   'date-picker', 'select', 'password-input', 'otp-input', 'slider', 'input', 'textarea',
 ]);
 
+// Choices a row holds: fields of its form, or reported to a handler that writes them.
+export const repeatedChoices = Object.freeze(['radio-group', 'checkbox', 'switch', 'tabs']);
+
 // Overlays whose open state a row holds, through data-bind-open.
 export const repeatedOverlays = Object.freeze(['dialog', 'alert-dialog', 'popover', 'drawer']);
 
 export const repeatedControls = Object.freeze([
   ...repeatedFormControls,
+  ...repeatedChoices,
   ...repeatedOverlays,
   'tooltip',
 ]);

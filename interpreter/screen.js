@@ -1806,7 +1806,15 @@ const SDK_VALUE_BINDINGS = new Map([
   ["ui-password-input", "string"],
   ["ui-otp-input", "string"],
   ["ui-slider", "slider"],
+  ["ui-radio-group", "choice"],
+  ["ui-tabs", "choice"],
+  ["ui-checkbox", "checked"],
+  ["ui-switch", "checked"],
 ]);
+/** A choice that is no form's field has no unsent edit: its handler writes the
+ * pick, so the row always moves it. */
+const heldByRow = (el) => ["choice", "checked"].includes(SDK_VALUE_BINDINGS.get(el.localName)) &&
+  (!el.hasAttribute("name") || el.closest("form") === null);
 
 /** Names selections whose options the list has not loaded, as the row states
  * them in data-value-label. A label seen in the list wins: right after a
@@ -2077,7 +2085,7 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
         const machined = el.closest("[data-machine]") !== null;
         const focused = el === document.activeElement || (SDK_VALUE_BINDINGS.has(el.localName) && el.contains(document.activeElement));
         if (machined && focused) continue;
-        if (!machined && el.type !== "checkbox" && !submitsOnChange(el.closest("form"))) {
+        if (!machined && el.type !== "checkbox" && !heldByRow(el) && !submitsOnChange(el.closest("form"))) {
           if (el._prontoDirty || focused) continue;
           guardEdits(el);
         }
@@ -2124,7 +2132,10 @@ function bindElementAttributes(el, ctx, insideWalk = false) {
           try {
             if (sdkKind === "string") {
               el.value = interpolate(template, ctx);
-            } else if (sdkKind === "nullable-string") {
+            } else if (sdkKind === "checked") {
+              const raw = lookup(template.slice(1, -1), ctx);
+              el.checked = raw === "mixed" && el.localName === "ui-checkbox" ? raw : raw === true || raw === "true";
+            } else if (sdkKind === "nullable-string" || sdkKind === "choice") {
               const value = interpolate(template, ctx);
               el.value = value === "" ? null : value;
             } else if (sdkKind === "select") {
@@ -3102,6 +3113,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         } else if (input.hasAttribute("data-file-caption") && image?.() && !input.value.trim()) {
           out[input.name] = input.dataset.fileCaption;
         } else if (input.type === "checkbox") out[input.name] = input.checked;
+        else if (SDK_VALUE_BINDINGS.get(input.localName) === "checked") out[input.name] = input.checked;
         else if (input.type === "file" && input.dataset.upload !== undefined) {
           // The blob goes to the store's object bucket first; the mutation
           // carries only the resulting key under the input's name. An empty
