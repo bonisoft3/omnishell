@@ -49,10 +49,9 @@ index 137b837..e63c102 100644
            remove();
          }
 diff --git a/dist/toast.js b/dist/toast.js
-index 2819cad..07237f6 100644
 --- a/dist/toast.js
 +++ b/dist/toast.js
-@@ -5,6 +5,8 @@ import {
+@@ -5,6 +5,8 @@
    toastRegion
  } from "@ui-sdk/core/toast";
  import { toastProgress } from "@ui-sdk/core/renderer";
@@ -61,19 +60,169 @@ index 2819cad..07237f6 100644
  import { actionOf } from "./action.js";
  import { createParts, wrappedButton } from "./define-element.js";
  var rendered = /* @__PURE__ */ new WeakMap();
-@@ -127,7 +129,12 @@ function defineToastElements() {
-         if (!authorLabels.has(el)) {
+@@ -69,13 +71,92 @@
+     }
+   }
+ }
++// A toast written in the region stays there, shown while the region is `open`.
++var WRITTEN = "written";
++var writtenToast = (region) => region.querySelector(":scope > ui-toast");
++function toasterOf(region) {
++  if (region.toaster) return region.toaster;
++  if (!localToasters.has(region)) {
++    localToasters.set(region, createCoreToaster({ overlays: createOverlays() }));
++  }
++  return localToasters.get(region);
++}
++var isOpen = (region) => toasterOf(region).toasts().some((toast2) => toast2.id === WRITTEN);
++// Takes over an `open` stated before the element had the property.
++function adoptOpen(region) {
++  if (!Object.hasOwn(region, "open")) return;
++  const { open } = region;
++  delete region.open;
++  region.open = open;
++}
++// Regions share a corner, so each clears those before it on the page.
++var stacked;
++function stackRegions(doc) {
++  const offsets = /* @__PURE__ */ new Map();
++  for (const region of doc.querySelectorAll("ui-toast-region")) {
++    const height = region.offsetHeight;
++    const { side, align } = region.dataset;
++    const corner = `${side} ${align}`;
++    const offset = height && offsets.get(corner) || 0;
++    region.style.transform = offset ? `translateY(${side === "top" ? offset : -offset}px)` : "";
++    if (height) offsets.set(corner, offset + height + 8);
++  }
++}
++function writtenOptions(el) {
++  const duration = el.getAttribute("duration");
++  return {
++    type: el.getAttribute("type") ?? "default",
++    duration: duration === null ? Infinity : Number(duration)
++  };
++}
++// What an open toast says. A change is a new toast: announced, with its whole time.
++var words = /* @__PURE__ */ new WeakMap();
++function wordsOf(el) {
++  const named = [...el.querySelectorAll("ui-toast-title, ui-toast-description")];
++  return JSON.stringify([el.getAttribute("type"), ...(named.length ? named : [el]).map((part) => part.textContent)]);
++}
++function watchWords(region, el) {
++  const observer = new MutationObserver(() => {
++    const next = wordsOf(el);
++    if (!isOpen(region) || words.get(region) === next) return;
++    words.set(region, next);
++    toasterOf(region).update(WRITTEN, writtenOptions(el));
++  });
++  observer.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ["type"] });
++  return () => observer.disconnect();
++}
++function setOpen(region, open) {
++  if (isOpen(region) === open) return;
++  if (!open) return toasterOf(region).dismiss(WRITTEN);
++  const el = writtenToast(region);
++  if (!el) throw new Error("ui-toast-region opens the ui-toast written in it");
++  words.set(region, wordsOf(el));
++  toasterOf(region)({
++    id: WRITTEN,
++    ...writtenOptions(el),
++    dismissible: el.getAttribute("dismissible") !== "false",
++    onDismiss(details) {
++      if (details.reason === "imperative") return;
++      const event = new CustomEvent("openchange", {
++        detail: { value: false, reason: details.reason },
++        cancelable: true
++      });
++      if (!region.dispatchEvent(event)) details.preventDefault();
++    }
++  });
++}
+ function sync(region, instance, refresh = false) {
+   const state = rendered.get(region);
+   if (!state) {
+     return;
+   }
+-  const template = region.querySelector(":scope > template");
+   const items = instance.get().items;
++  const written = writtenToast(region);
++  if (written) {
++    written.hidden = !items.some((item) => item.toast.id === WRITTEN);
++    return;
++  }
++  const template = region.querySelector(":scope > template");
+   const ids = new Set(items.map((item) => item.toast.id));
+   for (const [id, el] of state.toasts) {
+     if (!ids.has(id)) {
+@@ -104,14 +185,26 @@
+   }
+ }
+ function render(region, instance) {
+-  if (!rendered.has(region)) {
++  const written = writtenToast(region);
++  if (written) {
++    written.setAttribute("toast", WRITTEN);
++    if ("open" in Object.getPrototypeOf(region)) adoptOpen(region);
++    rendered.set(region, {});
++  } else if (!rendered.has(region)) {
+     const list = document.createElement("ol");
+     list.setAttribute("data-slot", "toast-list");
+     region.append(list);
+     rendered.set(region, { list, toasts: /* @__PURE__ */ new Map() });
+   }
++  stacked ??= new ResizeObserver(([{ target }]) => stackRegions(target.ownerDocument));
++  stacked.observe(region);
+   sync(region, instance, true);
+-  return instance.subscribe(() => sync(region, instance));
++  const unwatch = written && watchWords(region, written);
++  const unsubscribe = instance.subscribe(() => sync(region, instance));
++  return () => {
++    unwatch?.();
++    unsubscribe();
++  };
+ }
+ function defineToastElements() {
+   createParts(toastRegion, {
+@@ -129,6 +222,8 @@
            authorLabels.set(el, el.getAttribute("aria-label") ?? void 0);
          }
-+        if (!el.toaster && !localToasters.has(el)) {
-+          localToasters.set(el, createCoreToaster({ overlays: createOverlays() }));
-+        }
          return {
-+          toaster: el.toaster ?? localToasters.get(el),
++          toaster: toasterOf(el),
 +          shortcut: null,
            placed: !el.hosted,
            label: authorLabels.get(el)
          };
+@@ -145,7 +240,9 @@
+         id: el.getAttribute("toast") ?? void 0
+       }),
+       // In the region's list, each toast is an item of it.
+-      render: (el) => el.setAttribute("role", "listitem")
++      render: (el) => {
++        if (el.parentElement?.localName !== "ui-toast-region") el.setAttribute("role", "listitem");
++      }
+     },
+     title: { tag: "ui-toast-title", display: "block" },
+     description: { tag: "ui-toast-description", display: "block" },
+@@ -179,6 +276,19 @@
+       })
+     }
+   });
++  const region = globalThis.customElements?.get("ui-toast-region")?.prototype;
++  if (region && !Object.hasOwn(region, "open")) {
++    Object.defineProperty(region, "open", {
++      configurable: true,
++      get() {
++        return isOpen(this);
++      },
++      set(open) {
++        setOpen(this, !!open);
++      }
++    });
++    document.querySelectorAll("ui-toast-region").forEach(adoptOpen);
++  }
+ }
+ var toast = coreToast;
+ var createToaster = createCoreToaster;
 diff --git a/dist/select.js b/dist/select.js
 --- a/dist/select.js
 +++ b/dist/select.js

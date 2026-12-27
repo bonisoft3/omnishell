@@ -1055,6 +1055,13 @@
       ],
       "toast": [],
       "overlays": [],
+      "row-toast": [
+        "ui-toast",
+        "ui-toast-title",
+        "ui-toast-description",
+        "ui-toast-progress",
+        "ui-toast-close"
+      ],
       "input-group": [
         "ui-input-clear"
       ],

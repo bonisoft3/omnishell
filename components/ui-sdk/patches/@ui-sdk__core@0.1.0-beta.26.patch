@@ -681,3 +681,36 @@ diff --git a/dist/components/checkbox/checkbox-group.js b/dist/components/checkb
      focus: () => firstEnabled()?.focus(),
      name: () => store.get().name,
      form: () => store.get().form,
+diff --git a/dist/components/toast/toast-api.js b/dist/components/toast/toast-api.js
+--- a/dist/components/toast/toast-api.js
++++ b/dist/components/toast/toast-api.js
+@@ -54,6 +54,20 @@
+   (all, text) => all ? `${all}${/[.!?…。！？]$/u.test(all) ? " " : ". "}${text}` : text,
+   ""
+ );
++// An announcement cuts off one still waiting its 100 ms, so the page's regions
++// speak in batches spaced further apart than that.
++var batches = {};
++function announceToasts(texts, priority) {
++  if (batches[priority]) {
++    batches[priority].push(...texts);
++    return;
++  }
++  const batch = batches[priority] = [...texts];
++  setTimeout(() => {
++    delete batches[priority];
++    announce(sentences(batch), { priority });
++  }, 150);
++}
+ var initialToastState = (options) => ({
+   items: [],
+   toaster: options.toaster ?? sharedToaster,
+@@ -211,7 +225,7 @@
+     toAnnounce.clear();
+     for (const priority of ["assertive", "polite"]) {
+       if (texts[priority].length) {
+-        announce(sentences(texts[priority]), { priority });
++        announceToasts(texts[priority], priority);
+       }
+     }
+   }

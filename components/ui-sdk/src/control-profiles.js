@@ -2,7 +2,7 @@ import {colorPickerProfile} from './color-picker-profile.js';
 import {fileInputProfile} from './file-input-profile.js';
 import {waterfallProfile} from './waterfall-profile.js';
 import {imageCropperProfile} from './image-cropper-profile.js';
-import {notificationProfiles} from './notification-profiles.js';
+import {notificationProfiles, rowToastProfile} from './notification-profiles.js';
 import {treeProfile} from './tree-profile.js';
 import {commandProfile, menubarProfile, fieldSetProfile, fieldGroupProfile, collectionGroupParts, itemIconPresentation} from './command-controls.js';
 import {datePickerProfile} from './date-picker-profile.js';
@@ -276,5 +276,5 @@ const preferences = {
   dom: {opaque: [], presentation: [{writes: ['sdk-control-state'], attributes: ['data-package-ready'], styles: ['display']}], focus: [], selection: [], scroll: [], document: []},
 };
 
-export const controlProfiles = freeze({...profiles, preferences, 'file-input':fileInputProfile, waterfall:waterfallProfile, 'image-cropper':imageCropperProfile, ...notificationProfiles, 'input-group':inputGroup, 'color-picker':colorPickerProfile, tree:treeProfile, 'navigation-menu':navigationMenuProfile, ...overlayProfiles, ...temporalProfiles, ...fieldProfiles, 'date-picker': datePickerProfile, timeline:timelineProfile, label:labelProfile, carousel:carouselProfile, resizable:resizableProfile, autocomplete:autocompleteProfile, menu:menuProfile, menubar:menubarProfile, command:commandProfile, 'field-group':fieldGroupProfile, 'field-set':fieldSetProfile});
+export const controlProfiles = freeze({...profiles, preferences, 'file-input':fileInputProfile, waterfall:waterfallProfile, 'image-cropper':imageCropperProfile, ...notificationProfiles, 'row-toast':rowToastProfile, 'input-group':inputGroup, 'color-picker':colorPickerProfile, tree:treeProfile, 'navigation-menu':navigationMenuProfile, ...overlayProfiles, ...temporalProfiles, ...fieldProfiles, 'date-picker': datePickerProfile, timeline:timelineProfile, label:labelProfile, carousel:carouselProfile, resizable:resizableProfile, autocomplete:autocompleteProfile, menu:menuProfile, menubar:menubarProfile, command:commandProfile, 'field-group':fieldGroupProfile, 'field-set':fieldSetProfile});
 export const controlProfilesJSON = JSON.stringify(controlProfiles);

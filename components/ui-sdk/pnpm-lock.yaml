@@ -6,10 +6,10 @@ settings:
 
 patchedDependencies:
   '@ui-sdk/core@0.1.0-beta.26':
-    hash: 856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0
+    hash: 5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f
     path: patches/@ui-sdk__core@0.1.0-beta.26.patch
   '@ui-sdk/web@0.1.0-beta.26':
-    hash: f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e
+    hash: ffff3b257247766680b8a74d61a5d66844c6756af1da7a6446314056d6c12c3f
     path: patches/@ui-sdk__web@0.1.0-beta.26.patch
 
 importers:
@@ -21,10 +21,10 @@ importers:
         version: 1.61.1
       '@ui-sdk/core':
         specifier: 0.1.0-beta.26
-        version: 0.1.0-beta.26(patch_hash=856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0)
+        version: 0.1.0-beta.26(patch_hash=5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f)
       '@ui-sdk/web':
         specifier: 0.1.0-beta.26
-        version: 0.1.0-beta.26(patch_hash=f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e)(@ui-sdk/core@0.1.0-beta.26(patch_hash=856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0))
+        version: 0.1.0-beta.26(patch_hash=ffff3b257247766680b8a74d61a5d66844c6756af1da7a6446314056d6c12c3f)(@ui-sdk/core@0.1.0-beta.26(patch_hash=5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f))
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -375,11 +375,11 @@ snapshots:
     dependencies:
       playwright: 1.61.1
 
-  '@ui-sdk/core@0.1.0-beta.26(patch_hash=856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0)': {}
+  '@ui-sdk/core@0.1.0-beta.26(patch_hash=5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f)': {}
 
-  '@ui-sdk/web@0.1.0-beta.26(patch_hash=f50755f0cc3dc7ebdeee7955486fc57a0c50c1337ac3ad83ad2eedd8590db57e)(@ui-sdk/core@0.1.0-beta.26(patch_hash=856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0))':
+  '@ui-sdk/web@0.1.0-beta.26(patch_hash=ffff3b257247766680b8a74d61a5d66844c6756af1da7a6446314056d6c12c3f)(@ui-sdk/core@0.1.0-beta.26(patch_hash=5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f))':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.26(patch_hash=856e559ad6e1c1347491c158d472ed8c1d03a564e03c7c52928b7fd6876809c0)
+      '@ui-sdk/core': 0.1.0-beta.26(patch_hash=5c487401aa323cde65c5d606688670ff3640a0920bf4ac27aafbe026c120be0f)
 
   boolbase@1.0.0: {}
 

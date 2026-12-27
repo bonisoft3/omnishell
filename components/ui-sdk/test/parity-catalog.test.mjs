@@ -27,7 +27,7 @@ test('the parity catalog classifies every pinned web-component surface', () => {
   assert.equal(packageJson.version, pinnedWebVersion);
   assert.equal(catalog.coverage, 'generic-control-profiles-only');
   assert.deepEqual(catalog.entrypoints, pinnedEntrypoints);
-  assert.equal(Object.keys(controlProfiles).length, 58);
+  assert.equal(Object.keys(controlProfiles).length, 59);
   assert.equal(new Set(manifest.modules.flatMap(module => (module.declarations ?? []).filter(declaration => declaration.customElement).map(declaration => declaration.tagName))).size, 377);
   assert.equal(catalog.surfaces.length, 2807);
   assert.equal(catalog.surfaces.filter(surface => surface.status === 'supported').length, 341);

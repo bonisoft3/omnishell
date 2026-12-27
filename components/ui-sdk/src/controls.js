@@ -324,6 +324,10 @@ export function validateControlStructure(root, profile, {authored = true, repeat
     throw Error(`Repeated ${profile.tag} cannot declare static id attributes`);
   }
   if (authored && profile.notifications && root.children.length) throw Error('A native notification region needs an empty local queue');
+  if (profile.rowOnly && authored && !repeated) throw Error(`${profile.tag} with an authored toast belongs in a row`);
+  if (profile.rowOnly && authored && (root.children.length !== 1 || !root.firstElementChild.matches('ui-toast[hidden]'))) {
+    throw Error('A toast region in a row holds one ui-toast, authored hidden');
+  }
   if (profile.tag === 'ui-image-cropper' && authored) validateCropper(root);
   if (profile.tag === 'ui-waterfall' && authored) validateWaterfall(root);
   if (profile.tag === 'ui-file-input') validateFilePicker(root, authored);

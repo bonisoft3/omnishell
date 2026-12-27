@@ -32,6 +32,7 @@ const parts = {
   waterfall: ['ui-waterfall-header-row','ui-waterfall-column-header','ui-waterfall-axis','ui-waterfall-mark'],
   'image-cropper': ['ui-image-cropper-viewport','ui-image-cropper-image','ui-image-cropper-selection','ui-image-cropper-grid','ui-image-cropper-handle','ui-image-cropper-rotate','ui-image-cropper-zoom','ui-image-cropper-flip'],
   toast: [], overlays: [],
+  'row-toast': ['ui-toast', 'ui-toast-title', 'ui-toast-description', 'ui-toast-progress', 'ui-toast-close'],
   'input-group': ['ui-input-clear'],
   'color-picker': ['ui-color-picker-area', 'ui-color-picker-area-canvas', 'ui-color-picker-area-thumb', 'ui-color-picker-slider', 'ui-color-picker-slider-thumb', 'ui-color-picker-input', 'ui-color-picker-channel-input', 'ui-color-picker-swatch', 'ui-color-picker-swatches', 'ui-color-picker-swatch-item'],
   tree: ['ui-tree-item', 'ui-tree-item-label', 'ui-tree-item-indicator', 'ui-tree-group'],
