@@ -1,10 +1,11 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@std/assert@1": "1.0.19",
     "jsr:@std/fs@1.0.24": "1.0.24",
+    "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/path@^1.1.5": "1.1.6",
-    "jsr:@std/yaml@1.3.0": "1.3.0",
     "npm:@bufbuild/cel@0.5.0": "0.5.0_@bufbuild+protobuf@2.17.0",
     "npm:@formatjs/icu-messageformat-parser@3.5.23": "3.5.23",
     "npm:@levischuck/tiny-cbor@0.2.11": "0.2.11",
@@ -16,7 +17,6 @@
     "npm:acorn@8.19.0": "8.19.0",
     "npm:aria-query@5.3.2": "5.3.2",
     "npm:eslint@10.16.0": "10.16.0",
-    "npm:fake-indexeddb@6.2.8": "6.2.8",
     "npm:fast-check@4.11.0": "4.11.0",
     "npm:firebase-admin@14.5.1": "14.5.1",
     "npm:jose@6.2.18": "6.2.18",
@@ -27,10 +27,16 @@
     "npm:xstate@5.33.4": "5.33.4"
   },
   "jsr": {
+    "@std/assert@1.0.19": {
+      "integrity": "eaada96ee120cb980bc47e040f82814d786fe8162ecc53c91d8df60b8755991e",
+      "dependencies": [
+        "jsr:@std/internal@^1.0.12"
+      ]
+    },
     "@std/fs@1.0.24": {
       "integrity": "f3061b45b81673a2bece689da041df32d174be064c89eb6397fb5718d3fb7877",
       "dependencies": [
-        "jsr:@std/internal",
+        "jsr:@std/internal@^1.0.14",
         "jsr:@std/path"
       ]
     },
@@ -40,11 +46,8 @@
     "@std/path@1.1.6": {
       "integrity": "c68485c2a4dfbb5ae3cc74fae4e8c4e5d874cf8a8ed12927917235c758b46cbe",
       "dependencies": [
-        "jsr:@std/internal"
+        "jsr:@std/internal@^1.0.14"
       ]
-    },
-    "@std/yaml@1.3.0": {
-      "integrity": "b250103854378b8b36cbff0fe95aec017d3d9ce86b489c67605180c602fb4922"
     }
   },
   "npm": {
@@ -1614,20 +1617,26 @@
     }
   },
   "workspace": {
-    "dependencies": [
-      "jsr:@std/yaml@1.3.0",
-      "npm:@playwright/test@1.65.1",
-      "npm:@simplewebauthn/server@14.1.0",
-      "npm:@tanstack/react-router@1.170.46",
-      "npm:@types/react@19.2.14",
-      "npm:eslint@10.16.0",
-      "npm:fake-indexeddb@6.2.8",
-      "npm:firebase-admin@14.5.1",
-      "npm:jose@6.2.18",
-      "npm:linkedom@0.18.15",
-      "npm:parse5@8.1.1",
-      "npm:react-dom@19.2.4",
-      "npm:react@19.2.4"
-    ]
+    "packageJson": {
+      "dependencies": [
+        "npm:@anthropic-ai/sdk@1.14.0",
+        "npm:@playwright/test@1.65.1",
+        "npm:@simplewebauthn/browser@14.0.0",
+        "npm:@simplewebauthn/server@14.1.0",
+        "npm:@tanstack/react-router@1.170.46",
+        "npm:@types/node@25.1.0",
+        "npm:@types/react@19.2.14",
+        "npm:@typescript-eslint/parser@8.74.0",
+        "npm:@typescript-eslint/utils@8.74.0",
+        "npm:eslint@10.16.0",
+        "npm:firebase-admin@14.5.1",
+        "npm:jose@6.2.18",
+        "npm:linkedom@0.18.15",
+        "npm:react-dom@19.2.4",
+        "npm:react@19.2.4",
+        "npm:tailwindcss@4.3.5",
+        "npm:typescript@6.0.3"
+      ]
+    }
   }
 }
