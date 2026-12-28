@@ -1,1 +1,0 @@
-({context}) => ({updates:[{op:'patch',entity:'preferences',id:'main',row:{query:'',city:'',savedOnly:'false'}},...context.rows.genre.map(g=>({op:'patch',entity:'genre',id:g.id,row:{active:'false'}}))]})

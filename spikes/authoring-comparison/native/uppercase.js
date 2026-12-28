@@ -1,1 +1,0 @@
-(value) => [String(value).toUpperCase()];

@@ -12,19 +12,14 @@
 
 # Subsystems
 
-* [[../spikes/interaction-effect-boundary/multiselect/README|Experimental grouped multi-select]] - prototype: Declarative authoring, native published machine and maintained projections, with an independent React Aria selection oracle.
-
-* [[../spikes/interaction-effect-boundary/published/AUTHORING|Experimental declarative combobox]] - prototype catalog entry: `#Combobox` author examples, published machine, maintained option projections and generated browser conformance. Not a production component.
-
-* [[zag-interaction|Zag interaction boundary]] - experiment: Trusted component-local interaction with interpreter-owned rows and declared writes.
-* [[interaction-inner-loop|Tab-local interaction owners]] - comparison: Official Zag React, React Aria and remote React authoring, with explicit lifecycle and SSR qualification limits.
-* [[react-aria-adoption|Direct React Aria interaction owner]] - prototype: Scoped lifecycle corrections, bounded admissions, accessible SSR handoff and reusable validation; production gates remain explicit.
-* [[../spikes/react-aria-ssr/README|React Aria SSR handoff]] - experiment: Accessible SSR, admission pairing and early-input hydration with explicit lifecycle and scroll limits.
-
 * [[release-preparation-cli|Release preparation file protocol]] - reference: Versioned requests/results and the installed Omnishell CLI used by Cloudflare.
 * [[dev-release-preparation|Development and release preparation]] - proposal: Traced serving paths, tested boundaries, and a staged plan reusing direct synchronization.
 * [[acquisition-release|Acquisition planning at release]] - reference: Wave batching guarantees and the remaining build/release boundary.
 * [[renderer-lifecycle|Renderer lifecycle and cache admission]] - reference: Container streaming, buffered SWR, coherence admission, cache/render ownership and target boundaries.
+* [Interaction and frontend experiments](https://github.com/worldsense/trash/tree/06d4fe368dfd14eb5d855d7d2eb4d83449ef739c/plugins/omnishell/spikes) — archived prototypes, browser evidence and dependency patches.
+* [[archive/zag-interaction|Zag interaction boundary]] - experiment: Trusted component-local interaction with interpreter-owned rows and declared writes.
+* [[archive/interaction-inner-loop|Tab-local interaction owners]] - comparison: Official Zag React, React Aria and remote React authoring, with explicit lifecycle and SSR qualification limits.
+* [[archive/react-aria-adoption|Direct React Aria interaction owner]] - prototype: Scoped lifecycle corrections, bounded admissions, accessible SSR handoff and reusable validation; production gates remain explicit.
 * [[archive/2026-12-22-bound-server-reads|Bound server tables are inputs]] - record: A `data-reads`/`data-read-*` table that is not browser-local counts as an input of a server read, fixing the 0.74 stale-list regression.
 * [[archive/2026-12-22-scroll-observations|Scroll observations]] - record: Scroll and scrollend carry per-mille offset and an at-end boolean against a stylesheet reach, so a pure reduce can load more with no hatch (native scrollend only; replay re-imposition deferred to session recorder).
 * [[archive/2026-12-20-signed-in-reads-and-offline|Signed-in reads and offline]] - record: One wake rule for the browser's server reads, and the offline contract for a signed-in account.
@@ -42,15 +37,6 @@
 * [Native capabilities](native-capabilities.md) - concept: Why standard HTML5 primitives and W3C APG patterns replace ad-hoc framework attributes, and how the platform owns what script used to simulate.
 
 # Harnesses and fixtures
-
-* [[../spikes/interaction-sessions/README|Interaction sessions and familiar drivers]] - parked: SDK integration, familiar framework adapters, capability endowments and the exact resume boundary.
-
-* [[../spikes/remote-dom-interaction/README|Remote React interaction host]] - experiment: Worker-authored approved components, local native interaction, semantic outputs and confinement limits.
-* [[../spikes/zag-react/README|Official Zag React adapter comparison]] - research: Exclusive React interaction ownership, actual SSR/SES mounting, and measured disposal/focus boundaries.
-
-* [[../spikes/lit-frontend/README|Standalone Lit authoring spike]] - research: Caged approved-template tokens, official SSR hydration and interpreter-owned row lifecycle.
-
-* [[../spikes/solid-frontend/README|Solid JSX authoring spike]] - research: Generation-only component composition, existing renderer adoption and the limits of a custom universal host.
 
 * [[2026-11-19-renderer-release-candidate|Renderer release candidate]] - qualification record: Artifact provenance, target checks and remaining production gates.
 * [[renderer-handover|Renderer handover]] - current branch, merge resolutions, validation commands and qualification limits.
