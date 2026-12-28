@@ -422,6 +422,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         routes: cfg.routes,
         i18n: cfg.i18n,
         schema: cfg.schema,
+        prefix: cfg.prefix,
         cortex: cfg.cortex,
       });
       return { storybook: true, stop: book.stop };
@@ -2001,6 +2002,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
           messages,
           ensureMessages,
           rowAttachments,
+          origin: location.origin,
           locale,
           identity,
           navigate: (href, options) => {

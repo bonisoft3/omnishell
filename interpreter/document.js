@@ -121,6 +121,7 @@ export async function renderDocument({
     handle = await interpretScreen(slot, appBase, route, store, params, screenEnv(cfg, {
       messages,
       rowPresentation,
+      origin,
       locale,
       signal,
       settleInitial: true,

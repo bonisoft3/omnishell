@@ -380,6 +380,7 @@ export async function runStorybookBatteryForApp(
             handlers: false,
             fixtures: true,
             units,
+            origin: "http://localhost:8080",
             messages,
             routes,
             i18n,

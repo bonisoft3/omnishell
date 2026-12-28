@@ -26,7 +26,7 @@ row.** `data-suit`, `data-hue`, `data-done` are not vocabulary — they are an
 app's own columns reflected onto an element so a stylesheet can match them.
 Nothing declares them and nothing here lists them.
 
-A placeholder names one of four things, told apart by prefix in `lookup()`
+A placeholder names one of five things, told apart by prefix in `lookup()`
 (`interpreter/screen.js`); nothing else is admitted inside the braces. A
 comparison such as `aria-pressed="{mines == 10}"` is no placeholder, and
 `check markup` refuses it: the answer is a [derived column](#derived-columns).
@@ -37,6 +37,7 @@ comparison such as `aria-pressed="{mines == 10}"` is no placeholder, and
 | `{param.x}` | the route parameter `x`; an unknown name throws |
 | `{msg.key}` | the message `key` in the active locale's catalogue, then the app's default catalogue; `a.b` descends into a nested catalogue. A key neither answers throws — the markup named a message nobody wrote |
 | `{msg[column]}` | the message whose key the ROW carries in `column`: a writer stored a key rather than a sentence, so the reader's locale chooses the text. A column holding nothing renders nothing, and a key no catalogue answers renders as the key itself, because row data never takes a screen down (`check i18n` reports it) |
+| `{.site.url}` | the address the app is mounted at, origin and path prefix, with no trailing slash: `https://app.example`, or `https://host.example/repo`. The page's own in a browser, the deployment's in a rendered document. It is for text that leaves the app, as a copied link does; a link inside it names its [route](#links). The leading dot keeps it apart from `{site.url}`, a row's own embed |
 
 `data-machine` is a declaration: its placeholders remain intact during DOM
 binding. An effect resolves them against the machine row after its transition's
@@ -338,6 +339,12 @@ it would differ when the session is replayed. For the same reason the button's
 own animations and transitions reach no `data-on-animationend`. Style the state
 without moving the layout: a handler that reads a pointer's or a scroller's
 position would read the difference.
+
+A link to share is absolute, so it starts at `{.site.url}`:
+
+```html
+<button type="button" data-copy="{.site.url}/?invite={id}">Copy link</button>
+```
 
 A value the server holds until it is asked for takes one press:
 

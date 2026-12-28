@@ -34,6 +34,8 @@ import {
   routeHref,
   routeParams,
   SCROLL_EVENTS,
+  SITE_URL,
+  siteUrl,
   Unanswered,
   IMAGE_WIDTHS,
   uuidCreateRow,
@@ -887,7 +889,8 @@ export function formatLocaleOf(ctx, base = localeOf(ctx)) {
 // it from every other failure, which still stops the screen.
 class MissingBinding extends Error {}
 
-// {msg.x} and {msg[col]} read the catalogue; everything else is `binding`'s.
+// {msg.x} and {msg[col]} read the catalogue and {.site.url} the app; everything
+// else is `binding`'s.
 /** The region contexts enclosing a child of `ctx`, nearest first: `ctx` itself
  * when it is a region's, held by reference so a slot's row read later is its
  * current one. */
@@ -950,6 +953,7 @@ function lookup(expr, ctx) {
     }
     return val;
   }
+  if (expr === SITE_URL) return siteUrl(ctx?.cfg);
   const v = binding(expr, row, params);
   if (v !== ABSENT) return v;
   // `{table.column}` the row does not answer names the nearest enclosing
@@ -2253,7 +2257,7 @@ function staticOrParam(template, ctx) {
   const exprs = [...template.matchAll(PLACEHOLDERS)].map((m) => m[1]);
   if (exprs.length === 0) return false;
   for (const e of exprs) {
-    if (e.startsWith("param.")) continue;
+    if (e.startsWith("param.") || e === SITE_URL) continue;
     if (e.startsWith("msg.")) {
       if (ctx?.messages) {
         const key = e.slice("msg.".length);
@@ -2490,7 +2494,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   let currentLocale = opts.locale ?? params.locale ?? opts.i18n?.default;
   // What a binding reads off the app rather than off its row: the route table
   // and the locales every link's address is composed from (routeHref).
-  const cfg = { routes: opts.routes, i18n: opts.i18n, schema: opts.schema, keys: opts.keys, carriers: opts.carriers, prefix: opts.prefix, endowments: opts.endowments };
+  const cfg = { routes: opts.routes, i18n: opts.i18n, schema: opts.schema, keys: opts.keys, carriers: opts.carriers, prefix: opts.prefix, origin: opts.origin, endowments: opts.endowments };
   const createRow = (table, values = {}, mint = mintUuid) => {
     const fields = cfg.schema?.[table]?.fields;
     const primary = fields?.filter(f => f.pk) ?? [];
@@ -2529,7 +2533,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     },
   };
 
-  // {param.*} and {msg.*} resolve anywhere under `root`; row-level locale
+  // {param.*}, {msg.*} and {.site.url} resolve anywhere under `root`; row-level locale
   // switches re-evaluate them in place without remounting the DOM. Each is
   // written only where it differs, so a served screen that already says it
   // keeps its text nodes, and the reader's selection in them.

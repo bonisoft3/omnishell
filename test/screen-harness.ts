@@ -820,6 +820,7 @@ export async function mountScreen(spec: MountSpec): Promise<Mounted> {
       mountUnits: spec.mountUnits ?? true,
       mountHostDom: spec.mountHostDom ?? true,
       messages: spec.messages,
+      origin: ORIGIN,
       locale: spec.locale,
       // A case asserts on rendered text, so the zone is the harness's and not
       // the machine's — see storybook.js for the same pin.

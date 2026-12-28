@@ -847,6 +847,18 @@ export function mounted(cfg, href) {
   return `${prefix}${path === "/" ? "" : path}${rest}`;
 }
 
+/** The placeholder naming the site's own address. Its leading dot is an empty
+ * first segment, which no column, embed or table is named by, so a row that
+ * embeds `site.url` keeps its own. */
+export const SITE_URL = ".site.url";
+
+/** That address: the origin the screen is drawn for and the path the app is
+ * mounted under, with no trailing slash. */
+export function siteUrl(cfg) {
+  if (typeof cfg?.origin !== "string") throw new ProgramError(`{${SITE_URL}} is bound where no origin was given`);
+  return `${cfg.origin}${cfg.prefix ?? ""}`;
+}
+
 /** What a screen needs from the app it belongs to, in one place.
  *
  * Four callers reach interpretScreen — the shell, the storybook, the test

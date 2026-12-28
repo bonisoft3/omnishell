@@ -18,6 +18,7 @@ import {
   parseSelect,
   PLACEHOLDER,
   PLACEHOLDERS,
+  SITE_URL,
   routeOf, optionalSegment } from "./fragment.js";
 
 type Unique = { name: string; cols: string[]; where?: string };
@@ -1338,7 +1339,7 @@ export function flagBindings(html: string): string[] {
       for (const [, name, dq, sq] of ` ${attrText}`.matchAll(ANY_ATTR)) {
         if (DECLARATIONS.has(name)) continue;
         for (const [, expr] of decode(dq ?? sq).matchAll(PLACEHOLDERS)) {
-          if (!expr.startsWith("param.") && !expr.startsWith("msg.")) fields.add(expr);
+          if (!expr.startsWith("param.") && !expr.startsWith("msg.") && expr !== SITE_URL) fields.add(expr);
         }
       }
     }

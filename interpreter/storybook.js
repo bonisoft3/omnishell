@@ -198,6 +198,7 @@ export async function renderStorybook(
           handlers: false,
           fixtures: true,
           units,
+          origin: location.origin,
           messages: opts.messages,
           locale: opts.locale,
           // A storybook frame is compared — by eye, by the visual gate, by a golden

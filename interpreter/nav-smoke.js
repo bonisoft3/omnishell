@@ -1237,6 +1237,25 @@ Deno.test({
 });
 
 Deno.test({
+  name: "a storybook under a path prefix says the address the app is mounted at",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const app = boot({at: "/keep/?storybook", config: CONFIG_YAML + "\nprefix: /keep\n"});
+    const fetched = globalThis.fetch;
+    globalThis.fetch = (url, init) => String(url).endsWith("screens/home.html")
+      ? Promise.resolve(new Response('<section class="screen" data-screen="home"><button data-copy="{.site.url}/"></button></section>'))
+      : fetched(url, init);
+    const {createShell} = await import("./shell.js");
+    const book = await createShell({config: "./shell/shell.yaml", mount: app.mount});
+    try {
+      const copied = app.mount.querySelector("[data-storybook] button")?.getAttribute("data-copy");
+      assert(copied === "http://localhost:8080/keep/", `the frame copies ${copied}`);
+    } finally { book.stop(); }
+  },
+});
+
+Deno.test({
   name: "startup errors dismiss the document splash so the failure is visible",
   sanitizeOps: false,
   sanitizeResources: false,
