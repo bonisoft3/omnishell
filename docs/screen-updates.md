@@ -88,7 +88,8 @@ fetch that entry under the same cache rules. A visited URL can reopen offline
 once its entry and the assets it needs are available locally. On an uncontrolled
 first visit the shell hands the worker the release assets observed during boot
 and the declared module preloads. The worker fills missing copies before
-keeping the initial entry. A module-preload hint that the origin reports missing can be skipped if the boot did not use it.
+keeping the initial entry, and never rewrites a copy it has verified: a browser
+closed while one is replaced loses it. A module-preload hint that the origin reports missing can be skipped if the boot did not use it.
 
 An open page learns of a deployment by asking its own address past the worker,
 when it is shown again and every five minutes, and reads the map the answer

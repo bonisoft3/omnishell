@@ -505,7 +505,11 @@ for (const required of [true, false]) {
       await ready(leaving, "A")
       await browserExpect.poll(() => keptAccounts(leaving)).toEqual(["A"])
       await leaving.locator("nav .shell-person").click()
+      // Where the app requires an account, leaving it reloads the page, which
+      // a read of the old document would not survive.
+      const left = required ? leaving.waitForEvent("domcontentloaded") : undefined
       await leaving.locator("nav .shell-signout").click()
+      await left
       await browserExpect.poll(() => keptAccounts(leaving)).toEqual([])
       await context.close()
 

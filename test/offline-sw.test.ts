@@ -10,9 +10,11 @@ function cacheStorage() {
   const named = new Map<string, Map<string, Response>>()
   let rejectWrites = false
   let rejectNextDelete = false
+  const writes: string[] = []
   const key = (req: Request | string) => typeof req === "string" ? new URL(req, "https://app.test").href : req.url
   return {
     named,
+    writes,
     rejectWrites: () => { rejectWrites = true },
     rejectDeleteOnce: () => { rejectNextDelete = true },
     async open(name: string) {
@@ -26,6 +28,7 @@ function cacheStorage() {
         },
         async put(req: Request, response: Response) {
           if (rejectWrites) throw new Error("cache full")
+          writes.push(new URL(key(req)).pathname)
           const body = await response.arrayBuffer()
           store.set(key(req), new Response(body, response))
         },
@@ -418,6 +421,19 @@ describe("the offline service worker", () => {
     await sw.send({ type: "pronto:revalidate", assets: [address] })
     sw.serve(null)
     expect(await sw.get(address)).toBe("<section>1</section>")
+  })
+
+  // A first visit asks to be kept twice, as it is presented and as its rows are
+  // committed. Each request rewrote every asset, and a browser closed after the
+  // entry was kept, midway through replacing one, reopened offline without it.
+  it("writes an address once however many requests keep it", async () => {
+    const caches = cacheStorage()
+    const sw = worker("<section>1</section>", undefined, undefined, caches)
+    const keep = () => sw.send({ type: "pronto:revalidate", assets: [address] })
+    await Promise.all([keep(), sw.get(address), keep()])
+    await keep()
+    await sw.settle()
+    expect(caches.writes.filter((path) => path === address)).toEqual([address])
   })
 
   it("keeps no copy of an address the door failed", async () => {
