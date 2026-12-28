@@ -94,6 +94,54 @@ Deno.test("two peers over a late, lossy channel agree on every confirmed frame",
   for (const p of peers) p.dispose();
 });
 
+// Regression: the player was read on every tick, so what they did on one that
+// took no frame, skipped for the peer or refused for want of its inputs, was
+// in no command: a tap was lost, and the mouse's motion with it.
+Deno.test("each reading of the player is one frame's command, whatever ticks take none", async () => {
+  const handlers: ((bytes: Uint8Array) => void)[] = [];
+  const channel = (from: number) => ({
+    send: (bytes: Uint8Array) => handlers[1 - from]?.(bytes.slice()),
+    onMessage: (handler: (bytes: Uint8Array) => void) => {
+      handlers[from] = handler;
+    },
+  });
+  const queued: FrameRequestCallback[] = [];
+  let reading = 0;
+  const commands = new Map<number, number>();
+  const options = { encode, decode, module, seed: 0, inputDelay: 0, maxPrediction: 8 };
+  const fast = await createRollbackHost({
+    ...options,
+    engine: {
+      ...engine,
+      advanceFrame: (s: Toy, cmd: number[]) => {
+        commands.set(s.tick, cmd[0]);
+        return engine.advanceFrame(s, cmd);
+      },
+    },
+    seat: 0,
+    channel: channel(0),
+    getInput: () => ++reading % 256,
+    schedule: (fn: FrameRequestCallback) => queued.push(fn),
+    cancel: () => {},
+  });
+  const slow = await createRollbackHost({ ...options, engine, seat: 1, channel: channel(1) });
+  fast.start();
+  let refused = 0;
+  for (let n = 0; n < 900; n++) {
+    const [before, running] = [fast.getFrame(), fast.running()];
+    queued.shift()!(n * 17);
+    if (running && fast.getFrame() === before) refused++;
+    if (n < 300 || n % 2 === 0) slow.step(0);
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  assert(refused > 20, `ticks took no frame (${refused})`);
+  assert(fast.events().some((e: string) => e.startsWith("wait ")), "some were skipped for the peer");
+  const taken = [...commands].sort(([a], [b]) => a - b).map(([, command]) => command);
+  assert(taken.length > 200, `the peers raced ${taken.length} frames`);
+  assertEquals(taken, taken.map((_, n) => (taken[0] + n) % 256));
+  for (const p of [fast, slow]) p.dispose();
+});
+
 // A hold is a stop from inside a step's commit (kinetic-mount.js, a stage's
 // art arriving): the frame loop that ran the step used to take the frames
 // still due and schedule itself again, so the race never held.

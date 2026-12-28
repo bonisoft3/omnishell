@@ -92,8 +92,10 @@ export function mountPresenterUnit(root, { unit, src }) {
   // The reads this seat is performing, which a host may hold its clock for:
   // a presenter's art arriving is the seat's own knowledge, not the worker's.
   let reading = 0;
+  let loaded = 0;
   let waiters = [];
   const done = () => {
+    loaded++;
     if (--reading > 0) return;
     for (const resolve of waiters) resolve();
     waiters = [];
@@ -149,6 +151,10 @@ export function mountPresenterUnit(root, { unit, src }) {
     ready: drawn,
     get reading() {
       return reading;
+    },
+    /** How many reads have ended. */
+    get loaded() {
+      return loaded;
     },
     /** Resolves once no read is in flight. */
     settled() {

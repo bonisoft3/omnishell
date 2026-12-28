@@ -662,28 +662,224 @@ export function attachTouch(root, { zonesAt = zonesUnder(root) } = {}) {
   };
 }
 
+export const MOUSE_PREFIX = "mouse:";
+const MOUSE_BUTTON = `${MOUSE_PREFIX}button:`;
+export const MOUSE_MOTION = `${MOUSE_PREFIX}motion:`;
+// What was pressed or moved and not polled yet is to be forgotten.
+const MOUSE_DROP = `${MOUSE_PREFIX}drop`;
+// PointerEvent.buttons' bits, by the button each stands for.
+const BUTTON_BITS = [1, 4, 2, 8, 16];
+
+/**
+ * Follows the mouse over `el`: button n is the key `mouse:button:<n>`, and
+ * motion the axes `mouse:motion:x` and `:y`, in CSS pixels, right and down
+ * positive (docs/kinetic.md "Mouse"). A press on `el` asks for the pointer
+ * lock, under which every move is motion; without it, motion is a drag that
+ * went down on `el`. Nothing is read while `reads()` is false, and with `locks`
+ * false the pointer stays free.
+ * @param {HTMLElement} el
+ * @param {{reads?: () => boolean, locks?: boolean}} [options]
+ */
+export function attachMouse(el, { reads = () => true, locks = true } = {}) {
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  /** @type {Set<(code: string, value: any, ev: any) => void>} */
+  const listeners = new Set();
+  /** @type {Set<number>} */
+  const held = new Set();
+  // The buttons last seen down: one pressed while nothing was read, or let go
+  // of by us, is no press until it has been up.
+  let seen = 0;
+  // Where a drag was last seen; null until it is seen.
+  let at = null;
+  let dragging = false;
+  // Whether a lock is still wanted, which a grant can come too late for.
+  let wanted = false;
+  let asking = false;
+  let detached = false;
+
+  const tell = (code, value, ev) => {
+    for (const listener of listeners) listener(code, value, ev);
+  };
+  const locked = () => doc.pointerLockElement === el;
+  const lock = () => {
+    if (!locks || locked() || el.requestPointerLock === undefined) return;
+    wanted = true;
+    if (asking) return;
+    asking = true;
+    // A refusal is an outcome, not a failure: the drag is what it leaves.
+    el.requestPointerLock()?.catch?.(() => {});
+  };
+  const buttons = (mask, ev) => {
+    const pressed = reads() ? mask & ~seen : 0;
+    seen = mask;
+    BUTTON_BITS.forEach((bit, n) => {
+      const down = (pressed & bit) !== 0;
+      if (held.has(n) ? (mask & bit) !== 0 : !down) return;
+      if (down) held.add(n);
+      else held.delete(n);
+      tell(MOUSE_BUTTON + n, down, ev);
+    });
+  };
+  const letGo = (ev) => {
+    for (const n of held) tell(MOUSE_BUTTON + n, false, ev);
+    held.clear();
+    dragging = false;
+    at = null;
+  };
+
+  const down = (ev) => {
+    if (ev.pointerType !== "mouse") return;
+    // A touch zone inside the mount is the touch tracker's, whatever presses it.
+    if (!reads() || ev.target.closest(`[${TOUCH_ZONE}]`)) {
+      seen = ev.buttons;
+      return;
+    }
+    dragging = true;
+    at = { x: ev.clientX, y: ev.clientY };
+    // A pointerdown is the first button down, whatever was seen before.
+    seen = 0;
+    buttons(ev.buttons, ev);
+    lock();
+  };
+  const move = (ev) => {
+    if (ev.pointerType !== "mouse" || !(dragging || locked())) return;
+    const was = at;
+    at = { x: ev.clientX, y: ev.clientY };
+    // One let go outside the window is known by the move that returns.
+    if (ev.buttons === 0 && !locked()) return letGo(ev);
+    // A button pressed or let go while another is held is a pointermove.
+    buttons(ev.buttons, ev);
+    if (!reads()) return;
+    const [dx, dy] = locked() ? [ev.movementX, ev.movementY] : was === null ? [0, 0] : [at.x - was.x, at.y - was.y];
+    if (dx !== 0) tell(`${MOUSE_MOTION}x`, dx, ev);
+    if (dy !== 0) tell(`${MOUSE_MOTION}y`, dy, ev);
+  };
+  const up = (ev) => {
+    if (ev.pointerType !== "mouse") return;
+    // A pointerup is the last button up.
+    seen = 0;
+    letGo(ev);
+  };
+  // Nothing done before the focus went is a command once it is back.
+  const blurred = (ev) => {
+    release(ev);
+    tell(MOUSE_DROP, null, ev);
+  };
+  const hidden = (ev) => {
+    if (doc.hidden) blurred(ev);
+  };
+  const LOCK_EVENTS = ["pointerlockchange", "pointerlockerror"];
+  // The pointer reappears where the lock took it, which is no motion. A
+  // refusal moves nothing, and the drag goes on from where it was.
+  const lockTurned = (ev) => {
+    if (ev.type === "pointerlockchange") at = null;
+    asking = false;
+    if (locked() && !wanted) doc.exitPointerLock();
+    if (detached) unhear();
+  };
+  const unhear = () => {
+    for (const type of LOCK_EVENTS) doc.removeEventListener(type, lockTurned);
+  };
+  const menu = (ev) => {
+    if (reads()) ev.preventDefault();
+  };
+
+  // The middle button's autoscroll.
+  const pressed = (ev) => {
+    if (ev.button === 1) menu(ev);
+  };
+
+  const wired = [
+    [el, "pointerdown", down],
+    [el, "mousedown", pressed],
+    [el, "contextmenu", menu],
+    [win, "pointermove", move],
+    [win, "pointerup", up],
+    [win, "pointercancel", up],
+    [win, "blur", blurred],
+    [doc, "visibilitychange", hidden],
+  ];
+  for (const type of LOCK_EVENTS) doc.addEventListener(type, lockTurned);
+  for (const [target, type, fn] of wired) target.addEventListener(type, fn);
+  const release = (ev = undefined) => {
+    wanted = false;
+    letGo(ev);
+    if (locked()) doc.exitPointerLock();
+  };
+  return {
+    listen(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** Asks for the lock on a gesture made elsewhere, as on a menu's Resume. */
+    take() {
+      if (win.navigator.userActivation?.isActive) lock();
+    },
+    /** Lets go of every button, the drag and the lock. */
+    release: () => release(),
+    detach() {
+      release();
+      detached = true;
+      for (const [target, type, fn] of wired) target.removeEventListener(type, fn);
+      // A request still out is heard to its end.
+      if (!asking) unhear();
+    },
+  };
+}
+
 /**
  * Creates a unified kinetic input manager with virtual action bindings,
  * edge latching, blur clearing, macOS meta key handling, Gamepad API support,
- * and with `touch`, an attachTouch tracker's zones as `touch:<zone>` keys.
+ * with `touch`, an attachTouch tracker's zones as `touch:<zone>` keys, and
+ * with `mouse`, an attachMouse tracker's buttons as keys and its motion as an
+ * action that polls a number, the whole pixels moved since the last poll.
  * @param {object} options
  * @param {HTMLElement|Document} [options.element]
  * @param {Record<string, string[]>} [options.bindings]
  * @param {boolean} [options.preventDefaults=true]
+ * @param {() => boolean} [options.reads] whether the input is being read: a
+ *   bound key keeps its default while it is not, so Enter presses a focused button.
  * @param {boolean} [options.gamepad=true]
  * @param {ReturnType<typeof attachTouch>} [options.touch]
+ * @param {ReturnType<typeof attachMouse> | null} [options.mouse]
  */
 export function createKineticInput(options = {}) {
   const inputs = new GameInputs(options.element, {
     preventDefaults: options.preventDefaults ?? true,
     gamepad: options.gamepad !== false,
   });
+  if (options.reads !== undefined && options.preventDefaults !== false) Object.defineProperty(inputs, "preventDefaults", { get: options.reads });
 
   const bindings = options.bindings || {};
   const latched = new Set();
-  const unlisten = options.touch?.listen((code, down, ev) => inputs._handleKeyEvent(code, down, ev)) ?? (() => {});
+  /** @type {Map<string, {code: string, moved: number}>} */
+  const motions = new Map();
+  const press = (code, down, ev) => inputs._handleKeyEvent(code, down, ev);
+  const forget = () => {
+    latched.clear();
+    for (const motion of motions.values()) motion.moved = 0;
+  };
+  const unlisten = [
+    options.touch?.listen(press),
+    options.mouse?.listen((code, value, ev) => {
+      if (code === MOUSE_DROP) return forget();
+      if (typeof value === "boolean") return press(code, value, ev);
+      for (const motion of motions.values()) if (motion.code === code) motion.moved += value;
+    }),
+  ];
+
+  /** @returns {Record<string, string[]>} */
+  const getBindings = () => ({ ...inputs.getBindings(), ...Object.fromEntries([...motions].map(([action, { code }]) => [action, [code]])) });
 
   function registerBinding(action, ...keys) {
+    const all = [...getBindings()[action] ?? [], ...keys];
+    const axis = all.find((code) => code.startsWith(MOUSE_MOTION));
+    if (axis !== undefined) {
+      if (all.some((code) => code !== axis)) throw new Error(`kinetic input: ${action} is bound to ${axis}, which polls a number, and to other keys`);
+      motions.set(action, { code: axis, moved: 0 });
+      return;
+    }
     inputs.bind(action, ...keys);
     inputs.down.on(action, () => {
       latched.add(action);
@@ -697,31 +893,37 @@ export function createKineticInput(options = {}) {
   return {
     inputs,
     bind: registerBinding,
-    unbind: (action) => inputs.unbind(action),
-    getBindings: () => inputs.getBindings(),
+    unbind: (action) => {
+      motions.delete(action);
+      inputs.unbind(action);
+    },
+    getBindings,
     isDown: (action) => !!inputs.state[action],
     wasPressed: (action) => (inputs.pressCount[action] || 0) > 0 || latched.has(action),
     poll: () => {
-      /** @type {Record<string, boolean>} */
+      /** @type {Record<string, any>} */
       const state = {};
       for (const action in inputs.state) {
         state[action] = !!inputs.state[action] || latched.has(action);
       }
       latched.clear();
+      for (const [action, motion] of motions) {
+        // The fraction of a pixel waits for the next poll; no -0 is polled.
+        const whole = Math.trunc(motion.moved) || 0;
+        motion.moved -= whole;
+        state[action] = whole;
+      }
       inputs.tick();
       return state;
     },
+    /** Drops what was done and not polled; what is held stays held. */
+    forget,
     clear: () => {
-      latched.clear();
-      for (const action in inputs.state) {
-        inputs.state[action] = false;
-      }
-      for (const action in inputs.pressCount) {
-        inputs.pressCount[action] = 0;
-      }
+      forget();
+      inputs.drop();
     },
     destroy: () => {
-      unlisten();
+      for (const stop of unlisten) stop?.();
       inputs.destroy();
     },
   };

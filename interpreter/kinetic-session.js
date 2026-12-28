@@ -78,8 +78,13 @@ export async function createRollbackHost(options) {
 
   const events = [];
   let skip = 0;
-  /** One tick: what the peer sent read, this side's input added, a frame taken. */
-  function step(input) {
+  // What was read for a frame GGRS then refused: the next try is that frame's.
+  let owed = null;
+  /** One tick: what the peer sent read, this side's input added, a frame
+   * taken. The player is `read` for a frame alone, so what they do on a tick
+   * skipped for the peer is in the next command; before the peers have met it
+   * is in none. */
+  function tick(read) {
     rollback.poll();
     for (const event of rollback.events()) {
       events.push(event);
@@ -91,17 +96,24 @@ export async function createRollbackHost(options) {
     if (rollback.running() && skip > 0) skip--;
     else if (rollback.running()) {
       const seats = session === "synctest" ? [0, 1] : [options.seat];
+      owed ??= { input: read() };
+      const { input } = owed;
       for (const seat of seats) rollback.add_local_input(seat, encode(session === "synctest" ? input[seat] : input));
       previous = state;
-      taken = rollback.advance_frame(save, load, advance);
+      // As far ahead of the peer as it may predict, GGRS answers with no new
+      // frame: what it re-simulated ends where it began.
+      const before = frame;
+      rollback.advance_frame(save, load, advance);
+      taken = frame > before;
+      if (taken) owed = null;
       // GGRS's confirmed frame is the last whose inputs every seat has sent;
       // the state those inputs advance to is this host's next frame. A sync
       // test has every input here and re-simulates `checkDistance` back, so
       // what lies past that is settled.
       const settled = session === "synctest" ? frame - (options.checkDistance ?? 7) : rollback.confirmed_frame() + 1;
-      if (taken) lifter?.confirm(Math.min(frame, settled));
+      lifter?.confirm(Math.min(frame, settled));
       if (taken) options.onCommit?.(state, frame);
-    }
+    } else read();
     flush();
     return taken;
   }
@@ -118,7 +130,7 @@ export async function createRollbackHost(options) {
     // A step's commit may hold the session (`stop`); the frames still due wait.
     while (animId !== null && accumulator >= TICK_MS) {
       const beforeSkip = skip;
-      const taken = step(options.getInput());
+      const taken = tick(options.getInput);
       accumulator -= TICK_MS;
       // Synchronizing or blocked at the prediction threshold: yield for peer packets.
       if (!taken && skip === beforeSkip) {
@@ -143,7 +155,7 @@ export async function createRollbackHost(options) {
   };
 
   return {
-    step,
+    step: (input) => tick(() => input),
     start() {
       ensurePoller();
       if (animId === null) animId = schedule(loop);

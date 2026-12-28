@@ -64,7 +64,7 @@ function mount(overrides: Record<string, unknown> = {}, { win = quietWindow as o
   const key = (input: any, code: string, down: boolean) => input.inputs._handleKeyEvent(code, down, { code });
   /** Runs the menu's frame poll once. */
   const pollMenu = () => frames.shift()!(0);
-  return { child, raised, key, pollMenu };
+  return { child, el, raised, key, pollMenu };
 }
 
 /** The terminal's own mappers, each kept as it is made: the car's first, the
@@ -84,6 +84,33 @@ Deno.test("a new seed on the row is a new race, from the row's options", () => {
   assertEquals(child.host.getState().tick, 5, "the same seed keeps the race");
   child.update({ seed: "8", laps: "2", input: "car", clock: "hold" });
   assertEquals(child.host.getState(), { tick: 0, seed: 8, ups: 0, laps: 2, events: [] });
+});
+
+Deno.test("what the row changes mid-race reaches the engine in the frame's command", () => {
+  const seen: unknown[] = [];
+  const { child } = mount({
+    engine: {
+      ...engine,
+      commandOf: (poll: Record<string, boolean>, props: Record<string, string>) => {
+        seen.push([props.input, props.laps]);
+        return engine.commandOf(poll);
+      },
+    },
+  });
+  child.update({ seed: "7", laps: "3", input: "car", clock: "hold" });
+  child.host.stepTick();
+  child.update({ seed: "7", laps: "4", input: "car", clock: "hold" });
+  child.host.stepTick();
+  child.update({ seed: "7", laps: "4", input: "menu", clock: "hold" });
+  child.host.stepTick();
+  assertEquals(seen, [["car", "3"], ["car", "4"], ["menu", "4"]]);
+});
+
+Deno.test("an engine with a large state keeps the history it names", () => {
+  const { child } = mount({ engine: { ...engine, historyLimit: 10 } });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  for (let i = 0; i < 30; i++) child.host.stepTick();
+  assert(child.host.getMinTick() >= 20, "older frames are let go");
 });
 
 Deno.test("a lifted milestone is a milestone event on the mount, naming its race", () => {
@@ -118,6 +145,98 @@ Deno.test("once the row takes the input, nothing pressed reaches the car, then o
   child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
   child.host.stepTick();
   assertEquals(child.host.getState().ups, 1, "the tap under the menu does not latch into the next race");
+});
+
+// Regression: only the input turning dropped what had been pressed, so a tap
+// just before a pause fired as the clock ran again.
+Deno.test("what was pressed before the clock was held is dropped once it runs", () => {
+  const inputs: ReturnType<typeof createKineticInput>[] = [];
+  const { child, key } = mount({ makeInput: recording(inputs) });
+  const [car] = inputs;
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  key(car, "ArrowUp", true);
+  key(car, "ArrowUp", false);
+  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  child.host.stepTick();
+  assertEquals(child.host.getState().ups, 0);
+});
+
+// Regression: readiness waits for a second frame, and a race held from its
+// start drew one, so its screen stayed on the loading line.
+Deno.test("a race held from its start is ready once it is drawn with nothing loading", () => {
+  const presenter = { reading: 0, settled: () => Promise.resolve(), destroy() {}, frame() {} };
+  const { child, el, pollMenu } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  assertEquals(el.dataset.kineticReady, undefined);
+  presenter.reading = 1;
+  pollMenu();
+  assertEquals(el.dataset.kineticReady, undefined, "art the first frame asked for is still loading");
+  presenter.reading = 0;
+  pollMenu();
+  assertEquals(el.dataset.kineticReady, "");
+  assertEquals([child.host.getState().tick, child.host.isPlaying()], [0, false], "it stays held");
+  const drawn = child.frames;
+  pollMenu();
+  assertEquals(child.frames, drawn, "and is drawn no more");
+});
+
+// Regression: a presenter's worker asks for art after the frame that needs it,
+// by when the second draw had made the race ready, on a stage half drawn.
+Deno.test("a held race is drawn again with the art that came after its frame", () => {
+  const presenter = { reading: 0, loaded: 0, settled: () => Promise.resolve(), destroy() {}, frame() {} };
+  const { child, el, pollMenu } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  pollMenu();
+  assertEquals(el.dataset.kineticReady, "");
+  presenter.reading = 1;
+  pollMenu();
+  assertEquals(el.dataset.kineticReady, undefined, "it waits for the art");
+  presenter.reading = 0;
+  presenter.loaded = 1;
+  let drawn = child.frames;
+  pollMenu();
+  assertEquals([child.frames, el.dataset.kineticReady], [drawn + 1, ""]);
+  presenter.loaded = 2;
+  drawn = child.frames;
+  pollMenu();
+  assertEquals(child.frames, drawn + 1, "art read between two polls counts too");
+  pollMenu();
+  assertEquals(child.frames, drawn + 1, "and is drawn no more");
+  assertEquals([child.host.getState().tick, child.host.isPlaying()], [0, false], "it stays held");
+});
+
+// Regression: that draw was of the race's head, which took back a rewind.
+Deno.test("art that arrives over a rewound race leaves it where it was rewound to", () => {
+  const presenter = { reading: 0, loaded: 0, settled: () => Promise.resolve(), destroy() {}, frame() {} };
+  const { child, pollMenu } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  for (let n = 0; n < 5; n++) child.host.stepTick();
+  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  child.host.seek(2);
+  presenter.loaded = 1;
+  const drawn = child.frames;
+  pollMenu();
+  assertEquals([child.frames, child.host.getDisplayTick(), child.host.getCurrentTick()], [drawn + 1, 2, 5]);
+});
+
+// Regression: a game bound to Enter and Space kept both from the focused
+// button of its own menu, which no keyboard could then press.
+Deno.test("a car's key keeps its default while the row holds the input or the clock", () => {
+  const inputs: ReturnType<typeof createKineticInput>[] = [];
+  const { child } = mount({ makeInput: recording(inputs) });
+  const prevented = () => {
+    const ev = new Event("keydown", { cancelable: true });
+    inputs[0].inputs._handleKeyEvent("ArrowUp", true, ev);
+    inputs[0].inputs._handleKeyEvent("ArrowUp", false, new Event("keyup", { cancelable: true }));
+    return ev.defaultPrevented;
+  };
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  assertEquals(prevented(), true);
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "play" });
+  assertEquals(prevented(), false);
+  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  assertEquals(prevented(), false);
 });
 
 Deno.test("between races a key and a gamepad axis are both menu presses; during one only pause is", () => {

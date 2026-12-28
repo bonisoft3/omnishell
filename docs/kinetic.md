@@ -170,19 +170,23 @@ starts a race. The mount sits in a slot region, whose row is its input:
   hold. Its milestones lift at GGRS's confirmed frame, both seats' bytes a
   frame, and the engine exports `encodeInput` and `decodeInputs` for it.
 - **The car reads nothing it is not handed.** Under `menu` the engine gets a
-  released stick (`engine.commandOf({})`), and what was pressed meanwhile is
-  dropped before the car reads again. A hot-seat race (`mode: hotseat`) reads
+  released stick (`engine.commandOf({}, props)`), and what was pressed meanwhile is
+  dropped before the car reads again. A key bound to the car keeps its
+  browser default meanwhile, so Enter presses a menu's focused button. A hot-seat race (`mode: hotseat`) reads
   each of the actor's `seats` bindings.
 
 Past the host's four functions a child's engine exports `optionsOf(props)`,
-`viewOf(state, props)` (what is drawn and heard), `commandOf(poll)` (a mapper's
-poll as a frame's command), and `commandWidth`, `encodeCommand`,
-`decodeCommand` and `milestones` for the lift. Its sound role's `createSound`
+`viewOf(state, props)` (what is drawn and heard), `commandOf(poll, props)` (a
+mapper's poll as a frame's command; what the row changes mid-race enters here,
+so a replay carries it), and `commandWidth`, `encodeCommand`,
+`decodeCommand` and `milestones` for the lift. It may export `rateHz` (60) and
+`historyLimit` (1200 frames), which a large state lowers. Its sound role's `createSound`
 answers `frame(state)` each committed frame (and the last one, again, while
 the race is held), `props(props)`, `levels()` for the presenter and `resume()`
 at a gesture. While the presenter reads a stage's art the race holds and the
 mount wears `data-kinetic-loading`; once frames draw with nothing loading it
-wears `data-kinetic-ready`. A `[data-kinetic-controls="<actor>"]` on the screen
+wears `data-kinetic-ready`. A race the row holds is drawn again with art read
+since its last frame. A `[data-kinetic-controls="<actor>"]` on the screen
 gets the host's `mountControls`.
 
 ## Touch
@@ -233,6 +237,36 @@ the platform reads them.
 - **Sound starts on a touch's end.** The mount resumes the sound role on a
   key, a pointer's down and up, and a click: WebKit grants a gesture at a
   touch's end, not its start.
+
+## Mouse
+
+The mouse is the mapper's fourth source (`attachMouse` in
+`interpreter/kinetic.js`, and `createKineticInput`'s `mouse`). Button n (0 the
+main one, 1 the middle, 2 the second) is the key `mouse:button:<n>`, bound,
+latched and cleared as any key. Its motion is `mouse:motion:x` and
+`mouse:motion:y`: an action bound to one, and to nothing else, polls a number,
+the whole CSS pixels moved since the last poll, right and down positive.
+
+- **Motion is a command, or it is nothing.** The engine's `commandOf` clamps
+  the polled pixels to what its `encodeCommand` holds and scales them inside
+  `advanceFrame`, so the sync test, the milestones, a rollback duel and a
+  replay see only the frame's bytes. A fraction of a pixel stays in the
+  mapper until it makes a whole one, so nothing is rounded away.
+  `commandOf` should answer what `decodeCommand` makes of its own bytes: a
+  live frame then runs on exactly what its row will replay.
+- **The mount takes the pointer lock for motion.** A car that binds only buttons
+  leaves the pointer free. Else a press on the mount asks for the lock, and so does the row handing the car the input within a gesture (a menu's
+  Resume). Under the lock every move is motion. Where it is refused, or the
+  browser has none, a drag that goes down on the mount is the motion instead.
+- **It is read only while the race reads its car.** In a hot-seat race, under
+  `menu`, a held clock, a replay or a stage's art loading, no button or motion is taken; the
+  row turning away lets go of the buttons, drops the motion and gives the
+  pointer back. The window's blur and the document going hidden let go too. A
+  browser ends the lock on Escape by itself, which is no press of `pause`.
+- **Only a car that binds it has it.** A program whose `bindings` name no
+  `mouse:` key gets no listener and no lock, and `seats`, `menu` and `pause`
+  refuse one. A finger never counts as the mouse, and neither does a mouse
+  pressing a touch zone (`test/kinetic_mouse.test.ts`).
 
 ## Fixed-step accumulator and clock clamp
 

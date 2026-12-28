@@ -15,7 +15,7 @@
 // kinetic-machine record, time travel across the planes).
 import { ProgramError } from "./fragment.js";
 import { evaluateEngine } from "./jessie.js";
-import { attachTouch, createKineticHost, createKineticInput } from "./kinetic.js";
+import { attachMouse, attachTouch, createKineticHost, createKineticInput, MOUSE_MOTION, MOUSE_PREFIX } from "./kinetic.js";
 import { unpackInputs } from "./kinetic-milestones.js";
 import { createSoundSeat } from "./kinetic-sound.js";
 import { createRtcChannel } from "./rtc-channel.js";
@@ -39,13 +39,14 @@ const loadSession = (options) => import("./kinetic-session.js").then(({ createRo
  * during them. An online race's channel is `connect`'s (rtc-channel.js), over
  * the terminal config's `iceServers`, and its GGRS session `rollback`'s
  * (kinetic-session.js). The screen's touch zones are `track`'s, one tracker
- * every mapper listens to (docs/kinetic.md "Touch").
+ * every mapper listens to (docs/kinetic.md "Touch"), and the mouse over the
+ * mount `follow`'s, attached only for a car that binds it ("Mouse").
  * @param {HTMLElement} el
  * @param {{decl: any, engine: any, sound: any, closeSound?: (() => Promise<unknown>) | null, presenter: any, makeInput?: typeof createKineticInput,
  *   schedule?: (fn: FrameRequestCallback) => number, cancel?: (id: number) => void, syncTest?: number,
- *   iceServers?: RTCIceServer[], connect?: typeof createRtcChannel, rollback?: (options: any) => Promise<any>, track?: typeof attachTouch}} opts
+ *   iceServers?: RTCIceServer[], connect?: typeof createRtcChannel, rollback?: (options: any) => Promise<any>, track?: typeof attachTouch, follow?: typeof attachMouse}} opts
  */
-export function kineticChild(el, { decl, engine, sound, closeSound = null, presenter, makeInput = createKineticInput, schedule, cancel, syncTest = 0, iceServers, connect = createRtcChannel, rollback = loadSession, track = attachTouch }) {
+export function kineticChild(el, { decl, engine, sound, closeSound = null, presenter, makeInput = createKineticInput, schedule, cancel, syncTest = 0, iceServers, connect = createRtcChannel, rollback = loadSession, track = attachTouch, follow = attachMouse }) {
   const missing = CHILD_EXPORTS.filter((name) => engine[name] === undefined);
   if (missing.length > 0) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: its engine exports no ${missing.join(", ")}`);
   const unsounded = sound === null ? [] : SOUND_EXPORTS.filter((name) => typeof sound[name] !== "function");
@@ -103,8 +104,17 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const screen = el.closest("[data-screen]");
   if (screen === null) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: its mount sits in no [data-screen], whose touch zones it reads`);
   const touch = track(screen);
-  const car = makeInput({ element: el, bindings: decl.bindings, touch });
-  const seats = (decl.seats ?? []).map((bindings) => makeInput({ element: el, bindings, touch }));
+  // The car's input is read while the row hands it over and lets the clock run.
+  const reading = () => props.input === "car" && playback === null && (duel !== null || props.clock !== "hold");
+  const binds = (prefix) => Object.values(decl.bindings).flat().some((key) => key.startsWith(prefix));
+  // The host's own controls pause a race whose row plays. One held for its art
+  // is still the car's.
+  const live = () => reading() && (duel !== null || holding || host.isPlaying());
+  // A hot-seat race polls its seats, which bind no mouse.
+  const mousing = () => live() && !hotseat();
+  const mouse = binds(MOUSE_PREFIX) ? follow(el, { reads: () => mousing() && playing(), locks: binds(MOUSE_MOTION) }) : null;
+  const car = makeInput({ element: el, bindings: decl.bindings, touch, mouse, reads: reading });
+  const seats = (decl.seats ?? []).map((bindings) => makeInput({ element: el, bindings, touch, reads: reading }));
   const menu = makeInput({ element: el, bindings: { ...decl.menu, pause: decl.pause }, touch });
   let pressed = 0;
   for (const action of [...Object.keys(decl.menu), "pause"]) {
@@ -118,16 +128,36 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   // hearing it, so what plays on, plays on.
   let polling = 0;
   let seen = null;
+  let drawnWith = presenter.loaded;
   const playing = () => (duel === null ? host.isPlaying() : duel.host !== null && !holding);
   const poll = () => {
     menu.poll();
+    hand();
     if (seen !== null && !playing()) sound?.frame(seen);
+    // A held race draws no frame of its own: readiness takes a second one, and
+    // art that a presenter read since the last takes another.
+    if (frames > 0 && props.clock === "hold" && duel === null && playback === null) {
+      if (presenter.reading > 0) delete el.dataset.kineticReady;
+      else if (el.dataset.kineticReady === undefined || presenter.loaded !== drawnWith) host.seek(host.getDisplayTick());
+    }
     polling = tick(poll);
   };
 
   const clear = () => {
     car.clear();
     for (const seat of seats) seat.clear();
+  };
+  // What was done before the race stopped is dropped as it plays again, and
+  // the pointer is the game's only while it plays.
+  let was = { live: false, moused: false };
+  const hand = () => {
+    const now = { live: live(), moused: mousing() };
+    const cleared = (now.live && !was.live) || now.moused !== was.moused;
+    if (cleared) clear();
+    if (was.moused && !now.moused) mouse?.release();
+    else if (now.moused && !was.moused) mouse?.take();
+    was = now;
+    return cleared;
   };
   // A committed frame is heard, unless the presenter is reading a stage's
   // art: then the race holds until it has, and whichever race the row runs
@@ -156,13 +186,14 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const render = (prev, curr, alpha, frame, historical) => {
     presenter.frame({ frame, state: view(curr ?? prev), prev: view(prev), alpha, historical, levels: sound ? sound.levels() : [] });
     frames++;
+    drawnWith = presenter.loaded;
     if (draws.size) reach(draws, frames);
     if (frames > 1 && presenter.reading === 0 && el.dataset.kineticReady === undefined) el.dataset.kineticReady = "";
   };
   const host = createKineticHost({
     engine,
     rateHz: engine.rateHz ?? 60,
-    historyLimit: 1200,
+    historyLimit: engine.historyLimit ?? 1200,
     syncTest,
     schedule: tick,
     cancel: untick,
@@ -178,9 +209,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     getInput: () => {
       if (props.input !== "car") {
         clear();
-        return hotseat() ? seats.map(() => engine.commandOf({})) : engine.commandOf({});
+        return hotseat() ? seats.map(() => engine.commandOf({}, props)) : engine.commandOf({}, props);
       }
-      return hotseat() ? seats.map((seat) => engine.commandOf(seat.poll())) : engine.commandOf(car.poll());
+      return hotseat() ? seats.map((seat) => engine.commandOf(seat.poll(), props)) : engine.commandOf(car.poll(), props);
     },
     onCommit: (state, tick) => {
       committed(state, () => host.pause());
@@ -252,9 +283,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
           cancel: untick,
           milestones: { onLift: (row) => raise("milestone", { race: String(seed), ...row }) },
           getInput: () => {
-            if (props.input === "car") return engine.commandOf(car.poll());
+            if (props.input === "car") return engine.commandOf(car.poll(), props);
             car.clear();
-            return engine.commandOf({});
+            return engine.commandOf({}, props);
           },
           onCommit: (state) => committed(state, () => session.host.stop()),
           onRender: render,
@@ -360,6 +391,32 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   };
   screen.addEventListener("pointerdown", touched, { passive: true });
 
+  const turn = (next) => {
+    const was = props;
+    props = next;
+    sound?.props(next);
+    if (next.input === "car" && was.input !== "car") clear();
+    const fresh = next.seed !== was.seed;
+    if (fresh || next.replay !== was.replay) stopReplay();
+    if (next.replay && next.replay !== was.replay) playback = replay(JSON.parse(next.replay));
+    if (fresh) {
+      race = Number(next.seed);
+      if (!Number.isInteger(race)) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: seed ${JSON.stringify(next.seed)} is no integer`);
+      leave();
+      if (ticks.size) reach(ticks, 0, new Error("kinetic race replaced"));
+      host.reset(race, engine.optionsOf(next));
+      // The grid stands drawn until the session takes its first frame.
+      if (next.mode === "online") duel = goOnline(race);
+    }
+    // An online race plays on the session's clock, which no row holds.
+    if (duel !== null) return duel.peer(next.peer);
+    // The clock acts when it turns, so a scrub or a step the host's own
+    // controls made stands until the row says otherwise.
+    if (holding || (!fresh && next.clock === was.clock)) return;
+    if (next.clock === "hold") host.pause();
+    else host.play();
+  };
+
   return {
     host,
     whenDrawn: (target, signal) => when(draws, frames, target, signal),
@@ -372,29 +429,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     },
     /** The row's props: a new seed resets the race from it. */
     update(next) {
-      const was = props;
-      props = next;
-      sound?.props(next);
-      if (next.input === "car" && was.input !== "car") clear();
-      const fresh = next.seed !== was.seed;
-      if (fresh || next.replay !== was.replay) stopReplay();
-      if (next.replay && next.replay !== was.replay) playback = replay(JSON.parse(next.replay));
-      if (fresh) {
-        race = Number(next.seed);
-        if (!Number.isInteger(race)) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: seed ${JSON.stringify(next.seed)} is no integer`);
-        leave();
-        if (ticks.size) reach(ticks, 0, new Error("kinetic race replaced"));
-        host.reset(race, engine.optionsOf(next));
-        // The grid stands drawn until the session takes its first frame.
-        if (next.mode === "online") duel = goOnline(race);
-      }
-      // An online race plays on the session's clock, which no row holds.
-      if (duel !== null) return duel.peer(next.peer);
-      // The clock acts when it turns, so a scrub or a step the host's own
-      // controls made stands until the row says otherwise.
-      if (holding || (!fresh && next.clock === was.clock)) return;
-      if (next.clock === "hold") host.pause();
-      else host.play();
+      const { seed } = props;
+      turn(next);
+      if (!hand() && next.seed !== seed) for (const input of [car, ...seats]) input.forget();
     },
     destroy() {
       disposed = true;
@@ -405,6 +442,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       for (const type of GESTURES) win.removeEventListener(type, unlock);
       screen.removeEventListener("pointerdown", touched, { passive: true });
       touch.detach();
+      mouse?.detach();
       host.stop();
       for (const input of [car, menu, ...seats]) input.destroy();
       closeSound?.();

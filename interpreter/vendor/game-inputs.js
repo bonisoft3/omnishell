@@ -1,5 +1,5 @@
 // Standalone ESM build of game-inputs (Andy Hall / ISC License)
-// Augmented with dual code/key fallback, Gamepad API polling, and destroy() cleanup.
+// Augmented with dual code/key fallback, Gamepad API polling, drop(), and destroy() cleanup.
 
 class EventEmitter {
   constructor() {
@@ -76,6 +76,7 @@ export class GameInputs {
     this._keyBindmap = {};
     this._keyStates = {};
     this._bindPressCount = {};
+    this._dropped = new Set();
     this._touches = { lastX: 0, lastY: 0, currID: null };
     this._pressedDuringMeta = {};
     this._gamepadStates = {};
@@ -135,6 +136,14 @@ export class GameInputs {
     zeroAllProperties(this.pointerState);
     zeroAllProperties(this.pressCount);
     zeroAllProperties(this.releaseCount);
+  }
+
+  /** Lets go of every binding; a key still down holds none until pressed again. */
+  drop() {
+    for (const code in this._keyStates) if (this._keyStates[code]) this._dropped.add(code);
+    for (const bindingName in this.state) this.state[bindingName] = false;
+    zeroAllProperties(this.pressCount);
+    zeroAllProperties(this._bindPressCount);
   }
 
   destroy() {
@@ -209,7 +218,8 @@ export class GameInputs {
     const prevState = this._keyStates[code];
     if (xor(prevState, nowDown)) {
       this._keyStates[code] = nowDown;
-      for (const bindingName of bindings) {
+      const held = !this._dropped.delete(code);
+      if (held) for (const bindingName of bindings) {
         const allow = this.filterEvents ? this.filterEvents(ev, bindingName) : true;
         if (!allow) continue;
         this._handleBindingEvent(bindingName, nowDown, ev);
