@@ -834,6 +834,16 @@ export function attachMouse(el, { reads = () => true, locks = true } = {}) {
   };
 }
 
+// The inputs nothing is typed into: a game's keys stay the game's there.
+const UNTYPED = ["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"];
+
+/** Whether a key goes to a field its reader types into, or a select, which is
+ * picked from by typing. The path sees into an open shadow root. */
+const inField = (ev) => {
+  const el = ev.composedPath()[0];
+  return el?.isContentEditable || (el?.localName === "input" ? !UNTYPED.includes(el.type) : ["select", "textarea"].includes(el?.localName));
+};
+
 /** The key of an action that polls what is typed, a character a frame. */
 export const KEYBOARD_TYPED = "keyboard:typed";
 
@@ -844,6 +854,8 @@ export const KEYBOARD_TYPED = "keyboard:typed";
  * with `mouse`, an attachMouse tracker's buttons as keys and its motion as an
  * action that polls a number, the whole pixels moved since the last poll. An
  * action bound to `keyboard:typed` polls the next character typed, or "".
+ * A key pressed in a field is the field's until it is pressed anew, and the
+ * rest are the game's wherever the focus goes.
  * @param {object} options
  * @param {HTMLElement|Document} [options.element]
  * @param {Record<string, string[]>} [options.bindings]
@@ -860,6 +872,14 @@ export function createKineticInput(options = {}) {
     gamepad: options.gamepad !== false,
   });
   if (options.reads !== undefined && options.preventDefaults !== false) Object.defineProperty(inputs, "preventDefaults", { get: options.reads });
+
+  const fieldKeys = new Set();
+  const ofField = (ev) => {
+    if (ev?.type === "keydown" && !ev.repeat) fieldKeys[inField(ev) ? "add" : "delete"](ev.code);
+    return fieldKeys.has(ev?.code);
+  };
+  const handle = inputs._handleKeyEvent;
+  inputs._handleKeyEvent = (code, down, ev) => ofField(ev) || handle.call(inputs, code, down, ev);
 
   const bindings = options.bindings || {};
   const latched = new Set();
@@ -888,7 +908,7 @@ export function createKineticInput(options = {}) {
   const typing = () => {
     const typed = [];
     const type = (ev) => {
-      if (ev.repeat || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.key.length !== 1) return;
+      if (ev.repeat || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.key.length !== 1 || ofField(ev)) return;
       if (options.reads?.() ?? true) typed.push(ev.key);
     };
     const win = options.element?.ownerDocument?.defaultView ?? window;

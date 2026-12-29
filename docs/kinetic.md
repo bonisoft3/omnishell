@@ -296,6 +296,15 @@ the whole CSS pixels moved since the last poll, right and down positive.
   refuse one. A finger never counts as the mouse, and neither does a mouse
   pressing a touch zone (`test/kinetic_mouse.test.ts`).
 
+## Fields
+
+A key pressed in a field of the page is the field's: it is typed, cancels
+nothing and presses no binding, until it is pressed anew elsewhere. A key held
+as the focus enters a field stays the game's until it is let go. A field is a
+textarea, a select, which is picked from by typing, an editable element, or an
+input that is typed into; on a button, a checkbox, a radio or a range the keys
+are the game's, as anywhere else on the page.
+
 ## Typing
 
 An action bound to `keyboard:typed`, and to nothing else, polls the next
