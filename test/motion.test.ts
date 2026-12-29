@@ -172,6 +172,35 @@ describe("motion slots", () => {
     expect(app.items().map((li) => li.textContent)).toEqual(["A2", "B2"])
   })
 
+  // Regression: the follow-up's rows were settled before the turn it waits, so
+  // a wake landing in that turn was read and never drawn. A dialog a click had
+  // opened then stayed shut.
+  for (const [what, named] of [["one row", [{ value: { id: "b" } }]], ["no row", undefined]] as const) {
+    it(`draws a wake naming ${what} that lands between two passes`, async () => {
+      const app = await boot([row("a", "A1"), row("b", "B1")])
+      let release!: () => void
+      app.gate(new Promise<void>((r) => { release = r }))
+      const first = app.wake([{ value: { id: "a" } }])
+      const second = app.wake([])
+      const timeout = globalThis.setTimeout
+      const between = new Promise<void>((resolve) => {
+        globalThis.setTimeout = ((fn: any, ms?: number, ...args: any[]) => {
+          if (ms === 0) {
+            globalThis.setTimeout = timeout
+            resolve()
+          }
+          return timeout(fn, ms, ...args)
+        }) as any
+      })
+      release()
+      await between
+      app.rows([row("a", "A1"), row("b", "B2")])
+      const third = app.wake(named)
+      await Promise.all([first, second, third])
+      expect(app.items().map((li) => li.textContent)).toEqual(["A1", "B2"])
+    })
+  }
+
   // A pass that throws binds nothing it was handed. The wake that follows
   // carries only its own rows, so it has to be a full pass, or the rows the
   // failed delta named stay bound to values no pass read.

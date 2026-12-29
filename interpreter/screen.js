@@ -5756,12 +5756,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           await refresh(changes);
           // Before a queued pass, which may take the answer's row away.
           if (!stopped) copies.drawn(region);
-          changes = queuedChanges;
-          queuedChanges = undefined;
           if (queued) {
             await new Promise(resolve => setTimeout(resolve, 0));
             if (stopped) break;
           }
+          // After the turn, in which a wake may still queue rows of its own.
+          changes = queuedChanges;
+          queuedChanges = undefined;
         } while (queued);
       } finally {
         running = false;
