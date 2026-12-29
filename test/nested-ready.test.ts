@@ -322,3 +322,47 @@ describe("a nested region's first paint", () => {
     })
   })
 })
+
+// Regression: the read's failure was kept as the screen's own, which settle()
+// throws. The shell settles a screen before it shows it, so one request dropped
+// while a page opened stopped the screen, and the region's retry reached nothing.
+describe("a screen whose first read failed in transit", () => {
+  for (const table of ["championship", "category"]) it(`settles, and draws what the retry reads: ${table}`, async () => {
+    let failures = 1
+    const store = storeWith({
+      before: (read) => {
+        if (read === table && failures > 0) {
+          failures -= 1
+          throw new TypeError("Failed to fetch")
+        }
+      },
+    })
+    await quietly(async () => {
+      const { handle, mount, state } = await mountWith(store)
+      try {
+        expect(state).toBe("network-error")
+        await handle.settle()
+        await until(() => stateOf(mount) === "populated", 4000)
+        expect(namesOf(mount)).toEqual(["Série A", "Feminino"])
+        expect(cellsOf(mount)).toEqual(["Profissional", "Feminino"])
+      } finally {
+        handle.stop()
+      }
+    })
+  })
+
+  it("still stops on a row it cannot draw", async () => {
+    const store = {
+      query: async () => [{ id: "c1", get name() { throw new Error("no such name") } }],
+      subscribe: () => () => {},
+    }
+    await quietly(async () => {
+      const { handle } = await mountWith(store)
+      try {
+        await expect(handle.settle()).rejects.toThrow("no such name")
+      } finally {
+        handle.stop()
+      }
+    })
+  })
+})

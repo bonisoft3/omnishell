@@ -86,8 +86,9 @@ Deno.test("a failed read in the active document remains an observable error", ()
   await read.started;
   const error = new TypeError("Failed to fetch");
   read.reject(error);
-  await assert.rejects(screen.settle(), /Failed to fetch/);
+  await screen.settle();
   assert.equal(f.errors[0][0], error);
+  assert.equal(f.document.querySelector("[data-screen]").dataset.state, "network-error");
 }));
 
 Deno.test("a nested initial read succeeding across history restoration completes hydration", () => fixture(async (f) => {
@@ -130,6 +131,7 @@ Deno.test("a fresh restored pass failure is not attributed to the successful dep
   transition("pageshow", true);
   read.resolve([{ id: "one", name: "ready" }]);
   const screen = await mounting;
-  await assert.rejects(screen.settle(), /active restored read failed/);
+  await screen.settle();
   assert.equal(f.errors[0][0], error);
+  assert.equal(f.document.querySelector("[data-screen]").dataset.state, "network-error");
 }));

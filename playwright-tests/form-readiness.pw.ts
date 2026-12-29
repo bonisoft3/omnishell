@@ -217,14 +217,14 @@ test("a locale catalogue must bind untouched controls before the form becomes ac
   await expect(page.locator("form")).not.toHaveAttribute("inert", "")
 })
 
-test("a failed initial read leaves the form inactive and rejects settlement", async ({ page }) => {
+test("a failed initial read leaves the form inactive", async ({ page }) => {
   const release = await open(page, pageOf("edit"), EDIT_HTML)
   release()
   await page.waitForFunction(() => (document.querySelector("form") as Any)?._prontoForm)
   await page.evaluate(() => (window as Any).__failRows())
   await ready(page)
+  await page.evaluate(() => (window as Any).__handle.settle())
   await expect(page.locator("form")).toHaveAttribute("inert", "")
-  await expect(page.evaluate(() => (window as Any).__handle.settle())).rejects.toThrow("profile read failed")
 })
 
 test("programmatic submits cannot bypass readiness or get replayed later", async ({ page }) => {
@@ -321,8 +321,8 @@ test("a failed nested read keeps its parent form inactive", async ({ page }) => 
   const release = await open(page, body, html)
   release()
   await ready(page)
+  await page.evaluate(() => (window as Any).__handle.settle())
   await expect(page.locator("form")).toHaveAttribute("inert", "")
-  await expect(page.evaluate(() => (window as Any).__handle.settle())).rejects.toThrow("choices unavailable")
   await page.evaluate(async () => { (window as Any).__recoverChoices = true; await (window as Any).__wake() })
   await expect(page.locator("form")).not.toHaveAttribute("inert", "")
 })

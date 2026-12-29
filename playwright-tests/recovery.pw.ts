@@ -1522,7 +1522,7 @@ it("clears the first loading status when a newer navigation wins", async () => {
   } finally { await server.close() }
 })
 
-it("keeps partial cold-boot content when its first read fails", async () => {
+it("keeps a cold boot's screen in use when its first read fails, and fills it from the next", async () => {
   const server = await serve(false, false, undefined, false, false, { coldBoot: true })
   try {
     await withPage(async page => {
@@ -1531,15 +1531,21 @@ it("keeps partial cold-boot content when its first read fails", async () => {
         Object.defineProperty(window, "__prontoStore", {
           configurable: true, get() { return store }, set(value) {
             store = value
-            store.query = async () => { throw new Error("first read unavailable") }
+            store.query = async () => {
+              if (!(window as any).answers) throw new Error("first read unavailable")
+              return [{ id: "arrived" }]
+            }
           },
         })
       })
       await page.goto(server.base)
-      await page.waitForFunction(() => document.body.textContent?.includes("first read unavailable"))
-      expect(await page.locator('[data-screen="home"] h1').isVisible()).toBe(true)
-      expect(await page.locator('[data-screen="home"]').evaluate(el => el.closest('.shell-screen')!.hasAttribute('inert'))).toBe(true)
-      expect(await page.locator('[data-shell-error]').evaluate(el => el.closest('[inert]') === null)).toBe(true)
+      const home = page.locator('[data-screen="home"]')
+      await page.locator('.shell-screen:not([inert]) [data-screen="home"][data-state="network-error"]').waitFor()
+      expect(await home.locator("h1").isVisible()).toBe(true)
+      expect(await page.locator("[data-shell-error]").count()).toBe(0)
+      await page.evaluate(() => { (window as any).answers = true })
+      await home.getByText("arrived").first().waitFor()
+      expect(await page.locator("[data-shell-error]").count()).toBe(0)
     })
   } finally { await server.close() }
 })

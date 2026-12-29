@@ -5831,7 +5831,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (!documentAway && held === "shown") return guarded();
             return;
           }
-          failed(err);
+          // A read lost in transit is read again below; a document is rendered once.
+          if (err instanceof ProgramError || !reading || screenOpts.settleInitial) failed(err);
           stale = true;
           if (err instanceof ProgramError) {
             paint?.reject(err);
