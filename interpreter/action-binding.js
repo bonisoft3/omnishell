@@ -138,6 +138,17 @@ const COPY_WAIT_MS = 10_000;
 const COPY_SHOWN_MS = 2_000;
 const MOTION = ['animationstart', 'animationiteration', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'];
 
+/** Keeps the motion of `buttons` from every handler; answers how to stop. */
+function hushMotion(screen, buttons) {
+  const moved = event => {
+    if (event.target.matches?.(buttons)) event.stopImmediatePropagation();
+  };
+  for (const type of MOTION) screen.addEventListener(type, moved, true);
+  return () => {
+    for (const type of MOTION) screen.removeEventListener(type, moved, true);
+  };
+}
+
 /** A screen's copy buttons: `data-copy="<text>"` puts its text on the
  * clipboard, `data-copy-from="<region id>"` the text of that region's answer to
  * this press. A browser takes a write only from the gesture itself, so one is
@@ -216,10 +227,7 @@ export function copyButtons({screen, mint, after, held}) {
     if (button && !insideHostDom(button) && !button.closest('.code-block')) press(button);
   };
   screen.addEventListener('click', clicked, true);
-  const moved = event => {
-    if (event.target.matches?.('button[data-copy], button[data-copy-from]')) event.stopImmediatePropagation();
-  };
-  for (const type of MOTION) screen.addEventListener(type, moved, true);
+  const stopMotion = hushMotion(screen, 'button[data-copy], button[data-copy-from]');
 
   return {
     /** The press a button's command is asked under: none for one that copies
@@ -240,8 +248,104 @@ export function copyButtons({screen, mint, after, held}) {
     },
     stop() {
       screen.removeEventListener('click', clicked, true);
-      for (const type of MOTION) screen.removeEventListener(type, moved, true);
+      stopMotion();
       for (const press of [...open]) press.drop();
     },
+  };
+}
+
+/** The `type`s of the text fields a paste fills. */
+export const PASTED_TYPES = new Set(['text', 'search', 'url', 'email', 'tel', 'textarea']);
+
+/** A screen's paste buttons: `data-paste="<field>"` puts the clipboard's text
+ * in that field of the button's form, told as the reader's own paste is, and a
+ * submit button then submits it. With `data-paste-empty` a filled field is left
+ * alone, and the press is a plain one. No text, for want of leave or of any,
+ * leaves the reader at the field, with what the form says of it. A form waits
+ * on one read: submitting it, or another paste, ends the one before.
+ *
+ * `after` is the screen's clock; a `held` clock reads nothing. As for a copy,
+ * the outcome is shown on the button and dispatched to no one. */
+export function pasteButtons({screen, after, held}) {
+  const open = new Map();
+
+  async function read(field) {
+    if (held) throw new Error('A held clock reads no clipboard');
+    const text = await navigator.clipboard.readText();
+    if (text.trim() === '') throw new Error('The clipboard holds no text');
+    if (field.readOnly || field.matches(':disabled')) throw new Error('The field may not be edited');
+    return text;
+  }
+
+  // What the browser does for a paste of the reader's, and not for a script's.
+  function fill(field, text) {
+    const kept = field.localName === 'input' ? text.trim() : text;
+    field.value = field.maxLength < 0 ? kept : kept.slice(0, field.maxLength);
+    field.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertFromPaste', data: field.value}));
+    field.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+
+  const keeps = (button, field) => button.hasAttribute('data-paste-empty') && field.value !== '';
+  // Enter in a field clicks the form's first submit button, which nobody pressed.
+  // That click is the browser's own; a shortcut's is a script's, and a press.
+  const entered = (button, event) => event.isTrusted && event.detail === 0 &&
+    button.form.contains(button.ownerDocument.activeElement) && button.ownerDocument.activeElement.matches('input');
+
+  function press(button, field) {
+    const {form} = button;
+    open.get(form)?.end();
+    let cancel = () => {};
+    const end = () => {
+      cancel();
+      open.delete(form);
+      delete button.dataset.pasteState;
+    };
+    const mine = {button, end};
+    open.set(form, mine);
+    button.dataset.pasteState = 'pending';
+    const settle = outcome => {
+      button.dataset.pasteState = outcome;
+      cancel = after(COPY_SHOWN_MS, end, {kind: 'paste'});
+    };
+    // No limit to the wait: a browser may be asking its reader for leave.
+    read(field).then(text => {
+      if (open.get(form) !== mine) return;
+      // The reader may have typed while the browser asked them.
+      if (keeps(button, field)) end();
+      else {
+        settle('pasted');
+        fill(field, text);
+      }
+      if (button.type === 'submit') form.requestSubmit(button);
+    }, () => {
+      if (open.get(form) !== mine) return;
+      settle('failed');
+      if (button.type === 'submit' && !form.checkValidity()) form.requestSubmit(button);
+      field.focus();
+    });
+  }
+
+  const clicked = event => {
+    const button = event.target.closest?.('button[data-paste]');
+    if (!button || insideHostDom(button)) return;
+    const field = [...button.form.elements].find(el => el.name === button.dataset.paste && PASTED_TYPES.has(el.type) && !el.hasAttribute('form'));
+    if (keeps(button, field) || entered(button, event)) return;
+    event.preventDefault();
+    press(button, field);
+  };
+  // A settled paste submits the form itself, and still shows its outcome.
+  const submitted = event => {
+    const mine = open.get(event.target);
+    if (mine?.button.dataset.pasteState === 'pending') mine.end();
+  };
+  screen.addEventListener('click', clicked, true);
+  screen.addEventListener('submit', submitted, true);
+  const stopMotion = hushMotion(screen, 'button[data-paste]');
+
+  return () => {
+    screen.removeEventListener('click', clicked, true);
+    screen.removeEventListener('submit', submitted, true);
+    stopMotion();
+    for (const {end} of [...open.values()]) end();
   };
 }

@@ -1,3 +1,4 @@
+import { PASTED_TYPES } from "./action-binding.js";
 import { referencedChart } from "./row-attachments.js";
 // The terminal's markup rules: what a screen's data-* vocabulary may say,
 // stated beside the vocabulary itself (fragment.js) so the plugin that
@@ -1053,8 +1054,8 @@ export function unwitnessedControls(html: string, selectedHostDom: Set<string> =
     const type = attr("type")?.toLowerCase();
     // A control that opens a surface or drives terminal auth is wired by naming
     // it: `commandfor`, `popovertarget`, `data-auth-action`, or `data-auth-provider`.
-    // So is one that copies text it already carries.
-    const invoker = has("data-copy") || has("data-file-choose") || has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
+    // So is one that copies text it already carries, or pastes into its form.
+    const invoker = has("data-copy") || has("data-paste") || has("data-file-choose") || has("popovertarget") || attr("commandfor") !== undefined || has("data-auth-action") || has("data-auth-provider");
     const form = stack.findLast(el => el.tag === "form")?.cover;
     if (form?.form && tag === "input" && type === "file" && has("data-image-file")) imageForms.add(form);
     if (form?.form && tag === "input" && type === "file" && attr("name") && !has("form") && (has("data-image-file") || has("data-upload"))) {
@@ -1158,6 +1159,43 @@ export function copyLint(html: string): string[] {
   });
   for (const { from, who } of asked) {
     if (!answering.has(from) && !named.has(stampers.get(from) ?? "")) out.push(`${who} data-copy-from="${from}" names no [data-live] region of this screen holding a data-copy-answer`);
+  }
+  return out;
+}
+
+/** What a paste button fills has to be there: one text field of its own form,
+ * by name. Its press is the paste's alone, which may outlast the click. */
+export function pasteLint(html: string): string[] {
+  const out: string[] = [];
+  type Form = { action: boolean; fields: { name?: string; minlength: boolean }[] };
+  const asked: { form: Form; field: string; who: string }[] = [];
+  walkTags<{ tag: string; form?: Form }>(html, (tag, attrText, stack) => {
+    const { attr, has } = attrsOf(attrText);
+    const who = label(tag, attr);
+    const form = tag === "form" ? { action: has("data-action"), fields: [] } : stack.at(-1)?.form;
+    const typed = tag === "textarea" || (tag === "input" && PASTED_TYPES.has(attr("type")?.toLowerCase() ?? "text"));
+    if (typed && form && !has("form")) form.fields.push({ name: attr("name"), minlength: has("minlength") });
+    if (has("data-paste")) {
+      const type = attr("type")?.toLowerCase() ?? "submit";
+      if (tag !== "button" || !form || has("form") || (type !== "submit" && type !== "button")) {
+        out.push(`${who} declares data-paste, which needs a submit or type="button" <button> inside the form whose field it fills`);
+      } else if (type === "submit" && !form.action) {
+        out.push(`${who} submits what it pastes, which needs a form[data-action]: the browser would put the clipboard's text in the address`);
+      } else if (["data-copy", "data-copy-from", "data-on-click", "data-file-choose", "commandfor", "popovertarget"].some(has)) {
+        out.push(`${who} declares data-paste beside another meaning of its press; a press does one thing`);
+      } else asked.push({ form, field: attr("data-paste") ?? "", who });
+    } else if (has("data-paste-empty")) {
+      out.push(`${who} declares data-paste-empty without the data-paste it is a condition of`);
+    }
+    return { tag, form };
+  });
+  for (const { form, field, who } of asked) {
+    const named = form.fields.filter(({ name }) => name === field);
+    if (field === "" || named.length !== 1) {
+      out.push(`${who} data-paste="${field}" names no text field of its form, or more than one`);
+    } else if (named[0].minlength) {
+      out.push(`${who} data-paste="${field}" fills a field with minlength, which no browser holds a pasted value to; use pattern`);
+    }
   }
   return out;
 }

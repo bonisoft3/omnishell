@@ -338,7 +338,8 @@ machine: whether the browser took the text is in no row, so a row written from
 it would differ when the session is replayed. For the same reason the button's
 own animations and transitions reach no `data-on-animationend`. Style the state
 without moving the layout: a handler that reads a pointer's or a scroller's
-position would read the difference.
+position would read the difference. A label drawn by `::after` is part of the
+button's name; `aria-live="polite"` on the button has a screen reader say it.
 
 A link to share is absolute, so it starts at `{.site.url}`:
 
@@ -374,6 +375,37 @@ The clipboard is promised the text during the click because browsers refuse a
 write begun later. Under `?clock=manual` nothing is written, and an answer
 shows as `copied` whatever a browser would have said. The text is in the page
 while its row is: delete the row once it has served.
+
+### Pasting
+
+| Attribute | Meaning |
+|---|---|
+| `data-paste="<field name>"` | on a `<button>` inside a form, the text field of that form a press fills from the clipboard |
+| `data-paste-empty` | beside it: only while the field is empty; a filled one leaves the press a plain one |
+| `data-paste-state` | set by the terminal on the button: `pending`, then `pasted` or `failed` for two seconds |
+
+```html
+<form data-entity="lobby_tab" data-action="update">
+  <input name="join" required>
+  <button type="button" data-paste="join">Paste</button>
+  <button data-paste="join" data-paste-empty>Join</button>
+</form>
+```
+
+The field takes the text as it takes a reader's own paste: `input` and `change`
+follow, and `maxlength` holds; `minlength` would not, so a field with one is
+refused: use `pattern`. An `<input>` drops the space around it. A submit
+button then submits the form, which has a `data-action` and refuses what it
+always would. Only a press of the button, or its shortcut, reads the clipboard:
+Enter in the field submits what it holds.
+
+A browser may ask its reader before it lets the text be read, so the press
+waits for as long as that takes, unless the form is submitted or another paste
+is pressed in it first. Refused, with no text to give, or with the field no
+longer the reader's to edit, the button shows `failed`, a submit button's form
+shows its `.invalid` if it is, and the reader is left at the field. Under
+`?clock=manual` nothing is read and every paste fails. The state reaches no
+handler, as a copy's does not.
 
 A default is cancelled only for a gesture the
 markup declared; the displacing set is `contextmenu` (`DISPLACING_EVENTS`,

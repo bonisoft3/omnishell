@@ -2,7 +2,7 @@
 // store. The binding vocabulary is the pronto SPEC's; the shell owns every
 // effect and the whole state machine — screens only style states.
 import { presentationOutputs } from "./presentation-outputs.js";
-import { bindCommands, copyButtons, nativeButtonCommand } from "./action-binding.js";
+import { bindCommands, copyButtons, nativeButtonCommand, pasteButtons } from "./action-binding.js";
 import { bindScreenShortcuts, screenShortcuts } from "./screen-shortcuts.js";
 import { withSignal } from "./abort.js";
 import { readOf } from "./read-contract.js";
@@ -2627,6 +2627,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // Ahead of every listener that sends what a press asks.
   const copies = copyButtons({ screen, mint: mintUuid, after: time.after, held: MANUAL });
   cleanups.push(copies.stop);
+  cleanups.push(pasteButtons({ screen, after: time.after, held: MANUAL }));
   cleanups.push(() => screen.removeEventListener("submit", refuseUnreadySubmit, true));
 
   const readyForm = (form) => {
