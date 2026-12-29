@@ -115,9 +115,10 @@ export function visualLanes(value: string | undefined): number {
 // mutation, a moved box or a loading image means it has; past the cap it is
 // still changing and says so. A constant wait instead of a predicate would
 // have to be sized for the slowest screen, be paid by every screen, and still
-// be a guess on the slowest one.
+// be a guess on the slowest one. Only a moving screen pays the cap, so it leaves
+// room for a staggered entrance that starts late on a slow machine.
 const SETTLE_STABLE_MS = 100
-const SETTLE_CAP_MS = 2500
+const SETTLE_CAP_MS = 10_000
 
 /** Electric announces its transport once per boot; a property of the dev cluster, not a screen. */
 // SES announces every intrinsic it removes when a compartment is first built.

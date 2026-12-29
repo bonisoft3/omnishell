@@ -60,6 +60,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const received: string[] = []
   const acquisitions = { held: 0, released: 0, answeredB: 0 }
   let holdShapes = false
+  let refusesWrites = false
   if (transition.acquisition) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.tables = ["item"]
@@ -289,6 +290,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       return response
     }
     if (transition.acquisition === "offline" && path === "crud/item" && req.method === "POST") {
+      if (refusesWrites) return new Response(null, { status: 503 })
       const body = await req.json()
       const row = Array.isArray(body) ? body[0] : body
       if (received.includes(row.id)) return Response.json([])
@@ -318,6 +320,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     base: `http://localhost:${(server.addr as Deno.NetAddr).port}`,
     received,
     holdAcquisition() { holdShapes = true },
+    refuseWrites(on: boolean) { refusesWrites = on },
     acquisitions,
     releaseAcquisition,
     async deploy(version: string, templateOnly = false) {
@@ -391,6 +394,8 @@ it("reloads offline expenses with their pending insert", async () => {
     await browserExpect.poll(() => page.evaluate(async () =>
       !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
     )).toBe(true)
+    // A reloading page can send its first requests before the emulation reaches it.
+    server.refuseWrites(true)
     await page.context().setOffline(true)
     await page.evaluate(() => (window as any).__prontoStore.add("item", [{ id: "pending", owner: "A", value: "offline expense" }]))
     await browserExpect(rows).toHaveText(["private A", "offline expense"])
@@ -407,6 +412,7 @@ it("reloads offline expenses with their pending insert", async () => {
     await browserExpect(reopenedRows).toHaveText(["private A", "offline expense"])
     const offlineBoot = await reopened.evaluate(() => performance.timeOrigin)
     server.holdAcquisition()
+    server.refuseWrites(false)
     await context.setOffline(false)
     await browserExpect.poll(() => server.acquisitions.held, { timeout: 20000 }).toBeGreaterThan(0)
     expect(await reopened.evaluate(() => performance.timeOrigin)).toBe(offlineBoot)
