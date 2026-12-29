@@ -8,6 +8,7 @@ export const FRAME = "pronto:frame";
 export const PROPS = "pronto:props";
 export const RESIZE = "pronto:resize";
 export const READ = "pronto:read";
+export const BUSY = "pronto:busy";
 
 // The globals of a dedicated worker that are the language's, not the host's.
 const INTRINSICS = new Set([

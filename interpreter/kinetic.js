@@ -83,6 +83,10 @@ export function createKineticHost(options) {
   const onFault = options.onFault ?? null;
   const onBranch = options.onBranch ?? null;
   const onReset = options.onReset ?? null;
+  // Whether the controls' PLAY may run the host now; its caller always may.
+  const playable = options.playable ?? (() => true);
+  // Whether their step may take a frame past the newest.
+  const steppable = options.steppable ?? (() => true);
   // `milestones: {width, encode, decode, onLift, snapshots}` lifts the engine's
   // milestones (kinetic-milestones.js): a host steps one seat with all its
   // input here, so every committed frame is confirmed as it is taken.
@@ -481,6 +485,8 @@ export function createKineticHost(options) {
         scrubber.min = String(stats.minTick);
         scrubber.max = String(stats.maxTick);
         scrubber.value = String(stats.displayTick);
+        btnPlay.disabled = !stats.isPlaying && !playable();
+        btnNext.disabled = stats.displayTick === stats.maxTick && !steppable();
 
         if (stats.isPlaying) {
           btnPlay.textContent = "PAUSE";
@@ -828,12 +834,16 @@ export function attachMouse(el, { reads = () => true, locks = true } = {}) {
   };
 }
 
+/** The key of an action that polls what is typed, a character a frame. */
+export const KEYBOARD_TYPED = "keyboard:typed";
+
 /**
  * Creates a unified kinetic input manager with virtual action bindings,
  * edge latching, blur clearing, macOS meta key handling, Gamepad API support,
  * with `touch`, an attachTouch tracker's zones as `touch:<zone>` keys, and
  * with `mouse`, an attachMouse tracker's buttons as keys and its motion as an
- * action that polls a number, the whole pixels moved since the last poll.
+ * action that polls a number, the whole pixels moved since the last poll. An
+ * action bound to `keyboard:typed` polls the next character typed, or "".
  * @param {object} options
  * @param {HTMLElement|Document} [options.element]
  * @param {Record<string, string[]>} [options.bindings]
@@ -853,31 +863,68 @@ export function createKineticInput(options = {}) {
 
   const bindings = options.bindings || {};
   const latched = new Set();
-  /** @type {Map<string, {code: string, moved: number}>} */
-  const motions = new Map();
+  // The actions that poll a value and not whether a key is down, each with the
+  // one source it is bound to and what it has yet to poll of it.
+  /** @type {Map<string, {code: string, poll: () => number | string, drop: () => void, add?: (moved: number) => void, stop?: () => void}>} */
+  const values = new Map();
+  const motion = (code) => {
+    let moved = 0;
+    return {
+      code,
+      add: (by) => {
+        moved += by;
+      },
+      poll: () => {
+        // The fraction of a pixel waits for the next poll; no -0 is polled.
+        const whole = Math.trunc(moved) || 0;
+        moved -= whole;
+        return whole;
+      },
+      drop: () => {
+        moved = 0;
+      },
+    };
+  };
+  const typing = () => {
+    const typed = [];
+    const type = (ev) => {
+      if (ev.repeat || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.key.length !== 1) return;
+      if (options.reads?.() ?? true) typed.push(ev.key);
+    };
+    const win = options.element?.ownerDocument?.defaultView ?? window;
+    win.addEventListener("keydown", type);
+    return {
+      code: KEYBOARD_TYPED,
+      poll: () => typed.shift() ?? "",
+      drop: () => {
+        typed.length = 0;
+      },
+      stop: () => win.removeEventListener("keydown", type),
+    };
+  };
   const press = (code, down, ev) => inputs._handleKeyEvent(code, down, ev);
   const forget = () => {
     latched.clear();
-    for (const motion of motions.values()) motion.moved = 0;
+    for (const value of values.values()) value.drop();
   };
   const unlisten = [
     options.touch?.listen(press),
     options.mouse?.listen((code, value, ev) => {
       if (code === MOUSE_DROP) return forget();
       if (typeof value === "boolean") return press(code, value, ev);
-      for (const motion of motions.values()) if (motion.code === code) motion.moved += value;
+      for (const source of values.values()) if (source.code === code) source.add(value);
     }),
   ];
 
   /** @returns {Record<string, string[]>} */
-  const getBindings = () => ({ ...inputs.getBindings(), ...Object.fromEntries([...motions].map(([action, { code }]) => [action, [code]])) });
+  const getBindings = () => ({ ...inputs.getBindings(), ...Object.fromEntries([...values].map(([action, { code }]) => [action, [code]])) });
 
   function registerBinding(action, ...keys) {
     const all = [...getBindings()[action] ?? [], ...keys];
-    const axis = all.find((code) => code.startsWith(MOUSE_MOTION));
-    if (axis !== undefined) {
-      if (all.some((code) => code !== axis)) throw new Error(`kinetic input: ${action} is bound to ${axis}, which polls a number, and to other keys`);
-      motions.set(action, { code: axis, moved: 0 });
+    const source = all.find((code) => code === KEYBOARD_TYPED || code.startsWith(MOUSE_MOTION));
+    if (source !== undefined) {
+      if (all.some((code) => code !== source)) throw new Error(`kinetic input: ${action} is bound to ${source}, which polls a value, and to other keys`);
+      if (!values.has(action)) values.set(action, source === KEYBOARD_TYPED ? typing() : motion(source));
       return;
     }
     inputs.bind(action, ...keys);
@@ -894,7 +941,8 @@ export function createKineticInput(options = {}) {
     inputs,
     bind: registerBinding,
     unbind: (action) => {
-      motions.delete(action);
+      values.get(action)?.stop?.();
+      values.delete(action);
       inputs.unbind(action);
     },
     getBindings,
@@ -907,12 +955,7 @@ export function createKineticInput(options = {}) {
         state[action] = !!inputs.state[action] || latched.has(action);
       }
       latched.clear();
-      for (const [action, motion] of motions) {
-        // The fraction of a pixel waits for the next poll; no -0 is polled.
-        const whole = Math.trunc(motion.moved) || 0;
-        motion.moved -= whole;
-        state[action] = whole;
-      }
+      for (const [action, value] of values) state[action] = value.poll();
       inputs.tick();
       return state;
     },
@@ -924,6 +967,7 @@ export function createKineticInput(options = {}) {
     },
     destroy: () => {
       for (const stop of unlisten) stop?.();
+      for (const value of values.values()) value.stop?.();
       inputs.destroy();
     },
   };

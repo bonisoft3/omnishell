@@ -9,7 +9,7 @@
 // schema refuses one that declares a raise), so anything else the worker
 // posts is the app's bug, thrown where the shell banners it.
 import { ProgramError } from "./fragment.js";
-import { FRAME, INIT, PROPS, READ, READY, RESIZE } from "./presenter-realm.js";
+import { BUSY, FRAME, INIT, PROPS, READ, READY, RESIZE } from "./presenter-realm.js";
 import { scriptURL } from "./script-url.js";
 
 // The objects a blob seed ships are named by their content.
@@ -89,10 +89,11 @@ export function mountPresenterUnit(root, { unit, src }) {
 
   const files = new Set(unit.files);
   const readable = (path) => files.has(path) || (unit.seed && SEEDED.test(path));
-  // The reads this seat is performing, which a host may hold its clock for:
-  // a presenter's art arriving is the seat's own knowledge, not the worker's.
+  // What a host may hold its clock for: the reads this seat is performing, and
+  // the work of the unit's own it says it is busy with (`env.busy`).
   let reading = 0;
   let loaded = 0;
+  let busy = 0;
   let waiters = [];
   const done = () => {
     loaded++;
@@ -108,6 +109,13 @@ export function mountPresenterUnit(root, { unit, src }) {
       resized.clear();
       worker.postMessage({ type: PROPS, props: latest });
       settle.resolve();
+      return;
+    }
+    if (message.type === BUSY) {
+      if (typeof message.busy !== "boolean" || (!message.busy && busy === 0)) refuse(`posted a ${BUSY} that begins no work and ends none`);
+      busy += message.busy ? 1 : -1;
+      if (message.busy) reading++;
+      else done();
       return;
     }
     if (message.type !== READ) refuse(`posted ${JSON.stringify(message.type)}, which a presenter's port does not carry`);
@@ -152,11 +160,11 @@ export function mountPresenterUnit(root, { unit, src }) {
     get reading() {
       return reading;
     },
-    /** How many reads have ended. */
+    /** How many reads and works have ended. */
     get loaded() {
       return loaded;
     },
-    /** Resolves once no read is in flight. */
+    /** Resolves once no read or work is in flight. */
     settled() {
       return reading === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
     },

@@ -93,6 +93,8 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     signal.addEventListener("abort", abort, { once: true });
   });
   let holding = false;
+  // Whether a race held for its art plays on once it is there.
+  let resumes = false;
   let disposed = false;
   // The duel raced over a channel, while the row races one.
   let duel = null;
@@ -109,12 +111,12 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const binds = (prefix) => Object.values(decl.bindings).flat().some((key) => key.startsWith(prefix));
   // The host's own controls pause a race whose row plays. One held for its art
   // is still the car's.
-  const live = () => reading() && (duel !== null || holding || host.isPlaying());
+  const live = () => reading() && (duel !== null || host.isPlaying() || (holding && resumes));
   // A hot-seat race polls its seats, which bind no mouse.
   const mousing = () => live() && !hotseat();
   const mouse = binds(MOUSE_PREFIX) ? follow(el, { reads: () => mousing() && playing(), locks: binds(MOUSE_MOTION) }) : null;
-  const car = makeInput({ element: el, bindings: decl.bindings, touch, mouse, reads: reading });
-  const seats = (decl.seats ?? []).map((bindings) => makeInput({ element: el, bindings, touch, reads: reading }));
+  const car = makeInput({ element: el, bindings: decl.bindings, touch, mouse, reads: live });
+  const seats = (decl.seats ?? []).map((bindings) => makeInput({ element: el, bindings, touch, reads: live }));
   const menu = makeInput({ element: el, bindings: { ...decl.menu, pause: decl.pause }, touch });
   let pressed = 0;
   for (const action of [...Object.keys(decl.menu), "pause"]) {
@@ -161,16 +163,19 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   };
   // A committed frame is heard, unless the presenter is reading a stage's
   // art: then the race holds until it has, and whichever race the row runs
-  // by then plays again — a new seed may have replaced the one that held.
+  // by then plays again — a new seed may have replaced the one that held — but
+  // one its player had paused, and stepped, stays paused.
   // Art that cannot load is the presenter's failure, which its seat throws.
   const resume = () => {
     if (duel !== null) duel.host?.start();
-    else if (props.clock !== "hold") host.play();
+    else if (resumes) host.play();
+    else host.pause();
   };
   const committed = (state, hold) => {
     if (holding) return;
     if (presenter.reading > 0) {
       holding = true;
+      resumes = host.isPlaying();
       hold();
       el.dataset.kineticLoading = "";
       presenter.settled().then(() => {
@@ -204,10 +209,10 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       snapshots: engine.milestoneSnapshots,
       onLift: (row) => raise("milestone", { race: String(race), ...row }),
     },
-    // Only the car the row hands the input to is driven; between races it
-    // gets a released stick, and what was pressed meanwhile is dropped.
+    // Only a race that plays is driven: any other frame, between races or
+    // stepped to, gets a released stick, and what was pressed is dropped.
     getInput: () => {
-      if (props.input !== "car") {
+      if (!live()) {
         clear();
         return hotseat() ? seats.map(() => engine.commandOf({}, props)) : engine.commandOf({}, props);
       }
@@ -218,6 +223,8 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       if (ticks.size) reach(ticks, tick);
     },
     onRender: render,
+    playable: () => props.clock !== "hold" && !holding,
+    steppable: () => !holding,
   });
 
   // A duel raced over a channel (pronto's kinetic-machine record): GGRS's
@@ -412,9 +419,10 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     if (duel !== null) return duel.peer(next.peer);
     // The clock acts when it turns, so a scrub or a step the host's own
     // controls made stands until the row says otherwise.
-    if (holding || (!fresh && next.clock === was.clock)) return;
-    if (next.clock === "hold") host.pause();
-    else host.play();
+    if (!fresh && next.clock === was.clock) return;
+    resumes = next.clock !== "hold";
+    if (!resumes) host.pause();
+    else if (!holding) host.play();
   };
 
   return {

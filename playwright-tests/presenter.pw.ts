@@ -196,6 +196,50 @@ describe("a presenter's worker", () => {
     } finally { await server.close(); }
   });
 
+  // Regression: a module's import and a picture's decoding are no reads, so a
+  // race its presenter was not ready for went on unseen.
+  it("counts a promise its unit is busy with as a read, and throws its rejection", async () => {
+    const server = serve(() => `export default async function present(canvas, env) {
+      const work = {
+        slow: () => new Promise((r) => setTimeout(r, 300)),
+        slower: () => new Promise((r) => setTimeout(r, 600)),
+        failed: async () => { throw new Error("no such level"); },
+      };
+      return { frame(names) { for (const name of names) env.busy(work[name]()); } };
+    }`);
+    try {
+      await withPage(async (page) => {
+        await page.goto(`${server.base}/`);
+        const seen = await page.evaluate(async () => {
+          const heard: string[] = [];
+          addEventListener("error", (e) => {
+            e.preventDefault();
+            heard.push(String(e.error?.message ?? e.message));
+          });
+          const { mountHatch } = await import("/interpreter/hatch.js");
+          const unit = { isolation: "agent", role: "presenter", ports: { reads: [], raises: [] }, scripts: [], files: [], seed: false, src: "units/unit.js" };
+          const seat = mountHatch(document.getElementById("mount"), { unit, src: unit.src });
+          await seat.ready;
+          const idle = seat.reading;
+          const until = async (done: () => boolean) => {
+            const t0 = performance.now();
+            while (!done() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 5));
+          };
+          seat.frame(["slow", "slower"]);
+          await until(() => seat.reading === 2);
+          const both = seat.reading;
+          await Promise.race([seat.settled(), new Promise((r) => setTimeout(r, 5000))]);
+          const settled = seat.reading;
+          const quiet = [...heard];
+          seat.frame(["slow", "failed"]);
+          await until(() => heard.length > quiet.length && seat.reading === 0);
+          return { idle, both, settled, quiet, heard, after: seat.reading };
+        });
+        expect(seen).toEqual({ idle: 0, both: 2, settled: 0, quiet: [], heard: [expect.stringContaining("no such level")], after: 0 });
+      });
+    } finally { await server.close(); }
+  });
+
   // The residual the policy's script-src 'self' leaves, pinned so a change to
   // it is a decision rather than a drift: a GET to this origin's own door,
   // which says it is a script's. Both doors answer that destination from a

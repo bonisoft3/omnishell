@@ -274,7 +274,8 @@ Babylon writes onto `Array.prototype.push`, which SES refuses
 so the realm, not the code, is what holds. The port carries `pronto:frame`,
 `pronto:props` and `pronto:resize` in, `pronto:ready` out, and `pronto:read`
 both ways for the bytes of a file the unit declares or an object a blob seed
-ships; the seat refuses anything else as a `ProgramError`, and a presenter
+ships, and `pronto:busy` out as work of the unit's own begins and ends
+([kinetic](kinetic.md)); the seat refuses anything else as a `ProgramError`, and a presenter
 declares no raise. The one way past the realm is the policy's `'self'`: a
 module import of a path on the app's own origin is a GET carrying whatever its
 query says to the app's own door, which `playwright-tests/presenter.pw.ts`

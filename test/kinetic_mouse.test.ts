@@ -414,7 +414,7 @@ Deno.test("mouse: the mount reads it only while the row hands the car the input 
   t.move({ dx: 30, buttons: 1 });
   mount.host.stepTick();
   mount.update({ ...props, input: "car", clock: "play" });
-  mount.host.stepTick();
+  mount.host.pump(20);
   const after = mount.host.getState() as State;
   assertEquals([after.angle, after.shots], [angle, shots], "nothing moved or held before or under the menu reaches the car after it");
   mount.destroy();
@@ -499,7 +499,7 @@ Deno.test("mouse: what was moved or pressed before a hot-seat race is not the ne
   t.move({ dx: 30, buttons: 1 });
   mount.update({ ...props, seed: "8", mode: "hotseat" });
   mount.update({ ...props, seed: "9" });
-  mount.host.stepTick();
+  mount.host.pump(20);
   const { angle, shots } = mount.host.getState() as State;
   assertEquals([angle, shots], [0, 0]);
   mount.destroy();

@@ -5,9 +5,10 @@
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { kineticChild } from "../interpreter/kinetic-mount.js";
 import { ProgramError } from "../interpreter/fragment.js";
-import { createKineticInput } from "../interpreter/kinetic.js";
+import { createKineticHost, createKineticInput } from "../interpreter/kinetic.js";
 import { packInputs } from "../interpreter/kinetic-milestones.js";
 import { screen } from "./touch_screen.ts";
+import { parseHTML } from "linkedom";
 
 type Cmd = { up: boolean };
 type State = { tick: number; seed: number; ups: number; laps: number; events: { type: string }[] };
@@ -131,19 +132,19 @@ Deno.test("once the row takes the input, nothing pressed reaches the car, then o
   const inputs: ReturnType<typeof createKineticInput>[] = [];
   const { child, key } = mount({ makeInput: recording(inputs) });
   const [car] = inputs;
-  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
   key(car, "ArrowUp", true);
-  child.host.stepTick();
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1);
-  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
-  for (let i = 0; i < 3; i++) child.host.stepTick();
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "play" });
+  for (let i = 0; i < 3; i++) child.host.pump(17);
   key(car, "ArrowUp", false);
   key(car, "ArrowUp", true);
   key(car, "ArrowUp", false);
-  child.host.stepTick();
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1, "a held key and a tap under the menu are no throttle");
-  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
-  child.host.stepTick();
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1, "the tap under the menu does not latch into the next race");
 });
 
@@ -158,7 +159,7 @@ Deno.test("what was pressed before the clock was held is dropped once it runs", 
   key(car, "ArrowUp", false);
   child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
   child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
-  child.host.stepTick();
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 0);
 });
 
@@ -237,6 +238,64 @@ Deno.test("a car's key keeps its default while the row holds the input or the cl
   assertEquals(prevented(), false);
   child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
   assertEquals(prevented(), false);
+});
+
+// Regression: a game that binds Tab or Space kept them while its timeline had
+// it paused, so no keyboard reached the timeline's other buttons.
+Deno.test("a car's key keeps its default while the host's own controls pause the race", () => {
+  const inputs: ReturnType<typeof createKineticInput>[] = [];
+  const { child } = mount({ makeInput: recording(inputs) });
+  const prevented = () => {
+    const ev = new Event("keydown", { cancelable: true });
+    inputs[0].inputs._handleKeyEvent("ArrowUp", true, ev);
+    inputs[0].inputs._handleKeyEvent("ArrowUp", false, new Event("keyup", { cancelable: true }));
+    return ev.defaultPrevented;
+  };
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  child.host.pause();
+  assertEquals(prevented(), false);
+  child.host.play();
+  assertEquals(prevented(), true);
+});
+
+// Regression: Space on the timeline's focused NEXT also fired in the frame it
+// stepped to, as the race's row still handed the car its input.
+Deno.test("a frame stepped to while the host's controls hold the race gets a released stick", () => {
+  const pads = [{ connected: true, buttons: [], axes: [0, 0] }];
+  Object.defineProperty(navigator, "getGamepads", { value: () => pads, configurable: true });
+  try {
+    for (const mode of ["solo", "hotseat"]) {
+      const inputs: ReturnType<typeof createKineticInput>[] = [];
+      const seated = { ...engine, commandOf: (poll: Record<string, boolean>): Cmd => ({ up: !!poll.up }), advanceFrame: (s: State, cmd: Cmd | Cmd[]) => engine.advanceFrame(s, [cmd].flat()[0]) };
+      const { child, key, pollMenu } = mount({ makeInput: recording(inputs), engine: seated, decl: { ...decl, seats: [decl.bindings, { up: ["KeyW"] }] } });
+      const { press } = controlsOf(child.host);
+      const car = inputs[mode === "hotseat" ? 1 : 0];
+      const ups = () => child.host.getState().ups;
+      child.update({ seed: "7", laps: "1", input: "car", clock: "play", mode });
+      pollMenu();
+      press("play");
+      pollMenu();
+      key(car, "ArrowUp", true);
+      press("next");
+      pads[0].axes[1] = -1;
+      press("next");
+      assertEquals([child.host.getCurrentTick(), ups()], [2, 0], `${mode}: a key, then a gamepad`);
+      pads[0].axes[1] = 0;
+
+      press("play");
+      pollMenu();
+      child.host.pump(17);
+      assertEquals([child.host.getCurrentTick(), ups()], [3, 0], `${mode}: held since the pause, it is let go of first`);
+      key(car, "ArrowUp", false);
+      child.host.pump(17);
+      key(car, "ArrowUp", true);
+      child.host.pump(17);
+      assertEquals(ups(), 1, `${mode}: pressed as the race plays`);
+      child.destroy();
+    }
+  } finally {
+    Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  }
 });
 
 Deno.test("between races a key and a gamepad axis are both menu presses; during one only pause is", () => {
@@ -575,4 +634,139 @@ Deno.test("kinetic waits distinguish a committed tick from a draw and expire wit
   const stopped = child.whenDrawn(child.frames + 1, signal);
   child.destroy();
   await assertRejects(() => stopped, Error, "child destroyed");
+});
+
+/** `host`'s own controls, by class, pressed as a pointer presses them: a
+ * disabled one hears nothing. */
+// deno-lint-ignore no-explicit-any
+function controlsOf(host: any) {
+  const { document, Event: DomEvent } = parseHTML("<main></main>");
+  const root = document.querySelector("main")!;
+  host.mountControls(root);
+  // deno-lint-ignore no-explicit-any
+  const at = (name: string) => root.querySelector(`.kc-${name}`) as any;
+  return {
+    at,
+    press: (name: string) => at(name).disabled || at(name).dispatchEvent(new DomEvent("click")),
+    scrub: (tick: number) => {
+      at("scrubber").value = String(tick);
+      at("scrubber").dispatchEvent(new DomEvent("input"));
+    },
+  };
+}
+
+// Regression: PLAY ran a game its row had paused, behind the pause menu.
+Deno.test("PLAY waits while the row holds the clock, and the scrubber and steps do not", () => {
+  const { child } = mount();
+  child.update({ seed: "7", laps: "1", input: "car", clock: "hold" });
+  for (let i = 0; i < 5; i++) child.host.stepTick();
+  const { at, press, scrub } = controlsOf(child.host);
+  assert(at("play").disabled);
+  press("play");
+  assert(!child.host.isPlaying());
+  scrub(2);
+  assertEquals(child.host.getDisplayTick(), 2);
+  press("prev");
+  assertEquals(child.host.getDisplayTick(), 1);
+  press("next");
+  assertEquals(child.host.getDisplayTick(), 2);
+  assert(at("play").disabled);
+
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  assert(!at("play").disabled);
+  press("play");
+  assertEquals([child.host.isPlaying(), at("play").disabled], [false, false], "PAUSE, and PLAY after it");
+  press("play");
+  assert(child.host.isPlaying());
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  assert(at("play").disabled);
+});
+
+Deno.test("PLAY waits too when the row holds a race its stage's art had stopped", () => {
+  const presenter = { reading: 0, settled: () => new Promise<void>(() => {}), frame() {}, destroy() {} };
+  const { child } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  const { at } = controlsOf(child.host);
+  presenter.reading = 1;
+  child.host.pump(20);
+  assert(!child.host.isPlaying());
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  assert(at("play").disabled);
+});
+
+/** A presenter whose reads the test begins and ends. */
+function artist() {
+  let settle = () => {};
+  const presenter = { reading: 0, loaded: 0, settled: () => new Promise<void>((resolve) => settle = resolve), frame() {}, destroy() {} };
+  return {
+    presenter,
+    begin: () => presenter.reading++,
+    end: async () => {
+      presenter.reading--;
+      presenter.loaded++;
+      settle();
+      await Promise.resolve();
+    },
+  };
+}
+
+// Regression: a race stopped for its stage's art ran on unseen from its own
+// controls, and nothing stopped it again.
+Deno.test("PLAY and a step past the newest frame wait for the art a running race stopped for", async () => {
+  const { presenter, begin, end } = artist();
+  const { child } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  const { at, press, scrub } = controlsOf(child.host);
+  child.host.pump(60);
+  begin();
+  child.host.pump(20);
+  const head = child.host.getCurrentTick();
+  const waits = () => assertEquals([child.host.isPlaying(), at("play").disabled, at("next").disabled, child.host.getCurrentTick()], [false, true, true, head]);
+  waits();
+  press("play");
+  press("next");
+  waits();
+  scrub(1);
+  assertEquals([child.host.getDisplayTick(), at("play").disabled, at("next").disabled], [1, true, false], "what was drawn is looked back at");
+  press("play");
+  assertEquals(child.host.isPlaying(), false, "PLAY after a scrub");
+  scrub(head);
+  press("next");
+  waits();
+  await end();
+  assertEquals([child.host.isPlaying(), at("play").disabled, at("next").disabled], [true, false, false]);
+});
+
+// Regression: the art a step asked for played the race its player had paused.
+Deno.test("a race paused by its controls stays paused once the art a step asked for is there", async () => {
+  const { presenter, begin, end } = artist();
+  const { child } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  const { at, press } = controlsOf(child.host);
+  press("play");
+  begin();
+  press("next");
+  assert(at("play").disabled);
+  await end();
+  assertEquals([child.host.isPlaying(), at("play").disabled, at("next").disabled], [false, false, false]);
+  press("play");
+  assert(child.host.isPlaying());
+
+  press("play");
+  begin();
+  press("next");
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  await end();
+  assert(child.host.isPlaying(), "the row played it meanwhile");
+});
+
+Deno.test("a host no row drives plays from its own controls", () => {
+  const host = createKineticHost({ engine, getInput: () => ({ up: false }), schedule: () => 1, cancel: () => {} });
+  const { at, press } = controlsOf(host);
+  assert(!at("play").disabled);
+  press("play");
+  assert(host.isPlaying());
+  press("play");
+  assert(!host.isPlaying());
 });

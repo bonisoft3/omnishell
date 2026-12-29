@@ -169,11 +169,15 @@ starts a race. The mount sits in a slot region, whose row is its input:
   opens; the session then plays on its own clock, which `clock` does not
   hold. Its milestones lift at GGRS's confirmed frame, both seats' bytes a
   frame, and the engine exports `encodeInput` and `decodeInputs` for it.
-- **The car reads nothing it is not handed.** Under `menu` the engine gets a
-  released stick (`engine.commandOf({}, props)`), and what was pressed meanwhile is
-  dropped before the car reads again. A key bound to the car keeps its
-  browser default meanwhile, so Enter presses a menu's focused button. A hot-seat race (`mode: hotseat`) reads
-  each of the actor's `seats` bindings.
+- **The car reads nothing it is not handed.** Under `menu`, and while the row or
+  the host's own controls hold the race, nothing reaches the car: a frame
+  stepped to gets a released stick (`engine.commandOf({}, props)`). A key
+  pressed meanwhile is dropped, and one still held counts once it is pressed
+  anew; a pad is read by its position, so a button or stick still held counts
+  as the race plays. A key bound to the car keeps its browser default
+  meanwhile, so Enter presses a menu's focused button and Tab leaves the
+  timeline's PAUSE. A hot-seat race (`mode: hotseat`) reads each of the actor's
+  `seats` bindings.
 
 Past the host's four functions a child's engine exports `optionsOf(props)`,
 `viewOf(state, props)` (what is drawn and heard), `commandOf(poll, props)` (a
@@ -185,9 +189,21 @@ answers `frame(state)` each committed frame (and the last one, again, while
 the race is held), `props(props)`, `levels()` for the presenter and `resume()`
 at a gesture. While the presenter reads a stage's art the race holds and the
 mount wears `data-kinetic-loading`; once frames draw with nothing loading it
-wears `data-kinetic-ready`. A race the row holds is drawn again with art read
-since its last frame. A `[data-kinetic-controls="<actor>"]` on the screen
-gets the host's `mountControls`.
+wears `data-kinetic-ready`. What a presenter does beside its `env.read`s, such
+as importing a stage's module, decoding its pictures or building its meshes, it
+hands to `env.busy(promise)`, which counts as a read until the promise settles;
+a rejection ends the count too, and is the presenter's failure, thrown where the
+shell banners it. The race hears of either from the worker, a commit or two
+after the frame that asked, so a stage prepared ahead of its first frame is
+the one that never runs unseen. A race the row holds is drawn again with what was
+read or done since its last frame. A `[data-kinetic-controls="<actor>"]` on the screen
+gets the host's `mountControls`: PAUSE and PLAY, a step each way and a scrubber
+over the snapshots the host keeps. While the row says `clock: "hold"`, PLAY is
+disabled, so a game its menu paused runs again only from the row; the scrubber
+and the steps still work. While the race holds for art, PLAY and a step past
+the newest frame are disabled, and a race its player had paused stays paused
+once the art is there. Playing on, from PLAY or the row, returns to the
+newest frame first: a scrub looks back and rewrites nothing.
 
 ## Touch
 
@@ -267,6 +283,17 @@ the whole CSS pixels moved since the last poll, right and down positive.
   `mouse:` key gets no listener and no lock, and `seats`, `menu` and `pause`
   refuse one. A finger never counts as the mouse, and neither does a mouse
   pressing a touch zone (`test/kinetic_mouse.test.ts`).
+
+## Typing
+
+An action bound to `keyboard:typed`, and to nothing else, polls the next
+character typed (`KeyboardEvent.key`), or `""`: one a frame, in order, the rest
+waiting for the frames after. Held keys cannot spell, since two pressed within
+a frame have no order and one pressed twice is pressed once. A character keeps
+whatever its key is bound to besides. A shortcut and a held key's repeats are
+no characters. What is typed while nothing reads the input is dropped, as a
+press is, and so is what still waits when the row turns the input away and
+back.
 
 ## Fixed-step accumulator and clock clamp
 

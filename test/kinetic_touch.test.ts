@@ -235,19 +235,19 @@ Deno.test("touch: once the row takes the input, nothing touched reaches the car,
     schedule: () => 0,
     cancel: () => {},
   });
-  child.update({ seed: "7", input: "car", clock: "hold" });
+  child.update({ seed: "7", input: "car", clock: "play" });
   s.down(1, ["drive"]);
-  child.host.stepTick();
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1);
-  child.update({ seed: "7", input: "menu", clock: "hold" });
-  for (let i = 0; i < 3; i++) child.host.stepTick();
+  child.update({ seed: "7", input: "menu", clock: "play" });
+  for (let i = 0; i < 3; i++) child.host.pump(17);
   s.up(1);
   s.down(2, ["drive"]);
   s.up(2);
-  child.host.stepTick();
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1, "a held thumb and a tap under the menu are no throttle");
-  child.update({ seed: "7", input: "car", clock: "hold" });
-  child.host.stepTick();
+  child.update({ seed: "7", input: "car", clock: "play" });
+  child.host.pump(17);
   assertEquals(child.host.getState().ups, 1, "the tap under the menu does not latch into the next race");
   child.destroy();
 });

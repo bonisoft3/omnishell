@@ -17,7 +17,7 @@
 // prune, and the unit's code computes whatever it likes; there is nowhere for
 // it to go but the canvas. A message out is the protocol below, and the seat
 // refuses anything else.
-import { FRAME, INIT, PROPS, prune, READ, READY, RESIZE } from "./presenter-realm.js";
+import { BUSY, FRAME, INIT, PROPS, prune, READ, READY, RESIZE } from "./presenter-realm.js";
 
 // A rejection in a worker reaches nobody but its console; thrown from a task
 // of its own it is the worker's `error` event, which the seat makes the app's.
@@ -78,6 +78,12 @@ async function start(data) {
       pending.set(id, { resolve, reject });
       postMessage({ type: READ, id, path });
     }),
+    /** Counts `work` as a read until it settles, so a race holds for it
+     * (docs/kinetic.md "The kinetic child"). Its rejection is the unit's throw. */
+    busy: (work) => {
+      postMessage({ type: BUSY, busy: true });
+      Promise.resolve(work).catch(fail).then(() => postMessage({ type: BUSY, busy: false }));
+    },
   });
   const { default: present } = await import(data.src);
   if (typeof present !== "function") throw new Error(`presenter: ${data.src} default-exports no function`);
