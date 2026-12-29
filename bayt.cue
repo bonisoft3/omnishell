@@ -95,13 +95,11 @@ _omnishell: bayt.#project & {
 		"doctor": sayt.doctor & mise.doctor
 
 		// Build = the typecheck, which is what gates a successful "build".
-		// No emitted JS artifact: downstream consumers (iris e2e helpers)
-		// `FROM` this stage and import .ts directly, so the typecheck IS the
-		// build. It reads the data-plane bundle (test/type-table.ts and
+		// No emitted JS artifact: downstream consumers import .ts directly, so
+		// the typecheck IS the build. It reads the data-plane bundle (test/type-table.ts and
 		// server/snapshot-store.js import it), which `bundle` builds first.
 		"build": sayt.build & mise.exec & {
-			// Public so iris's integrate target can FROM-COPY the
-			// playwright lint helpers under src/lint/playwright/.
+			// Public so pronto's build can take this source tree.
 			visibility: "public"
 			deps: [":bundle:outs"]
 			srcs: exclude: _monorepoOnlyTests
@@ -150,8 +148,8 @@ _omnishell: bayt.#project & {
 				"tsconfig.json",
 			]
 			// Typecheck-only build, no artifact. Cross-project consumers
-			// of the omnishell source tree (e.g. iris's pnpm workspace
-			// symlink) use `plugins_omnishell:build:srcs` instead.
+			// of the omnishell source tree (e.g. pronto's build) use
+			// `plugins_omnishell:build:srcs` instead.
 			cmd: "builtin": (deno.#cmd & {do: "pnpm run check"}).out
 			dockerfile: from: ref: ":setup"
 		}

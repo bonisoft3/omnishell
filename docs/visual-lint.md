@@ -141,19 +141,18 @@ design scale publishes and the size `touch-targets` holds a control to. A
 default in the checker would be a second number.
 
 The vision review (`vision-review.ts`) sends a full-page screenshot and a
-context prompt to a model and fails at a chosen severity. Iris and snapcards
-call it; no pronto app does. Its home is `verify`: non-deterministic and paid,
-it lands after the deterministic half, and a storybook board of every state is
-a better prompt than one screen. Without `@anthropic-ai/sdk` or
+context prompt to a model and fails at a chosen severity. No app calls it. Its
+home is `verify`: non-deterministic and paid, it lands after the deterministic
+half, and a storybook board of every state is a better prompt than one screen.
+Without `@anthropic-ai/sdk` or
 `ANTHROPIC_API_KEY` it warns and passes, so a green run may have reviewed
 nothing; it should throw.
 
 ## Touching shared code
 
-`src/lint/playwright/` reaches iris (through `@omnishell/core/playwright/visual-lint`),
-snapcards (by relative path), omnishell's own `playwright-tests/` — where
-`visual-lint.pw.ts` asserts on `visualLint`'s output — and `check-visual.ts`.
-Iris filters `theme-switch-stability` out as flaky. So **no check's default
+`src/lint/playwright/` reaches omnishell's own `playwright-tests/` — where
+`visual-lint.pw.ts` asserts on `visualLint`'s output — `check-visual.ts`, and
+whoever imports `@omnishell/core/playwright/visual-lint`. So **no check's default
 behaviour changes**: what one consumer needs arrives as an optional parameter
 defaulting to the shared behaviour, as `touch-targets`' `minSize` (44 unless
 told) does. A check shaped to one consumer lives with it, as the placeholder
