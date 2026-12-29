@@ -86,7 +86,7 @@ export async function renderDocument({
     witness.setAttribute("content", cas);
     doc.head.append(witness);
     preloadScreen(doc, preloadBase, route);
-    deferBoot(doc);
+    deferBoot(doc, cfg.auth);
   };
   const uncomment = (node) => {
     if (rowPresentation?.owns?.(node)) return;
@@ -442,7 +442,7 @@ function openGraph(doc, { locale, origin }) {
  * so lets a module graph of hundreds of KiB race the paint it was to follow.
  * The preloads go out together, so the graph still loads at once rather than
  * one import at a time. */
-function deferBoot(doc) {
+function deferBoot(doc, auth) {
   const ahead = [];
   for (const link of doc.head.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]')) {
     ahead.push(Object.fromEntries([...link.attributes].map((a) => [a.name, a.value])));
@@ -452,7 +452,18 @@ function deferBoot(doc) {
   if (boot === null) throw new Error("the entry page boots no module");
   const loader = doc.createElement("script");
   loader.setAttribute("type", "module");
-  loader.setAttribute("async", "");
+  if (auth?.required) {
+    const { service, guests, entry } = auth;
+    loader.setAttribute("data-pronto-gate", JSON.stringify({ service, guests, entry }));
+    const style = doc.createElement("style");
+    style.id = "pronto-gate";
+    style.textContent = "body > nav, #app > [data-served] { display: none !important }";
+    doc.head.append(style);
+    const robots = doc.createElement("meta");
+    robots.setAttribute("name", "robots");
+    robots.setAttribute("content", "noindex");
+    doc.head.append(robots);
+  } else loader.setAttribute("async", "");
   loader.setAttribute("src", assetURL("/omnishell/interpreter/deferred-boot.js", doc).pathname);
   loader.setAttribute("data-pronto-boot", boot.getAttribute("src"));
   loader.setAttribute("data-pronto-preloads", JSON.stringify(ahead));

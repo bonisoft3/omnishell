@@ -3,23 +3,14 @@
 //
 //   omnishell render documents <appDir> <outDir> <origin>
 //
-// The terminal publishes the mechanism and a compiler decides where it
-// applies, so a compiler spawns this rather than importing it, as it spawns
-// read-markup.ts (whose header states why); terminal.cue publishes its path.
-//
 // A route declaring `prerender` is written at <outDir><address>/index.html for
 // every locale the app declares, the address being routeHref's — the layout a
 // door resolving `{path}/index.html` serves. Nothing else is written, and the
-// files are byte-equal across runs: a compiler commits them and checks them for
-// drift.
+// release CLI stages them before computing immutable addresses.
 //
 // No store answers here, so each document is its screen before the first read
 // lands (interpreter/document.js): the app's own words, its strip and its
 // head, which is what a reader can be shown before the data plane has booted.
-// A region is drawn from the row its markup names to stand until its read
-// lands (data-empty-row), and a route with a region that names none is
-// refused: drawn empty, it would push down whatever follows it once its rows
-// land, which a route rendered on request draws in place.
 // Nothing here knows where the app is served, so <origin> is written ahead of
 // every absolute link as given: whatever the door that serves the documents
 // replaces with the deployment's origin.
@@ -64,7 +55,6 @@ export async function renderDocuments(appDir: URL, origin: string): Promise<Map<
   const { compileCatalog } = await import("./interpreter/vendor/messages.js");
   const { fixtureStore } = await import("./interpreter/storybook.js");
 
-
   const cfg: Shell = entryConfig(await loadShell(appDir, { inlineSeed: true }), parseHTML(entry).document);
   const tags = cfg.i18n === undefined ? [undefined] : Object.keys(cfg.i18n.locales);
   const messages: Record<string, unknown> = {};
@@ -78,16 +68,6 @@ export async function renderDocuments(appDir: URL, origin: string): Promise<Map<
     const addresses = tags.map(tag => ({ tag, address: routeAddress(cfg, route, {}, tag) }))
       .filter(({ address }) => routeAt(cfg, address, "", [])?.route === route);
     if (addresses.length === 0) continue;
-    const markup = parseHTML(await read(route.files.html)).document;
-    const bare = [...markup.querySelectorAll("[data-live]")]
-      .filter((el) => el.closest("template") === null && !el.hasAttribute("data-empty-row"))
-      .map((el) => `data-live="${el.getAttribute("data-live")}"`);
-    if (bare.length > 0) {
-      throw new Error(
-        `${route.screen} is prerendered, and its ${bare.join(", ")} region${bare.length > 1 ? "s draw" : " draws"} nothing until its read lands, ` +
-          `so the rows move what follows when they do: name the row each shows until then (data-empty-row), or render the route on request (ssr: "ssr")`,
-      );
-    }
     for (const { tag, address } of addresses) {
       const { html, handle } = await renderDocument({
         entry,

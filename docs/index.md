@@ -2,6 +2,8 @@
 
 # Entry points
 
+* [[../spikes/private-frame/README|Signed-in archive benchmark]] — compare the browser shell and static document on a cold phone.
+
 * [[../../pronto/docs/interaction-components|Tab interaction components]] — packaged combobox and grouped multiselect declarations, normal store ownership, styling and verification.
 
 * [omnishell](../README.md) - concept: Pronto's frontend framework, the virtual terminal that renders a program's screens and owns every effect at the browser boundary.

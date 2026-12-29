@@ -484,15 +484,12 @@ holds the response tail open and verifies acquisition without activation
 
 Two callers render one:
 
-- **Before any request**, `omnishell render documents` (`render-documents.ts`)
-  writes one per prerendered route per locale from the app's tree on disk,
-  against a store that answers no rows: the screen as it stands before its first
-  read lands, `data-state="loading"`, with no empty note, since nothing has
-  said a list is empty. A slot is drawn from its `data-empty-row`, and a route
-  with a region that names no such row is refused, since its rows would move
-  what follows it once they land
-  ([`document.test.ts`](../test/document.test.ts)). It is handed whatever the
-  door that serves it replaces with the deployment's origin.
+- **During [[release-preparation-cli|release preparation]]**, `render-documents.ts`
+  renders each opted-in route once per locale with an empty store. The screen
+  stays in `data-state="loading"`. A slot may show its authored `data-empty-row`.
+  Lists have no empty note until a read confirms they are empty. When sign-in
+  is required, the document hides the navigation and screen until the session
+  and entry role are confirmed. All static text is public.
 - **On request**, the server terminal renders one with its rows, against the
   deployment's origin ([the terminal](terminal.md#the-server-terminal)).
 

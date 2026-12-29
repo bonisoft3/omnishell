@@ -155,17 +155,24 @@ describe("a prerendered document", () => {
     })
   }
 
-  it("is refused where a region would draw nothing until its read lands", async () => {
-    // Prerendered, such a region filled once the shell took the document over
-    // and pushed down what followed it: pronto refused it only over rows the
-    // server holds, and a tab or device entity's rows moved the page as well.
+  it("leaves a list without a default row loading behind required sign-in", async () => {
     await withCopy(async (app) => {
       const screen = `${app}/shell/screens/regras.html`
-      await Deno.writeTextFile(screen, (await Deno.readTextFile(screen)).replace(/\n\s*data-empty-row='[^']*'/, ""))
+      await Deno.writeTextFile(screen, '<section class="screen" data-screen="regras"><h1>Rules</h1><div data-live="match"><template data-item><p data-text="{id}"></p></template><p data-empty>None yet</p></div></section>')
+      const index = `${app}/.pronto/shell/index.json`
+      const cfg = JSON.parse(await Deno.readTextFile(index))
+      cfg.auth = { required: true, service: "/auth" }
+      await Deno.writeTextFile(index, JSON.stringify(cfg))
     }, async (app) => {
-      await expect(renderDocuments(app, ORIGIN)).rejects.toThrow(
-        'regras is prerendered, and its data-live="match" region draws nothing until its read lands',
-      )
+      const docs = await renderDocuments(app, ORIGIN)
+      for (const address of ["/regras", "/ca/regles"]) {
+        const d = parseHTML(docs.get(address)!).document
+        expect(d.querySelector("[data-served] [data-state=loading] h1")?.textContent).toBe("Rules")
+        expect(d.querySelector("[data-id], [data-empty]")).toBe(null)
+        expect(d.querySelector("#pronto-gate")?.textContent).toContain("display: none")
+        expect(d.querySelector("script[data-pronto-gate]")?.hasAttribute("async")).toBe(false)
+        expect(d.querySelector('meta[name=robots]')?.getAttribute("content")).toBe("noindex")
+      }
     })
   })
 

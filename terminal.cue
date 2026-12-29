@@ -108,6 +108,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 	previous?: string
 	binding: {
 		htmlSuffix?: "" | ".txt"
+		documents?: {origin: string, declare: string}
 		iceServers?: [...{
 			urls:        string | [string, ...string]
 			username?:   string
@@ -459,9 +460,6 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		markupReader:     *"../../plugins/omnishell/read-markup.ts" | string
 		documentRenderer: #Path
 		documentRenderer: *"../../plugins/omnishell/render-documents.ts" | string
-		// The config the renderer runs under, whose lock pins everything it
-		// imports: the documents it writes are committed, so a dependency
-		// floating to a new release would change them with no change here.
 		documentConfig:        #Path
 		documentConfig:        *"../../plugins/omnishell/server/deno.json" | string
 		contentSecurityPolicy: strings.TrimSpace(_cspAsset)
@@ -578,10 +576,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		shellSeedTables:   [...string]
 		shellSeedTables:   *[] | [...string]
 
-		// The addresses answered with a document rendered before any request
-		// (render-documents.ts), each at documents<address>/index.html in the
-		// app's tree and served where a door resolving `{path}/index.html`
-		// finds it.
+		// Release preparation verifies these addresses before hashing the tree.
 		documents: [...string]
 		documents: *[] | [...string]
 
@@ -729,11 +724,6 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			[for m in T.surface.messages {
 				file:   m
 				target: "/srv/\(m)"
-				watch:  true
-			}],
-			[for a in T.surface.documents {
-				file:   ".pronto/documents\(strings.TrimSuffix(a, "/"))/index.html"
-				target: "/srv\(strings.TrimSuffix(a, "/"))/index.html"
 				watch:  true
 			}],
 			// The interpreter is hand-written and edited in the loop, so it is

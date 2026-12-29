@@ -82,19 +82,19 @@ export const storedSessionOwner = () => {
  * empty answer — the request succeeded and the row is not there — ends the
  * session.
  */
-export async function accountLives(session) {
+export async function accountLives(session, unknown = true) {
   const sub = claimsOf(session.token)?.sub;
-  if (!sub) return true;
+  if (!sub) return unknown;
   try {
     const res = await fetch(`/crud/app_user?id=eq.${encodeURIComponent(sub)}&select=id&limit=1`, {
       headers: { Authorization: `Bearer ${session.token}` },
     });
     // A refused token is a dead session, however live its account.
     if (res.status === 401) return false;
-    if (!res.ok) return true;
+    if (!res.ok) return unknown;
     return (await res.json()).length > 0;
   } catch {
-    return true;
+    return unknown;
   }
 }
 
@@ -204,6 +204,62 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
   localStorage.setItem("pronto-token", JSON.stringify(session));
   signedIn(held, session);
   return session;
+}
+
+const prepared = new WeakMap();
+
+export async function requiredSession(cfg, signedIn) {
+  const { service, guests, entry } = cfg.auth;
+  const early = prepared.get(globalThis.document);
+  if (early) {
+    prepared.delete(globalThis.document);
+    if ("error" in early) throw early.error;
+    if (early.policy === JSON.stringify({ service, guests, entry }) && early.stored === localStorage.getItem("pronto-token")) {
+      if (early.change) signedIn?.(...early.change);
+      return early.result;
+    }
+  }
+  if (guests === false) sessionStorage.removeItem("pronto-token");
+  else await upgradeEarlierGuest(cfg);
+  const adopted = await adoptDeviceSession(cfg, signedIn);
+  const stored = localStorage.getItem("pronto-token");
+  const session = stored && JSON.parse(stored);
+  // A valid bearer can outlive its account after a database rebuild.
+  const alive = session && admitsSession(cfg.auth, session) && await accountLives(session, null);
+  if (alive === false && session) {
+    if (localStorage.getItem("pronto-token") !== stored) throw new Error("Account changed during sign-in");
+    forgetSession();
+    return { adopted, session: null };
+  }
+  const role = entry && session ? await postJson(`/crud/rpc/${entry.rpc}`, {}, session.token) : undefined;
+  if (localStorage.getItem("pronto-token") !== stored) throw new Error("Account changed during sign-in");
+  return { adopted, session, role, confirmed: alive === true };
+}
+
+export async function prepareDocument(doc, policy) {
+  const discard = () => {
+    doc.querySelector("#app > [data-served]")?.remove();
+    doc.querySelector("body > nav")?.remove();
+  };
+  if (new URLSearchParams(location.search).has("storybook")) {
+    discard();
+  } else {
+    let change;
+    let result;
+    try {
+      result = await requiredSession({ auth: { ...policy, required: true } }, (...args) => { change = args; });
+    } catch (error) {
+      // Boot owns the visible error surface. Never reveal on a failed check.
+      prepared.set(doc, { error });
+      discard();
+      doc.getElementById("pronto-gate").remove();
+      return;
+    }
+    const stored = localStorage.getItem("pronto-token");
+    prepared.set(doc, { policy: JSON.stringify(policy), stored, change, result });
+    if (!result.confirmed || (policy.entry && result.role !== policy.entry.admit)) discard();
+  }
+  doc.getElementById("pronto-gate").remove();
 }
 
 /** A guest an earlier release kept in this tab's sessionStorage, from before

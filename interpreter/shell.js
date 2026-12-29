@@ -39,7 +39,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, admitsSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { accountLives, requiredSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -414,6 +414,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       await catalogued;
       const { renderStorybook } = await import("./storybook.js");
       const { route, params, locale } = currentRoute();
+      takeEarlyGestures();
       const book = await renderStorybook(mount, appBase, route, params, cfg.units ?? {}, {
         hostDom: cfg.hostDom ?? {},
         kinetic: cfg.kinetic ?? {},
@@ -563,36 +564,24 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       if (sessionOwner(e.newValue === null ? null : JSON.parse(e.newValue)) !== sessionOwner(session)) location.reload();
     });
     if (cfg.auth?.required && cfg.auth.guests === false) {
-      sessionStorage.removeItem("pronto-token");
       addEventListener("pagehide", (event) => { if (event.persisted) mount.hidden = true; });
       addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
     }
-    else if (cfg.auth) await upgradeEarlierGuest(cfg);
-    const adopted = cfg.auth?.required || mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    else if (cfg.auth && !cfg.auth.required) await upgradeEarlierGuest(cfg);
+    const required = cfg.auth?.required ? await requiredSession(cfg, conversions?.signedIn) : null;
+    const adopted = required ? required.adopted : mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
     let clearedBadSession = false;
     if (offered !== null) Object.assign(cfg.auth, await offered);
     if (cfg.auth?.required) {
-      const stored = localStorage.getItem("pronto-token");
-      // A stored token is not a session. The account it names can be gone —
-      // the row dropped, the database recreated — and nothing about the token
-      // says so: it is still correctly signed and unexpired, reads are public
-      // so every screen still paints, and only writes fail, as a foreign key
-      // violation (23503, "Key is not present in table app_user") behind copy
-      // that says "try again". Retrying cannot work. One read at boot is
-      // cheaper than that experience, and it is the read the auth plane
-      // guarantees: app_user is the cluster's own table, written by the auth
-      // service itself, so this holds for any app on this terminal.
-      const saved = stored && JSON.parse(stored);
-      if (saved && (!admitsSession(cfg.auth, saved) || !(await accountLives(saved)))) {
-        forgetSession();
-      }
-      const live = localStorage.getItem("pronto-token");
-      if (live) {
-        session = JSON.parse(live);
-      } else {
+      session = required.session;
+      if (!session) {
+        served?.remove();
+        servedStrip?.remove();
+        served = servedStrip = null;
         const gate = localeAt(cfg, location.pathname || "/", location.search ?? "", globalThis.navigator?.languages);
         await Promise.all([catalogued, ensureMessages(gate.locale)]);
         dismissSplash();
+        takeEarlyGestures();
         session = await renderLogin(mount, cfg, (key) => chrome(key, gate.locale), conversions?.made);
         // The gate takes its own chrome down. The navigation stack appends
         // each screen beside whatever is already mounted rather than replacing
@@ -603,7 +592,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       }
       if (cfg.auth.entry) {
         const { rpc, admit, redirect } = cfg.auth.entry;
-        const role = await postJson(`/crud/rpc/${rpc}`, {}, session.token);
+        const role = required.session ? required.role : await postJson(`/crud/rpc/${rpc}`, {}, session.token);
         if (role !== admit) {
           location.replace(redirect);
           return;

@@ -1,3 +1,6 @@
+import { pathToFileURL } from 'node:url'
+import { loadShell } from '../load-shell.ts'
+import { renderDocuments } from '../render-documents.ts'
 import * as path from 'node:path'
 import { addressRelease, parseIceServers, retainReleases, separateAssetDirectories, type AddressOptions } from './release-addresses.ts'
 
@@ -25,7 +28,13 @@ export function preparationRequest(value: unknown) {
     separateAssetDirectories(tree, scripts)
     if (previous) separateAssetDirectories(previous, scripts)
   }
-  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8'])
+  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8', 'documents'])
+  let documents
+  if (binding.documents !== undefined) {
+    const { origin, declare } = record(binding.documents, ['origin', 'declare'])
+    if (typeof origin !== 'string' || !origin || typeof declare !== 'string' || !declare) throw new Error('documents requires origin and declare')
+    documents = { origin, declare }
+  }
   const options: AddressOptions = {}
   if (binding.htmlSuffix !== undefined) {
     if (binding.htmlSuffix !== '' && binding.htmlSuffix !== '.txt') throw new Error('htmlSuffix must be empty or .txt')
@@ -44,7 +53,25 @@ export function preparationRequest(value: unknown) {
     if (typeof binding.ed25519Pkcs8 !== 'string' || !binding.ed25519Pkcs8) throw new Error('ed25519Pkcs8 must be a base64 key')
     options.ed25519PrivateKey = Uint8Array.from(atob(binding.ed25519Pkcs8.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
   }
-  return { tree, previous, scripts, options, operation: input.operation }
+  return { tree, previous, scripts, options, documents, operation: input.operation }
+}
+
+async function stageDocuments(tree: string, { origin, declare }: { origin: string; declare: string }) {
+  const { documentAddresses: expected } = await loadShell(tree, { inlineSeed: false })
+  if (!Array.isArray(expected)) throw new Error('missing documentAddresses for release rendering')
+  const pages = await renderDocuments(pathToFileURL(tree + path.sep), origin)
+  if (JSON.stringify(expected.sort()) !== JSON.stringify([...pages.keys()].sort())) {
+    throw new Error(`expected documents ${expected}, rendered ${[...pages.keys()]}`)
+  }
+  for (const [address, html] of pages) {
+    const directory = path.resolve(tree, '.' + address)
+    if (!address.startsWith('/') || (directory !== tree && !directory.startsWith(tree + path.sep))) throw new Error(`invalid document address: ${address}`)
+    await Deno.mkdir(directory, { recursive: true })
+    const file = path.join(directory, 'index.html')
+    // Only Caddy interprets literal template actions in a screen's text.
+    const body = origin.startsWith('{{') ? html.split(origin).map(part => part.replaceAll('{{', '{{"{{"}}')).join(origin) : html
+    await Deno.writeTextFile(file, declare + '\n' + body, { createNew: true })
+  }
 }
 
 async function main(args: string[]) {
@@ -68,8 +95,9 @@ async function main(args: string[]) {
   }
   let result
   if (request.operation === 'check') {
-    result = { version: 1, kind: 'validated', binding: request.options }
+    result = { version: 1, kind: 'validated', binding: { ...request.options, documents: request.documents } }
   } else {
+    if (request.documents) await stageDocuments(request.tree, request.documents)
     const release = await addressRelease(request.tree, request.options)
     if (request.previous) await retainReleases(request.tree, request.previous)
     if (request.scripts) await Deno.writeTextFile(request.scripts, release.scripts.join(' '))

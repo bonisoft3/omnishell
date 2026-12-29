@@ -54,6 +54,12 @@ addressing implementation's defaults. Native releases may provide `nativeBridge`
 output tree and does not change assets. It is not a source-completeness check or
 verification of prior asset digests. Pronto uses it before clearing old output.
 
+The optional `documents` binding supplies the deployment template's `origin`
+placeholder and `declare` prolog. During `finalize`, Omnishell renders each
+prerendered route without rows and checks its locale paths against
+`documentAddresses` before writing each `index.html`. Omitting the binding
+keeps local builds free of static rendering.
+
 `finalize` addresses the staged tree, then retains verified prior immutable
 assets when requested. It returns:
 
