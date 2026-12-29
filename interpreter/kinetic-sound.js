@@ -37,7 +37,8 @@ export function tameAudio(realm = globalThis) {
 
 /** The sound role `namespace` (evaluateEngine(graph, "sound")) on a tamed
  * context, built at the first gesture the role's `resume` answers. `close`
- * closes every context the role made, so its voices end with the mount.
+ * closes every context the role made, so its voices end with the mount;
+ * `suspend` stops them where they are and `resume` plays them on.
  * @param {{createSound: (make: () => AudioContext) => any}} namespace
  * @param {Record<string, any>} [realm] */
 export function createSoundSeat(namespace, realm = globalThis) {
@@ -48,5 +49,6 @@ export function createSoundSeat(namespace, realm = globalThis) {
     made.push(ctx);
     return ctx;
   });
-  return { role, close: () => Promise.all(made.map((ctx) => ctx.close())) };
+  const all = (call) => () => Promise.all(made.map((ctx) => ctx[call]()));
+  return { role, close: all("close"), suspend: all("suspend"), resume: all("resume") };
 }

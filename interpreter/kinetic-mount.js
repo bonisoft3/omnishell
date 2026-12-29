@@ -42,11 +42,12 @@ const loadSession = (options) => import("./kinetic-session.js").then(({ createRo
  * every mapper listens to (docs/kinetic.md "Touch"), and the mouse over the
  * mount `follow`'s, attached only for a car that binds it ("Mouse").
  * @param {HTMLElement} el
- * @param {{decl: any, engine: any, sound: any, closeSound?: (() => Promise<unknown>) | null, presenter: any, makeInput?: typeof createKineticInput,
+ * @param {{decl: any, engine: any, sound: any, closeSound?: (() => Promise<unknown>) | null,
+ *   suspendSound?: () => unknown, resumeSound?: () => unknown, presenter: any, makeInput?: typeof createKineticInput,
  *   schedule?: (fn: FrameRequestCallback) => number, cancel?: (id: number) => void, syncTest?: number,
  *   iceServers?: RTCIceServer[], connect?: typeof createRtcChannel, rollback?: (options: any) => Promise<any>, track?: typeof attachTouch, follow?: typeof attachMouse}} opts
  */
-export function kineticChild(el, { decl, engine, sound, closeSound = null, presenter, makeInput = createKineticInput, schedule, cancel, syncTest = 0, iceServers, connect = createRtcChannel, rollback = loadSession, track = attachTouch, follow = attachMouse }) {
+export function kineticChild(el, { decl, engine, sound, closeSound = null, suspendSound = () => {}, resumeSound = () => {}, presenter, makeInput = createKineticInput, schedule, cancel, syncTest = 0, iceServers, connect = createRtcChannel, rollback = loadSession, track = attachTouch, follow = attachMouse }) {
   const missing = CHILD_EXPORTS.filter((name) => engine[name] === undefined);
   if (missing.length > 0) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: its engine exports no ${missing.join(", ")}`);
   const unsounded = sound === null ? [] : SOUND_EXPORTS.filter((name) => typeof sound[name] !== "function");
@@ -93,9 +94,19 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     signal.addEventListener("abort", abort, { once: true });
   });
   let holding = false;
-  // Whether a race held for its art plays on once it is there.
+  // The mount's screen is kept behind another (`suspend`); a duel alone plays
+  // on, for its peer.
+  let away = false;
+  // What stops a race whose row plays, and whether it plays on once that ends.
+  const stopped = () => holding || away;
   let resumes = false;
   let disposed = false;
+  // What a replay would play while the screen is away.
+  const owed = new Set();
+  const onShow = (play) => {
+    if (away) owed.add(play);
+    else play();
+  };
   // The duel raced over a channel, while the row races one.
   let duel = null;
 
@@ -106,8 +117,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const screen = el.closest("[data-screen]");
   if (screen === null) throw new ProgramError(`kinetic child ${el.dataset.kinetic}: its mount sits in no [data-screen], whose touch zones it reads`);
   const touch = track(screen);
-  // The car's input is read while the row hands it over and lets the clock run.
-  const reading = () => props.input === "car" && playback === null && (duel !== null || props.clock !== "hold");
+  // The car's input is read while its screen is on show, the row hands it over
+  // and lets the clock run.
+  const reading = () => !away && props.input === "car" && playback === null && (duel !== null || props.clock !== "hold");
   const binds = (prefix) => Object.values(decl.bindings).flat().some((key) => key.startsWith(prefix));
   // The host's own controls pause a race whose row plays. One held for its art
   // is still the car's.
@@ -117,17 +129,18 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const mouse = binds(MOUSE_PREFIX) ? follow(el, { reads: () => mousing() && playing(), locks: binds(MOUSE_MOTION) }) : null;
   const car = makeInput({ element: el, bindings: decl.bindings, touch, mouse, reads: live });
   const seats = (decl.seats ?? []).map((bindings) => makeInput({ element: el, bindings, touch, reads: live }));
-  const menu = makeInput({ element: el, bindings: { ...decl.menu, pause: decl.pause }, touch });
+  const menu = makeInput({ element: el, bindings: { ...decl.menu, pause: decl.pause }, touch, reads: () => !away });
   let pressed = 0;
   for (const action of [...Object.keys(decl.menu), "pause"]) {
     menu.inputs.down.on(action, () => {
-      if (action !== "pause" && props.input !== "menu") return;
+      if (away || (action !== "pause" && props.input !== "menu")) return;
       raise("menu", { action, n: String(++pressed) });
     });
   }
   // A gamepad is read by polling: the menu's is polled every animation frame,
   // held race or none. A held race's last frame keeps its sound role
-  // hearing it, so what plays on, plays on.
+  // hearing it, so what plays on, plays on. The poll goes on while the screen
+  // is away, so a button held through the return is no new press.
   let polling = 0;
   let seen = null;
   let drawnWith = presenter.loaded;
@@ -135,12 +148,14 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   const poll = () => {
     menu.poll();
     hand();
-    if (seen !== null && !playing()) sound?.frame(seen);
-    // A held race draws no frame of its own: readiness takes a second one, and
-    // art that a presenter read since the last takes another.
-    if (frames > 0 && props.clock === "hold" && duel === null && playback === null) {
-      if (presenter.reading > 0) delete el.dataset.kineticReady;
-      else if (el.dataset.kineticReady === undefined || presenter.loaded !== drawnWith) host.seek(host.getDisplayTick());
+    if (!away) {
+      if (seen !== null && !playing()) sound?.frame(seen);
+      // A held race draws no frame of its own: readiness takes a second one, and
+      // art that a presenter read since the last takes another.
+      if (frames > 0 && props.clock === "hold" && duel === null && playback === null) {
+        if (presenter.reading > 0) delete el.dataset.kineticReady;
+        else if (el.dataset.kineticReady === undefined || presenter.loaded !== drawnWith) host.seek(host.getDisplayTick());
+      }
     }
     polling = tick(poll);
   };
@@ -168,14 +183,15 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   // Art that cannot load is the presenter's failure, which its seat throws.
   const resume = () => {
     if (duel !== null) duel.host?.start();
+    else if (stopped()) return;
     else if (resumes) host.play();
     else host.pause();
   };
   const committed = (state, hold) => {
     if (holding) return;
     if (presenter.reading > 0) {
+      if (!stopped()) resumes = host.isPlaying();
       holding = true;
-      resumes = host.isPlaying();
       hold();
       el.dataset.kineticLoading = "";
       presenter.settled().then(() => {
@@ -186,7 +202,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       return;
     }
     seen = view(state);
-    sound?.frame(seen);
+    if (!away) sound?.frame(seen);
   };
   const render = (prev, curr, alpha, frame, historical) => {
     presenter.frame({ frame, state: view(curr ?? prev), prev: view(prev), alpha, historical, levels: sound ? sound.levels() : [] });
@@ -223,8 +239,8 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       if (ticks.size) reach(ticks, tick);
     },
     onRender: render,
-    playable: () => props.clock !== "hold" && !holding,
-    steppable: () => !holding,
+    playable: () => props.clock !== "hold" && !stopped(),
+    steppable: () => !stopped(),
   });
 
   // A duel raced over a channel (pronto's kinetic-machine record): GGRS's
@@ -290,7 +306,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
           cancel: untick,
           milestones: { onLift: (row) => raise("milestone", { race: String(seed), ...row }) },
           getInput: () => {
-            if (props.input === "car") return engine.commandOf(car.poll(), props);
+            if (props.input === "car" && !away) return engine.commandOf(car.poll(), props);
             car.clear();
             return engine.commandOf({}, props);
           },
@@ -337,10 +353,10 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       onCommit: (_, frame) => {
         if (frame >= cut.from + cut.frames) {
           player.pause();
-          session.next = tick(advance);
+          session.next = tick(() => onShow(advance));
         } else if (presenter.reading > 0) {
           player.pause();
-          presenter.settled().then(() => playback === session && player.play());
+          presenter.settled().then(() => onShow(session.play));
         }
       },
       onRender: (prev, curr, alpha, frame) => {
@@ -348,6 +364,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       },
     });
     const advance = () => {
+      if (playback !== session) return;
       const index = cut === null ? 0 : cut.index + 1;
       if (index === windows.length) {
         stopReplay();
@@ -361,7 +378,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       player.loadMilestone([w.at], 0, race, engine.optionsOf(props));
       player.play();
     };
-    const session = { player, next: tick(advance) };
+    const session = { player, play: () => playback === session && player.play(), next: tick(() => onShow(advance)) };
     return session;
   };
   const stopReplay = () => {
@@ -388,7 +405,9 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
   // A browser starts sound only from a gesture, and WebKit counts a touch's
   // end as one, not its start.
   const win = el.ownerDocument.defaultView;
-  const unlock = () => sound?.resume();
+  const unlock = () => {
+    if (!away) sound?.resume();
+  };
   const GESTURES = ["keydown", "pointerdown", "pointerup", "click"];
   for (const type of GESTURES) win.addEventListener(type, unlock);
   // docs/kinetic.md "Touch": the switch an app's touch layout keys on.
@@ -422,7 +441,7 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
     if (!fresh && next.clock === was.clock) return;
     resumes = next.clock !== "hold";
     if (!resumes) host.pause();
-    else if (!holding) host.play();
+    else if (!stopped()) host.play();
   };
 
   return {
@@ -440,6 +459,34 @@ export function kineticChild(el, { decl, engine, sound, closeSound = null, prese
       const { seed } = props;
       turn(next);
       if (!hand() && next.seed !== seed) for (const input of [car, ...seats]) input.forget();
+    },
+    /** The mount's screen is kept behind another: the race and a replay wait,
+     * silent, and no key, button or mouse is read (docs/kinetic.md). */
+    suspend() {
+      if (away) return;
+      if (!stopped()) resumes = host.isPlaying();
+      away = true;
+      // Paused already or not, the host has its controls read `stopped` again.
+      host.pause();
+      if (playback?.player.isPlaying()) {
+        playback.player.pause();
+        owed.add(playback.play);
+      }
+      hand();
+      suspendSound();
+    },
+    /** The screen is back on show: what was playing, or was asked to, plays
+     * if the row still says so. */
+    resume() {
+      if (!away) return;
+      away = false;
+      resumeSound();
+      const due = [...owed];
+      owed.clear();
+      for (const play of due) play();
+      if (duel === null) resume();
+      else host.pause();
+      hand();
     },
     destroy() {
       disposed = true;
@@ -479,5 +526,5 @@ export async function loadKinetic(el, { name, decl, presenter, appBase, iceServe
   // `?synctest=N` runs the host's sync test, N frames back, as it plays.
   const syncTest = Number(new URLSearchParams(location.search).get("synctest") ?? 0);
   const seat = voiced && createSoundSeat(voiced);
-  return kineticChild(el, { decl, engine, sound: seat && seat.role, closeSound: seat && seat.close, presenter, syncTest, iceServers });
+  return kineticChild(el, { decl, engine, sound: seat && seat.role, closeSound: seat && seat.close, suspendSound: seat?.suspend, resumeSound: seat?.resume, presenter, syncTest, iceServers });
 }

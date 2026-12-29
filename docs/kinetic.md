@@ -173,11 +173,22 @@ starts a race. The mount sits in a slot region, whose row is its input:
   the host's own controls hold the race, nothing reaches the car: a frame
   stepped to gets a released stick (`engine.commandOf({}, props)`). A key
   pressed meanwhile is dropped, and one still held counts once it is pressed
-  anew; a pad is read by its position, so a button or stick still held counts
-  as the race plays. A key bound to the car keeps its browser default
+  anew; a pad's button or stick pushed meanwhile counts as the race plays, and
+  one held since before once it moves. A key bound to the car keeps its browser default
   meanwhile, so Enter presses a menu's focused button and Tab leaves the
   timeline's PAUSE. A hot-seat race (`mode: hotseat`) reads each of the actor's
   `seats` bindings.
+- **A screen kept behind another holds its race.** The shell keeps a screen it
+  leaves mounted. Until its return the race waits, a replay waits, and so does
+  one that was still loading or reading its art; the sound role's contexts are
+  suspended, and no key, button or mouse is read or kept from the screen on
+  show. On the return its region, and each one around that, reads its row
+  first, however long that takes, and that row decides: a
+  race it holds stays held, a new seed is a new race, and a timeline the
+  reader scrubbed or stepped stands where it was left.
+  An online race is the exception, since its peer races on: the session keeps
+  its clock, this seat sends a released stick, its milestones still lift, and
+  it is silent.
 
 Past the host's four functions a child's engine exports `optionsOf(props)`,
 `viewOf(state, props)` (what is drawn and heard), `commandOf(poll, props)` (a
@@ -201,9 +212,10 @@ gets the host's `mountControls`: PAUSE and PLAY, a step each way and a scrubber
 over the snapshots the host keeps. While the row says `clock: "hold"`, PLAY is
 disabled, so a game its menu paused runs again only from the row; the scrubber
 and the steps still work. While the race holds for art, PLAY and a step past
-the newest frame are disabled, and a race its player had paused stays paused
-once the art is there. Playing on, from PLAY or the row, returns to the
-newest frame first: a scrub looks back and rewrites nothing.
+the newest frame are disabled, as they are until a screen left has read its row
+again, and a race its player had paused stays paused once the art is there.
+Playing on, from PLAY or the row, returns to the newest frame first: a scrub
+looks back and rewrites nothing.
 
 ## Touch
 
@@ -275,8 +287,8 @@ the whole CSS pixels moved since the last poll, right and down positive.
   Resume). Under the lock every move is motion. Where it is refused, or the
   browser has none, a drag that goes down on the mount is the motion instead.
 - **It is read only while the race reads its car.** In a hot-seat race, under
-  `menu`, a held clock, a replay or a stage's art loading, no button or motion is taken; the
-  row turning away lets go of the buttons, drops the motion and gives the
+  `menu`, a held clock, a replay, a stage's art loading or another screen, no button or motion is taken; the
+  row turning away, or the screen being left, lets go of the buttons, drops the motion and gives the
   pointer back. The window's blur and the document going hidden let go too. A
   browser ends the lock on Escape by itself, which is no press of `pause`.
 - **Only a car that binds it has it.** A program whose `bindings` name no

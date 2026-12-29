@@ -298,6 +298,50 @@ Deno.test("a frame stepped to while the host's controls hold the race gets a rel
   }
 });
 
+Deno.test("a pad's stick or button pushed during a pause counts as the race plays, and one held since before it once it moves", () => {
+  const pads = [{ connected: true, buttons: [{ pressed: false }], axes: [0, 0] }];
+  Object.defineProperty(navigator, "getGamepads", { value: () => pads, configurable: true });
+  try {
+    const parts: [string, (down: boolean) => unknown][] = [
+      ["gamepad:axis:1:-", (down) => pads[0].axes[1] = down ? -1 : 0],
+      ["gamepad:button:0", (down) => pads[0].buttons[0].pressed = down],
+    ];
+    for (const [code, push] of parts) {
+      for (const by of ["row", "controls"]) {
+        const { child, pollMenu } = mount({ decl: { ...decl, bindings: { up: [code] } } });
+        const row = { seed: "7", laps: "1", input: "car", clock: "play" };
+        // The mount's poll and the host's loop share the queue: both run.
+        const turn = () => [1, 2, 3, 4].forEach(pollMenu);
+        const pause = () => (by === "row" ? child.update({ ...row, input: "menu", clock: "hold" }) : child.host.pause(), turn());
+        const play = () => (by === "row" ? child.update(row) : child.host.play(), turn());
+        // A frame's poll reads the pad for the next one, so the last few tell.
+        const driven = () => {
+          for (let i = 0; i < 4; i++) child.host.pump(17);
+          return child.host.getInputLog(child.host.getCurrentTick()).up;
+        };
+        child.update(row);
+        turn();
+        assertEquals(driven(), false);
+        pause();
+        push(true);
+        play();
+        assertEquals(driven(), true, `${code}, ${by}: pushed during the pause`);
+        pause();
+        play();
+        assertEquals(driven(), false, `${code}, ${by}: held since before the pause`);
+        push(false);
+        assertEquals(driven(), false);
+        push(true);
+        assertEquals(driven(), true, `${code}, ${by}: moved`);
+        push(false);
+        child.destroy();
+      }
+    }
+  } finally {
+    Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  }
+});
+
 Deno.test("between races a key and a gamepad axis are both menu presses; during one only pause is", () => {
   const inputs: ReturnType<typeof createKineticInput>[] = [];
   const { child, raised, key, pollMenu } = mount({ makeInput: recording(inputs) });
@@ -769,4 +813,243 @@ Deno.test("a host no row drives plays from its own controls", () => {
   assert(host.isPlaying());
   press("play");
   assert(!host.isPlaying());
+});
+
+// The shell keeps a screen it leaves mounted, so its race lives on behind the
+// next screen: what each of these left running played, sounded or wrote the
+// row there.
+const turning = () => {
+  const queued: FrameRequestCallback[] = [];
+  let now = 0;
+  return {
+    schedule: (fn: FrameRequestCallback) => queued.push(fn),
+    turn: (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        now += 1000 / 60 + 0.01;
+        queued.splice(0).forEach((fn) => fn(now));
+      }
+    },
+  };
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+Deno.test("a race whose screen was left while it loaded waits for the return", () => {
+  const { schedule, turn } = turning();
+  const { child } = mount({ schedule });
+  child.suspend();
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  turn(10);
+  assertEquals([child.host.isPlaying(), child.host.getCurrentTick()], [false, 0]);
+  child.resume();
+  turn(10);
+  assert(child.host.getCurrentTick() > 0);
+});
+
+Deno.test("a race held from its start is drawn again for its readiness only on show", () => {
+  const { child, el, pollMenu } = mount();
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  child.suspend();
+  const drawn = child.frames;
+  pollMenu();
+  assertEquals([child.frames, el.dataset.kineticReady], [drawn, undefined]);
+  child.resume();
+  pollMenu();
+  assertEquals(el.dataset.kineticReady, "");
+});
+
+Deno.test("a race held for art that arrives while its screen is away waits for the return", async () => {
+  let settle = () => {};
+  const presenter = { reading: 0, settled: () => new Promise<void>((resolve) => (settle = resolve)), frame() {}, destroy() {} };
+  const { schedule, turn } = turning();
+  const { child } = mount({ schedule, presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  presenter.reading = 1;
+  turn(5);
+  const at = child.host.getCurrentTick();
+  child.suspend();
+  presenter.reading = 0;
+  settle();
+  await settled();
+  turn(5);
+  assertEquals([child.host.isPlaying(), child.host.getCurrentTick()], [false, at]);
+  child.resume();
+  assert(child.host.isPlaying());
+});
+
+Deno.test("art that arrives after the return plays the race then", async () => {
+  let settle = () => {};
+  const presenter = { reading: 0, settled: () => new Promise<void>((resolve) => (settle = resolve)), frame() {}, destroy() {} };
+  const { schedule, turn } = turning();
+  const { child } = mount({ schedule, presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  presenter.reading = 1;
+  turn(5);
+  child.suspend();
+  child.resume();
+  assert(!child.host.isPlaying());
+  presenter.reading = 0;
+  settle();
+  await settled();
+  assert(child.host.isPlaying());
+});
+
+Deno.test("a race its player paused stays paused when the art a step asked for arrives behind another screen", async () => {
+  const { presenter, begin, end } = artist();
+  const { child } = mount({ presenter });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  const { press } = controlsOf(child.host);
+  press("play");
+  begin();
+  press("next");
+  child.suspend();
+  await end();
+  child.resume();
+  assert(!child.host.isPlaying());
+});
+
+Deno.test("a race held by its row stays held through a leave and a return, whenever the row held it", () => {
+  const { child } = mount();
+  const row = { seed: "7", laps: "1", input: "menu", clock: "hold" };
+  child.update(row);
+  child.suspend();
+  child.resume();
+  assert(!child.host.isPlaying(), "held before the leave");
+  child.update({ ...row, clock: "play" });
+  child.suspend();
+  child.update(row);
+  child.resume();
+  assert(!child.host.isPlaying(), "held while away");
+  child.suspend();
+  child.update({ ...row, clock: "play" });
+  assert(!child.host.isPlaying(), "the row's play waits for the return");
+  child.resume();
+  assert(child.host.isPlaying());
+});
+
+Deno.test("a timeline scrubbed before the leave stands where the reader left it", () => {
+  const { schedule, turn } = turning();
+  const { child } = mount({ schedule });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  turn(10);
+  child.host.stepBackward(3);
+  const at = child.host.getDisplayTick();
+  child.suspend();
+  child.resume();
+  turn(5);
+  assertEquals([child.host.isPlaying(), child.host.getDisplayTick()], [false, at]);
+});
+
+Deno.test("a key or a gamepad button on another screen is no press on the mount, and is left to that screen", () => {
+  const inputs: ReturnType<typeof createKineticInput>[] = [];
+  const { schedule, turn } = turning();
+  const { child, raised } = mount({ makeInput: recording(inputs), schedule });
+  const [car, menu] = [inputs[0], inputs.at(-1)!];
+  child.update({ seed: "7", laps: "1", input: "menu", clock: "hold" });
+  const press = (code: string) => {
+    const evs = [true, false].map((down) => {
+      const ev = new Event(down ? "keydown" : "keyup", { cancelable: true });
+      for (const input of [car, menu]) input.inputs._handleKeyEvent(code, down, ev);
+      return ev;
+    });
+    return evs[0].defaultPrevented;
+  };
+  const pads = [{ connected: true, buttons: [], axes: [0, -1] }];
+  child.suspend();
+  try {
+    assertEquals(["Escape", "Enter", "ArrowUp"].map(press), [false, false, false], "the next screen's own keys");
+    Object.defineProperty(navigator, "getGamepads", { value: () => pads, configurable: true });
+    turn(3);
+    assertEquals(raised, []);
+    child.resume();
+    turn(3);
+    assertEquals(raised, [], "a stick already held on the return is no press");
+  } finally {
+    Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  }
+  assert(press("Enter"), "back on show the mount's keys are its own");
+  assertEquals(raised.map((r) => r.detail.action), ["confirm"]);
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  child.suspend();
+  press("ArrowUp");
+  child.resume();
+  child.host.stepTick();
+  assertEquals(child.host.getState().ups, 0, "nor does a tap there latch into the race");
+});
+
+Deno.test("the sound is silent while the screen is away, and no gesture there starts it", () => {
+  const win = Object.assign(new EventTarget(), { CustomEvent, matchMedia: () => ({ matches: false }) });
+  const { schedule, turn } = turning();
+  const heard: string[] = [];
+  const sound = { frame: () => heard.push("frame"), props() {}, levels: () => [], resume: () => heard.push("gesture") };
+  const { child } = mount({ schedule, sound, suspendSound: () => heard.push("suspend"), resumeSound: () => heard.push("resume") }, { win });
+  child.update({ seed: "7", laps: "1", input: "car", clock: "play" });
+  turn(5);
+  heard.length = 0;
+  child.suspend();
+  turn(5);
+  win.dispatchEvent(new Event("keydown"));
+  assertEquals(heard, ["suspend"]);
+  child.resume();
+  turn(5);
+  win.dispatchEvent(new Event("keydown"));
+  assertEquals([heard[1], heard.at(-1), heard.includes("frame")], ["resume", "gesture", true]);
+});
+
+Deno.test("a replay waits for the return and then plays to its end", () => {
+  const { schedule, turn } = turning();
+  const drawn: number[] = [];
+  const presenter = { reading: 0, settled: () => Promise.resolve(), destroy() {}, frame: (f: { frame: number; cut?: unknown }) => f.cut && drawn.push(f.frame) };
+  const { child, raised } = mount({ presenter, schedule });
+  const row = { seed: "7", laps: "1", input: "menu", clock: "hold" };
+  child.update(row);
+  for (let i = 0; i < 40; i++) child.host.stepTick({ up: false });
+  const [start] = raised.filter((r) => r.type === "milestone").map((r) => r.detail);
+  const window = { at: { ...start, inputs: "" }, commands: packInputs(Array.from({ length: 20 }, () => Uint8Array.of(0)), 1), frames: 20 };
+  const replay = JSON.stringify({ windows: [window, window] });
+  child.update({ ...row, replay });
+  turn(8);
+  const at = drawn.length;
+  assert(at > 0);
+  child.suspend();
+  turn(60);
+  assertEquals(drawn.length, at, "no frame is played unseen");
+  child.resume();
+  turn(80);
+  assertEquals(raised.at(-1)!.type, "replayed");
+  child.suspend();
+  child.update({ ...row, replay: replay + " " });
+  const before = drawn.length;
+  turn(60);
+  assertEquals(drawn.length, before, "one asked for while away waits too");
+  child.resume();
+  turn(80);
+  assertEquals(raised.filter((r) => r.type === "replayed").length, 2);
+});
+
+Deno.test("a duel plays on while its screen is away, on a released stick", async () => {
+  const inputs: ReturnType<typeof createKineticInput>[] = [];
+  const calls: string[] = [];
+  let duel: { getInput: () => Cmd } | null = null;
+  const { child, key } = mount({
+    makeInput: recording(inputs),
+    engine: duelEngine,
+    iceServers: [],
+    connect: () => ({ open: Promise.resolve(), send() {}, onMessage() {}, close() {} }),
+    rollback: (options: { getInput: () => Cmd }) => {
+      duel = options;
+      return Promise.resolve({ start: () => calls.push("start"), stop: () => calls.push("stop"), dispose() {} });
+    },
+  });
+  child.update({ seed: "41", laps: "1", input: "car", clock: "play", mode: "online", seat: "0", peer: "" });
+  await settled();
+  child.suspend();
+  key(inputs[0], "ArrowUp", true);
+  assertEquals(duel!.getInput(), { up: false });
+  child.resume();
+  assertEquals(duel!.getInput(), { up: false }, "a key held since the other screen is not the car's");
+  key(inputs[0], "ArrowUp", false);
+  key(inputs[0], "ArrowUp", true);
+  assertEquals(duel!.getInput(), { up: true });
+  assertEquals(calls, ["start"], "the session is neither held nor started again");
+  child.destroy();
 });

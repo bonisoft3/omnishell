@@ -542,3 +542,49 @@ Deno.test("mouse: a car that binds no mouse key has none attached", () => {
   assertEquals(made, []);
   mount.destroy();
 });
+
+Deno.test("mouse: a mount whose screen is left lets go of the button and the lock, and reads neither until the return", () => {
+  const t = table();
+  const { mount } = child(t, bindings);
+  mount.update({ seed: "7", input: "car", clock: "play" });
+  t.down();
+  mount.host.pump(20);
+  const { angle, shots } = mount.host.getState() as State;
+  assertEquals(shots, 1, "the button is held as the screen is left");
+  mount.suspend();
+  assertEquals(t.doc.pointerLockElement, null);
+  const { count } = t.asked;
+  t.down();
+  t.move({ dx: 30, buttons: 1 });
+  assertEquals([t.asked.count, t.doc.pointerLockElement], [count, null], "a press meanwhile takes no lock");
+  mount.resume();
+  mount.host.stepTick();
+  const after = mount.host.getState() as State;
+  assertEquals([after.angle, after.shots], [angle, shots]);
+  mount.destroy();
+});
+
+Deno.test("mouse: the return takes the lock on a gesture, and only for a race that reads its car", () => {
+  for (const [active, clock, asked] of [[true, "play", 1], [false, "play", 0], [true, "hold", 0]] as const) {
+    const t = table({ active });
+    const { mount } = child(t, bindings);
+    mount.suspend();
+    mount.update({ seed: "7", input: "car", clock });
+    assertEquals(t.asked.count, 0);
+    mount.resume();
+    assertEquals(t.asked.count, asked, `gesture ${active}, clock ${clock}`);
+    mount.destroy();
+  }
+});
+
+Deno.test("mouse: a race its host's controls paused stands on the return, with the pointer free", () => {
+  const t = table();
+  const { mount } = child(t, bindings);
+  mount.update({ seed: "7", input: "car", clock: "play" });
+  mount.host.pause();
+  mount.suspend();
+  const { count } = t.asked;
+  mount.resume();
+  assertEquals([mount.host.isPlaying(), t.doc.pointerLockElement, t.asked.count], [false, null, count]);
+  mount.destroy();
+});

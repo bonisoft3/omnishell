@@ -41,3 +41,20 @@ Deno.test("kinetic-sound: closing the seat closes every context the role made", 
   await seat.close();
   assertEquals(closed, 2);
 });
+
+// A context left running behind another screen holds its last note: a car's
+// oscillators drone on at the gain of the last frame heard.
+Deno.test("kinetic-sound: suspending the seat suspends every context the role made, and resuming it plays them on", async () => {
+  const r = realm();
+  const calls: string[] = [];
+  for (const call of ["suspend", "resume"]) {
+    r.AudioContext.prototype[call] = () => {
+      calls.push(call);
+      return Promise.resolve();
+    };
+  }
+  const seat = createSoundSeat({ createSound: (make: () => unknown) => ({ a: make(), b: make() }) }, r);
+  await seat.suspend();
+  await seat.resume();
+  assertEquals(calls, ["suspend", "suspend", "resume", "resume"]);
+});

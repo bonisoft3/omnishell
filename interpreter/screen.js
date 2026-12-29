@@ -2852,6 +2852,21 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     }
   }
 
+  // Each kinetic mount's handle, which hears the screen put away and returned.
+  const races = new Map();
+  // The visit each region last bound a row in. A race returns once every region
+  // around it has read in this one: its own row decides its props, and an outer
+  // row which row that is. No region's return waits for a nested one's.
+  const boundIn = new WeakMap();
+  const returnRaces = () => {
+    if (held !== "shown") return;
+    for (const [el, race] of races) {
+      if (!screen.contains(el)) continue;
+      let around = el.closest("[data-live]");
+      while (around && boundIn.get(around) === visitEpoch) around = around.parentElement.closest("[data-live]");
+      if (!around) race.resume();
+    }
+  };
   // data-kinetic="<actor>" hosts the actor's race here (kinetic-mount.js),
   // fed the slot's data-prop-* as hatches are; a [data-kinetic-controls] of
   // the same name gets the host's own time-travel controls.
@@ -2870,10 +2885,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         let child = null;
         let pending = null;
         let stopped = false;
+        let away = held !== "shown";
         const handle = {
           ready: import("./kinetic-mount.js").then(({ loadKinetic }) => loadKinetic(el, { name, decl, presenter, appBase, iceServers: opts.iceServers })).then((loaded) => {
             if (stopped) return loaded.destroy();
             child = loaded;
+            if (away) child.suspend();
             if (pending !== null) child.update(pending);
             const controls = screen.querySelector(`[data-kinetic-controls="${name}"]`);
             if (controls !== null) cleanups.push(child.host.mountControls(controls));
@@ -2893,6 +2910,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             if (child === null) pending = next;
             else child.update(next);
           },
+          suspend() {
+            away = true;
+            child?.suspend();
+          },
+          resume() {
+            away = false;
+            child?.resume();
+          },
           destroy() {
             stopped = true;
             if (child !== null) child.destroy();
@@ -2900,6 +2925,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           },
         };
         el._prontoKinetic = handle;
+        races.set(el, handle);
         cleanups.push(() => handle.destroy());
       }
       el._prontoKinetic.update(props);
@@ -4800,6 +4826,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   // (inside a parent's template item) bind silently.
   function hydrateRegion(region, ctx, top) {
     if (insideHostDom(region, true)) throw new ProgramError("cannot hydrate a host-owned subtree");
+    boundIn.delete(region);
     ensureOwnReady(region);
     let resolveActions;
     const actionsReady = new Promise((resolve) => { resolveActions = resolve; });
@@ -5302,6 +5329,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     let reading = false;
     const refresh = async (changes) => {
       const renderPass = new Map();
+      const visit = visitEpoch;
       drawn = null;
       reading = true;
       if (first && mounted.some(chart => {
@@ -5715,6 +5743,8 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         finishOwn();
       }
       region._prontoReadReady = true;
+      boundIn.set(region, visit);
+      returnRaces();
       for (const form of formsIn(region)) {
         if (form._prontoWiring?.region === region) readyForm(form);
       }
@@ -6243,6 +6273,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       held = "paused";
       if (share.count) progress();
       for (const r of regions) r.pause();
+      for (const race of races.values()) race.suspend();
       releaseNamedReads();
       return Promise.allSettled([...mutationWrites]);
     },
