@@ -144,7 +144,11 @@ painted and no region says an outage. A nested
 region whose first read fails lets its row in standing empty and says
 `network-error`, retrying on its backoff; whichever region in outage reads
 again last puts the state back, however deep it is. A read that never answers
-thus holds neither its row nor its list's later passes. A render that throws
+thus holds neither its row nor its list's later passes. What a
+`data-on-mutation` handler reads as it starts is read for its region: the rows
+are painted without waiting for it, and a read nothing answered is the region's
+outage, retried by a pass that folds again. A refused one is an error, and is
+not retried. A render that throws
 once the store has answered is said on the console and retried on the region's
 backoff, as an outage is.
 

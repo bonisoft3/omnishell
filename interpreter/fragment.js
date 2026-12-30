@@ -699,9 +699,9 @@ export function directionOf(tag) {
 export class ProgramError extends Error {}
 export class ClientFlagsPending extends ProgramError {}
 
-/** A file the server did not answer: nothing arrived, or a server failed it,
- * as a door does mid-deploy (a 5xx). An outage rather than a program: asked
- * again, it may answer. */
+/** A file or a read the server did not answer: nothing arrived, or a server
+ * failed it, as a door does mid-deploy (a 5xx). An outage rather than a
+ * program: asked again, it may answer. */
 export class Unanswered extends Error {}
 
 // A data-order whose closed map is malformed, or whose column named an order

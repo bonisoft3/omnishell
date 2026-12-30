@@ -27,7 +27,7 @@ import {
   not,
   or,
 } from "./vendor/mecha-client.js";
-import { uuidCreateRow, ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads } from "./fragment.js";
+import { uuidCreateRow, ClientFlagsPending, canCoalesceSchemaEq, coalesceReads, columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseInnerRead, parseLimit, parseSelect, ProgramError, progressiveReadsComment, routeOf, stripProgressiveReads, takeProgressiveReads, Unanswered } from "./fragment.js";
 export { progressiveReadsComment, stripProgressiveReads, takeProgressiveReads };
 import { evaluateRole, sesAddress } from "./jessie.js";
 import { judge } from "./validate.js";
@@ -36,6 +36,9 @@ import { assetURL } from "./preloads.js";
 export { columnOrder, compareBy, embedDeps, embedTables, parseFilter, parseFilterSpec, parseLimit, parseSelect, routeOf };
 
 class UnansweredInsert extends TypeError {}
+/** For a fetch or a body read alone: either rejects with a TypeError when the
+ * line drops, and so does a mistake anywhere wider. */
+const unheard = (err) => { throw err instanceof TypeError ? new Unanswered(`nothing answered a read: ${err.message}`, { cause: err }) : err; };
 
 const HEADERS = { "Content-Type": "application/json" };
 
@@ -312,6 +315,7 @@ function createTransport(pendingSession = null) {
     const sender = currentSession();
     const address = url instanceof Request ? url.url : String(url);
     const electric = address.includes("/electric/");
+    const dropped = !electric && (init?.method ?? "GET") === "GET" ? unheard : (cause) => { throw cause; };
     const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));
     const bearer = sender?.token ? `Bearer ${sender.token}` : null;
     const sentBearer = headers.get("authorization");
@@ -333,10 +337,10 @@ function createTransport(pendingSession = null) {
         if (init?.method === "POST" && headers.has("Idempotency-Key") && cause instanceof TypeError && !init.signal?.aborted) {
           throw new UnansweredInsert(cause.message, { cause });
         }
-        throw cause;
+        dropped(cause);
       }
       requireOpen();
-      conflicted = res.status === 500 && (await res.clone().text()).includes('"code":"40001"');
+      conflicted = res.status === 500 && (await res.clone().text().catch(dropped)).includes('"code":"40001"');
       if (!conflicted || sent >= CONFLICT_SENDS) break;
       await new Promise((resolve) => setTimeout(resolve, CONFLICT_FIRST_MS * 2 ** (sent - 1)));
     }
@@ -414,8 +418,8 @@ function createTransport(pendingSession = null) {
     const { res, conflicted } = await send(url, { ...init, headers }, refreshUrl, false, identity);
     if (!res.ok) {
       const method = init?.method ?? "GET";
-      const detail = await res.text();
-      const err = new Error(`${res.status} ${method} ${url}${detail === "" ? "" : `: ${detail}`}`);
+      const detail = await (method === "GET" ? res.text().catch(unheard) : res.text());
+      const err = new (method === "GET" && res.status >= 500 ? Unanswered : Error)(`${res.status} ${method} ${url}${detail === "" ? "" : `: ${detail}`}`);
       if (method !== "GET" && (conflicted || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429))) {
         err.name = "NonRetriableError";
       }
@@ -1455,9 +1459,9 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     if ((c.toArray?.length ?? 0) > 0) return;
     if (seedFile !== undefined) {
       const url = seedUrl(seedFile);
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`seed ${table}: fetch ${url} failed with HTTP ${res.status}`);
-      const text = await res.text();
+      const res = await fetch(url).catch(unheard);
+      if (!res.ok) throw new (res.status >= 500 ? Unanswered : Error)(`seed ${table}: fetch ${url} failed with HTTP ${res.status}`);
+      const text = await res.text().catch(unheard);
       rows = text.split("\n").map((line) => line.trim()).filter(Boolean).map((line, i) => {
         try {
           return JSON.parse(line);
@@ -1953,7 +1957,8 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
           return done(reject, new ProgramError(`the stack refused a subset of ${failure.table}: ${failure.error.message}`));
         }
         if (exhausted(entry)) {
-          return done(reject, new Error(`a subset of ${failure.table} failed ${RETRY_ATTEMPTS + 1} times in a row: ${failure.error?.message ?? failure.error}`, { cause: failure.error }));
+          const { error } = failure;
+          return done(reject, new (error instanceof TypeError || error?.status >= 500 ? Unanswered : Error)(`a subset of ${failure.table} failed ${RETRY_ATTEMPTS + 1} times in a row: ${failure.error?.message ?? failure.error}`, { cause: failure.error }));
         }
         if (failure !== undefined || entry.reloading) return;
         if (view.status === "error") return done(reject, new Error(`a view of ${view.id} failed`));
@@ -2230,7 +2235,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
     for (const memo of [answered, recalled]) for (const [key, entry] of memo) if (entry.tables.has(table)) memo.delete(key);
   }
   const generations = (tables) => [...tables].map((t) => generation.get(t) ?? 0).join(",");
-  const requestRows = async (url, init) => (await request(url, init)).json();
+  const requestRows = async (url, init) => (await request(url, init)).json().catch(unheard);
   const coalescedRows = coalesceReads(requestRows, canCoalesceSchemaEq(cfg.schema, cfg.carriers));
   async function fetchServer(url) {
     const rows = await (!keepsReads || hasServedRead(url) ? requestRows(url) : coalescedRows(url));

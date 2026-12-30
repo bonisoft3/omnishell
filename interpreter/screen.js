@@ -3433,7 +3433,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     region[`_prontoMachine_${field}_invokes`]?.stop();
   };
 
-  function wireEvents(region, items, getRows, handlers, ctx) {
+  // `pass` is the region's word to its fold: whether it is `gone`, which of its
+  // runs is the latest (`run`), and what it does when what the fold reads is
+  // `lost`, and when it is `answered`.
+  function wireEvents(region, items, getRows, handlers, ctx, pass) {
     const gesture = (run) => {
       let release;
       const paused = new Promise((resolve) => { release = resolve; });
@@ -3711,13 +3714,13 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       return true;
     };
 
-    const step = async (reduce, event, depth, pause, seat, automatic = event.type === "mutation") => {
+    const step = async (reduce, event, depth, pause, seat, automatic = event.type === "mutation", world = undefined) => {
       if (held === "stopped") return;
       event = stamped(event);
       const next = await track((async () => {
         if (held === "stopped") return;
         checkSettlement(region);
-        const rows = await worldOf();
+        const rows = world ?? await worldOf();
         const items = getRows();
         if (automatic && !mutationActive()) return;
         if (event.type === "mutation" && seat) {
@@ -4741,8 +4744,11 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // write unanswered — a hand that stops halfway through a rodada. Waking
     // again terminates for the reason the flag does: a reduce that writes
     // nothing produces no mutation, so a settled one is not re-entered. A run
-    // that fails may have woken itself, so it is followed by one more run at
-    // most until the next mutation.
+    // that fails may have woken itself, so its region gets one more at most
+    // until the next mutation.
+    //
+    // Each region sharing the seat has its own rows, so each that woke is run.
+    // A run whose read was lost is its region's to repeat.
     if (rowsReduce) {
       // Keyed by the handler AND its declared world: regions sharing both are
       // one seat — two concurrent runs would each conclude from a world
@@ -4760,39 +4766,56 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           ]))
           .sort(),
       ].join("\u0000");
-      const seat = folds.get(seatKey) ?? { running: false, again: false, retried: false };
+      const seat = folds.get(seatKey) ?? { running: false, woken: new Map(), failed: new Map() };
       folds.set(seatKey, seat);
-      if (seat.running) seat.again = true;
-      else {
-        const mutEvent = region.id ? { type: "mutation", from: region.id } : { type: "mutation" };
-        const wake = () => {
-          if (held === "stopped") return;
-          seat.running = true;
-          seat.refresh = false;
-          let rejected = false;
-          return finite((pause) => step(rowsReduce, mutEvent, 0, pause, seat)
-            .catch((err) => {
-              rejected = true;
-              failed(err);
-              report(err);
-              setState("network-error");
-            })
-            .finally(async () => {
-              try {
-                if (!rejected && seat.refresh && held !== "stopped") {
-                  store.flushNotifications?.();
-                  await refreshes.get(region);
-                }
-              } finally {
-                seat.running = false;
+      const mutEvent = region.id ? { type: "mutation", from: region.id } : { type: "mutation" };
+      const wake = () => {
+        if (held === "stopped") return;
+        seat.running = true;
+        seat.refresh = false;
+        let rejected = false;
+        const epoch = documentEpoch;
+        // A row that moved to another read is folded under another seat.
+        const run = ++pass.run;
+        const superseded = () => pass.gone() || run !== pass.run;
+        return finite((pause) => worldOf()
+          .then((world) => {
+            if (superseded()) return;
+            pass.answered();
+            return step(rowsReduce, mutEvent, 0, pause, seat, true, world);
+          }, (err) => {
+            if (!(err instanceof Unanswered) || screenOpts.settleInitial) throw err;
+            // Leaving the document drops its reads, and returning folds again.
+            if (epoch === documentEpoch && !superseded()) pass.lost(err);
+          })
+          .catch((err) => {
+            rejected = true;
+            failed(err);
+            report(err);
+            setState("network-error");
+          })
+          .finally(async () => {
+            try {
+              if (!rejected && seat.refresh && held !== "stopped") {
+                store.flushNotifications?.();
+                await refreshes.get(region);
               }
-              if (!seat.again || held === "stopped" || (rejected && seat.retried)) return;
-              seat.again = false;
-              seat.retried = rejected;
-              return wake();
-            })).ready;
-        };
-        seat.again = seat.retried = false;
+            } finally {
+              seat.running = false;
+            }
+            if (rejected) seat.failed.set(pass, (seat.failed.get(pass) ?? 0) + 1);
+            else seat.failed.clear();
+            // The return to the screen wakes every region.
+            if (held !== "shown" || documentAway) return seat.woken.clear();
+            for (const [woke, run] of seat.woken) {
+              seat.woken.delete(woke);
+              if (!woke.gone() && (seat.failed.get(woke) ?? 0) < 2) return run();
+            }
+          })).ready;
+      };
+      if (seat.running) seat.woken.set(pass, wake);
+      else {
+        seat.failed.clear();
         wake();
       }
     }
@@ -5600,7 +5623,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             wireKeysOn(region);
             const nodes = fresh.map((f) => f.node);
             for (const f of fresh) if (f.tmpl._prontoHasKeys) wireKeysIn(f.node);
-            const { deliver, apply } = wireEvents(region, nodes, () => currentRows, handlers, ctx);
+            const { deliver, apply } = wireEvents(region, nodes, () => currentRows, handlers, ctx, foldPass);
             const dragName = region.dataset.handler;
             if (handlers.has(dragName) && dragging) {
               wireDrag(region, nodes, () => currentRows, lateReduce(handlers, dragName), deliver, apply);
@@ -5681,6 +5704,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             );
           }
           clearBindings(region);
+          unfolded = false;
           // The lists it held go with the row: left running, they would go on
           // painting the last row's children under the note.
           dropAll();
@@ -5716,7 +5740,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         slotCtx.row = row;
         // A singleton has affordances too, and its one row is what they act
         // on: the reduce is handed it the way a list's is handed its rows.
-        wireEvents(region, null, () => (currentRow === undefined ? [] : [currentRow]), handlers, slotCtx);
+        wireEvents(region, null, () => (currentRow === undefined ? [] : [currentRow]), handlers, slotCtx, foldPass);
         finishActions();
         bindAttributes(region, slotCtx);
         wireKeysIn(region);
@@ -5833,6 +5857,48 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       const said = outages.delete(guarded);
       if ((clears || said) && outages.size === 0 && screen.dataset.state === "network-error") setState(base);
     };
+    const readAgain = () => {
+      clearTimeout(retryTimer);
+      // Away or paused, the return is what reads again.
+      if (documentAway || held !== "shown") return;
+      retryTimer = setTimeout(guarded, retryMs);
+    };
+    // The region stands as it was drawn, and is read again on the backoff.
+    const lost = (err, says) => {
+      report(err);
+      if (says) {
+        outages.add(guarded);
+        setState("network-error");
+      }
+      readAgain();
+      retryMs = Math.min(retryMs * 2, 15000);
+    };
+    const answered = () => {
+      if (stale || unfolded) return;
+      clearTimeout(retryTimer);
+      retryMs = 2000;
+      recovered(top);
+    };
+    // What the region's fold reads is read for the region: lost, it is the
+    // region's outage until a pass folds over it, whatever its rows answer.
+    // The rows are not held for it.
+    let unfolded = false;
+    const foldPass = {
+      run: 0,
+      // A slot with no row has nothing to fold.
+      gone: () => stopped || (templates.length === 0 && currentRow === undefined),
+      lost(err) {
+        unfolded = true;
+        lost(err, true);
+      },
+      answered() {
+        if (!unfolded) return;
+        // The shell is leaving this screen, or failing to: nothing folds yet.
+        if (!mutationActive()) return readAgain();
+        unfolded = false;
+        answered();
+      },
+    };
     let restating = false;
     const guarded = (changes) => {
       if (work.size === 0) breathe?.reset();
@@ -5850,11 +5916,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             return;
           }
           stale = false;
-          retryMs = 2000;
           if (ran) {
             shown = true;
             paint?.resolve();
-            recovered(top);
+            answered();
           }
         } catch (err) {
           if (stopped) return;
@@ -5872,15 +5937,9 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             paint?.reject(err);
             throw err;
           }
-          report(err);
-          if (top || (reading && !shown)) {
-            outages.add(guarded);
-            setState("network-error");
-          }
+          lost(err, top || (reading && !shown));
           finishOwn();
           paint?.resolve();
-          retryTimer = setTimeout(guarded, retryMs);
-          retryMs = Math.min(retryMs * 2, 15000);
         }
       })());
       if (!wasRunning) refreshes.set(region, pass);
