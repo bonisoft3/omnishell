@@ -143,6 +143,31 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
   const imports: Record<string, string> = {}
   const integrities: Record<string, string> = {}
   const active = new Set<string>()
+  async function addressStyle(css: string, base: string): Promise<string> {
+    const refs: (cssTree.Url | cssTree.StringNode)[] = []
+    const ast = cssTree.parse(css, { positions: true, parseCustomProperty: true, onParseError: error => { throw error } })
+    cssTree.walk(ast, {
+      visit: 'Url', enter(node: cssTree.Url) { refs.push(node) },
+    })
+    cssTree.walk(ast, {
+      visit: 'Atrule', enter(node: cssTree.Atrule) {
+        if (node.name.toLowerCase() !== 'import' || node.prelude?.type !== 'AtrulePrelude') return
+        const first = node.prelude.children.first
+        if (first?.type === 'String') refs.push(first)
+      },
+    })
+    for (const ref of refs.sort((a, b) => b.loc!.start.offset - a.loc!.start.offset)) {
+      const value = ref.value
+      if (value.startsWith('#') || /^(?:data:|https?:|\/\/)/.test(value)) continue
+      const target = local(value, base)
+      if (!target) continue
+      const url = new URL(value, origin + base)
+      const mapped = await address(target) + url.search + url.hash
+      const replaced = ref.type === 'Url' ? `url(${JSON.stringify(mapped)})` : JSON.stringify(mapped)
+      css = css.slice(0, ref.loc!.start.offset) + replaced + css.slice(ref.loc!.end.offset)
+    }
+    return css
+  }
   async function address(name: string): Promise<string> {
     if (imports[name]) return imports[name]
     if (active.has(name)) throw new Error(`cyclic CSS dependency: ${name}`)
@@ -150,33 +175,9 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     if (!bytes) throw new Error(`undeclared asset: ${name}`)
     active.add(name)
     if (name.endsWith('.css')) {
-      let css = decoder.decode(bytes)
       // Screen CSS is installed as a style element in /shell/, not as an
       // external sheet in /shell/screens/. Other sheets retain their own base.
-      const base = name.startsWith('/shell/screens/') ? '/shell/' : name
-      const refs: (cssTree.Url | cssTree.StringNode)[] = []
-      const ast = cssTree.parse(css, { positions: true, parseCustomProperty: true, onParseError: error => { throw error } })
-      cssTree.walk(ast, {
-        visit: 'Url', enter(node: cssTree.Url) { refs.push(node) },
-      })
-      cssTree.walk(ast, {
-        visit: 'Atrule', enter(node: cssTree.Atrule) {
-          if (node.name.toLowerCase() !== 'import' || node.prelude?.type !== 'AtrulePrelude') return
-          const first = node.prelude.children.first
-          if (first?.type === 'String') refs.push(first)
-        },
-      })
-      for (const ref of refs.sort((a, b) => b.loc!.start.offset - a.loc!.start.offset)) {
-        const value = ref.value
-        if (value.startsWith('#') || /^(?:data:|https?:|\/\/)/.test(value)) continue
-        const target = local(value, base)
-        if (!target) continue
-        const url = new URL(value, origin + base)
-        const mapped = await address(target) + url.search + url.hash
-        const replaced = ref.type === 'Url' ? `url(${JSON.stringify(mapped)})` : JSON.stringify(mapped)
-        css = css.slice(0, ref.loc!.start.offset) + replaced + css.slice(ref.loc!.end.offset)
-      }
-      bytes = encoder.encode(css)
+      bytes = encoder.encode(await addressStyle(decoder.decode(bytes), name.startsWith('/shell/screens/') ? '/shell/' : name))
     }
     const hash = hex(await digest(bytes))
     const sri = `sha256-${btoa(String.fromCharCode(...await digest(bytes)))}`
@@ -274,6 +275,9 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
         node.setAttribute('integrity', integrities[target])
       }
     }
+    // The shell keeps a prerendered screen's style only where it is the
+    // addressed sheet to the letter.
+    for (const node of document.querySelectorAll('style')) node.textContent = await addressStyle(node.textContent!, base)
     // A deferred boot names its boot module and its preloads as data, which it
     // turns into elements after first paint.
     const deferred = document.querySelector('script[data-pronto-boot]')

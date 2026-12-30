@@ -85,6 +85,27 @@ Deno.test('every document that boots the runtime carries the release, a deferred
   } finally { await Deno.remove(out, { recursive: true }) }
 })
 
+// Regression: the inline style kept its authored imports, so the browser fetched
+// them by their plain names and again by address when the shell replaced it.
+Deno.test("a prerendered document's screen style is its addressed sheet, so its imports load once", async () => {
+  const out = await tree()
+  try {
+    const css = '@import url("shared/icons.css");\n@import "shared/type.css";\n.a > b::before { content: "<&"; background: url(shared/dot.svg#d) }\n'
+    await Deno.mkdir(path.join(out, 'shell/shared'))
+    for (const [name, body] of [['icons.css', 'i {}'], ['type.css', 'p {}'], ['dot.svg', '<svg/>']]) {
+      await Deno.writeTextFile(path.join(out, 'shell/shared', name), body)
+    }
+    await Deno.writeTextFile(path.join(out, 'shell/screens/regras.css'), css)
+    const file = path.join(out, 'regras/index.html')
+    await Deno.writeTextFile(file, files['regras/index.html'].replace('</head>', `<style id="screen-css-regras">${css}</style></head>`))
+    const release = await addressRelease(out)
+    const written = await Deno.readTextFile(file)
+    const sheet = await Deno.readTextFile(path.join(out, release.imports['/shell/screens/regras.css']))
+    assert.ok(sheet.includes(release.imports['/shell/shared/icons.css']))
+    assert.ok(written.includes(`<style id="screen-css-regras">${sheet}</style>`), written)
+  } finally { await Deno.remove(out, { recursive: true }) }
+})
+
 Deno.test('a release target writes its ICE servers into the terminal config it addresses', async () => {
   const out = await tree()
   try {
