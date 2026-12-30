@@ -4799,20 +4799,22 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     return { deliver, apply: applyUpdates };
   }
 
-  const ensureOwnReady = (el) => {
+  // drawn: the document already shows this region, so it stays on screen while
+  // it is read. Any other is hidden until then, its markup being unbound.
+  const ensureOwnReady = (el, drawn) => {
     if (!el._prontoOwnReady) {
       el._prontoOwnReady = new Promise((r) => {
         el._prontoOwnResolve = r;
       });
     }
-    if (served === undefined && screenOpts.fixtures !== true && !el._prontoOwnDone) {
+    if (!drawn && screenOpts.fixtures !== true && !el._prontoOwnDone) {
       el.setAttribute("data-hydrating", "");
     }
   };
   const markChildRegionsHydrating = (root, parentRegion) => {
     for (const child of rendererElements(root, "[data-live]")) {
       if (child.parentElement.closest("[data-live]") === parentRegion) {
-        ensureOwnReady(child);
+        ensureOwnReady(child, false);
       }
     }
   };
@@ -4825,10 +4827,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
   // top: only top-level regions drive the screen state machine; nested regions
   // (inside a parent's template item) bind silently.
-  function hydrateRegion(region, ctx, top) {
+  function hydrateRegion(region, ctx, top, drawn) {
     if (insideHostDom(region, true)) throw new ProgramError("cannot hydrate a host-owned subtree");
     boundIn.delete(region);
-    ensureOwnReady(region);
+    ensureOwnReady(region, drawn);
     let resolveActions;
     const actionsReady = new Promise((resolve) => { resolveActions = resolve; });
     const finishActions = () => resolveActions();
@@ -5168,7 +5170,6 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // ready. Only rows that arrive afterwards play.
     let first = true;
 
-
     // Regions nested inside an item, excluding any that sit under a deeper
     // one — those belong to that region's own pass.
     // Scoped to the item: closest() would walk past it to the enclosing
@@ -5225,7 +5226,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           return;
         }
         held?.h.stop();
-        const h = hydrateRegion(el, entry.ctx, false);
+        const h = hydrateRegion(el, entry.ctx, false, entry.drawn);
         entry.nested.set(el, {
           h,
           filter: want,
@@ -5261,7 +5262,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     // markup is one form — a row of per-label file buttons, a per-row action —
     // is not inside itself, and querySelectorAll alone would leave it unwired,
     // clicking into silence.
-    let drawn = null;
+    let standing = null;
     const stamp = (entry, tmpl) => {
       entry.presentation?.dispose();
       entry.presentation = undefined;
@@ -5273,9 +5274,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // rows on the main thread for half a second, with the page looking ready.
       let node = null;
       if (first) {
-        drawn ??= new Map([...region.children].reverse().map((child) => [child.dataset?.id, child]));
-        node = drawn.get(String(entry.ctx.row.id)) ?? null;
+        standing ??= new Map([...region.children].reverse().map((child) => [child.dataset?.id, child]));
+        node = standing.get(String(entry.ctx.row.id)) ?? null;
       }
+      entry.drawn = drawn && node !== null;
       // Adoption validates template paths except inside hatch-owned DOM.
       const canPlan = node === null || !tmpl._prontoHasHatches;
       if (node) {
@@ -5331,7 +5333,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     const refresh = async (changes) => {
       const renderPass = new Map();
       const visit = visitEpoch;
-      drawn = null;
+      standing = null;
       reading = true;
       if (first && mounted.some(chart => {
         const shape = machineShape(chart);
@@ -5607,13 +5609,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
             first = false;
             finishActions();
           };
-          const progressive = first && served === undefined && screenOpts.fixtures !== true;
+          const progressive = first && screenOpts.fixtures !== true;
           if (progressive) {
+            const stamped = toSync.filter((entry) => !entry.drawn);
             // A row's nested regions bind after it is in the document, which
             // fetches what it loads: what they have yet to bind waits.
-            for (const entry of toSync) for (const child of rendererElements(entry.node, "[data-live]")) holdUnboundLoads(child);
+            for (const entry of stamped) for (const child of rendererElements(entry.node, "[data-live]")) holdUnboundLoads(child);
             placeListNodes();
-            for (const entry of toSync) markChildRegionsHydrating(entry.node, region);
+            for (const entry of stamped) markChildRegionsHydrating(entry.node, region);
             if (top) setListState(region, rows.length);
             finishOwn();
             if (screenOpts.onHeadReady && toSync.length > 0) {
@@ -5724,14 +5727,14 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
         // measures the screen's boxes rather than `[data-hydrating] > *`'s
         // `display: none`.
         let slot = live.get(SLOT);
-        if (slot === undefined) live.set(SLOT, slot = { node: region, ctx: slotCtx, nested: new Map() });
-        if (first && served === undefined && screenOpts.fixtures !== true) {
+        if (slot === undefined) live.set(SLOT, slot = { node: region, ctx: slotCtx, drawn, nested: new Map() });
+        if (first && !drawn && screenOpts.fixtures !== true) {
           markChildRegionsHydrating(region, region);
           finishOwn();
         }
         bindHatches(region, slotCtx);
         bindKinetics(region, slotCtx);
-        if (first && served === undefined && screenOpts.fixtures !== true) {
+        if (first && !drawn && screenOpts.fixtures !== true) {
           if (screenOpts.onHeadReady && region.querySelector("[data-live]") !== null) {
             if (top && headFlushed) await headFlushed;
             else await Promise.resolve();
@@ -6042,7 +6045,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
   const pending = [];
   for (const region of rendererElements(screen, "[data-live]")) {
     if (region.parentElement.closest("[data-live]")) continue;
-    const h = hydrateRegion(region, screenCtx, true);
+    const h = hydrateRegion(region, screenCtx, true, served !== undefined);
     h.el = region;
     regions.push(h);
     pending.push(h.ready);
@@ -6221,7 +6224,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     for (const [el, from] of pairs) {
       const fresh = twin(from);
       el.replaceWith(fresh);
-      const h = hydrateRegion(fresh, screenCtx, true);
+      const h = hydrateRegion(fresh, screenCtx, true, false);
       h.el = fresh;
       regions.push(h);
       ready.push(h.ready);

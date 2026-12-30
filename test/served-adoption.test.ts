@@ -43,21 +43,24 @@ const ENTRY = `<!doctype html><html><head><title>wall</title></head><body><main 
 
 type Row = Record<string, unknown>
 
-function store(rows: Record<string, Row[]>) {
+function store(rows: Record<string, Row[]>, held: Record<string, Promise<void>> = {}) {
   const subs = new Map<string, ((changes?: unknown) => Promise<void>)[]>()
-  // Milliseconds a table's reads take, where they take any.
+  // Milliseconds a table's reads take, where they take any. `held` keeps a
+  // table's reads unanswered until its promise resolves.
   const slow: Record<string, number> = {}
   return {
     rows,
     slow,
     // A filter's equalities, the one clause these screens read with.
-    query: (table: string, _order: unknown, opts: { filter?: string } = {}) =>
-      new Promise((resolve) =>
+    query: async (table: string, _order: unknown, opts: { filter?: string } = {}) => {
+      await held[table]
+      return await new Promise((resolve) =>
         setTimeout(() => {
           const eqs = (opts.filter ?? "").split("&").filter(Boolean).map((c) => /^([^=]+)=eq\.(.*)$/.exec(c)!)
           resolve((rows[table] ?? []).filter((r) => eqs.every(([, col, v]) => String(r[col]) === v)))
         }, slow[table] ?? 0)
-      ),
+      )
+    },
     subscribe: (table: string, fn: (changes?: unknown) => Promise<void>) => {
       subs.set(table, [...(subs.get(table) ?? []), fn])
       return () => subs.set(table, (subs.get(table) ?? []).filter((f) => f !== fn))
@@ -90,8 +93,8 @@ const serveTemplate = (template: string, css = "", fresh: Files = { html: templa
 }
 
 /** The document the renderer answers for `/` from `template` and `css`, over
- * `rows`. */
-async function served(template: string, rows: Record<string, Row[]>, css = "") {
+ * `rows`; with none, the one prerendered at the release, which holds no row. */
+async function served(template: string, rows: Record<string, Row[]> | null, css = "") {
   serveTemplate(template, css)
   // As the renderers draw it, through the control properties linkedom lacks.
   controlProperties(parseHTML("").document)
@@ -101,9 +104,9 @@ async function served(template: string, rows: Record<string, Row[]>, css = "") {
     cfg: CFG,
     appBase: new URL("https://wall.test/"),
     route: ROUTE,
-    store: store(rows),
+    store: store(rows ?? {}),
     messages: {},
-    rows: true,
+    rows: rows !== null,
     origin: "https://wall.test",
     here: "/",
   })
@@ -283,6 +286,87 @@ describe("a served screen taken over by the shell", () => {
     const { document, handle } = await adopt(html, TEMPLATE, store({ note: NOTES, pin: PIN }), undefined, { html: TEMPLATE, css: "" })
     expect(document.getElementById("screen-css-wall")!.textContent).toBe("")
     handle.stop()
+  })
+})
+
+describe("a served list whose rows nest regions of their own", () => {
+  // Each card holds its author, a slot, which holds a list of its own.
+  const NESTING = TEMPLATE.replace(
+    "</a></li></template>",
+    `</a><p class="author" data-live="person" data-filter="id=eq.{kind}"><b data-text="{name}"></b><span class="tags" data-live="tag"><template data-item><i data-text="{label}"></i></template></span></p></li></template>`,
+  )
+  const ROWS = { note: NOTES, pin: PIN, person: [{ id: "a", name: "Ana" }], tag: [{ id: "t1", label: "new" }] }
+
+  const until = async (seen: () => boolean) => {
+    for (let i = 0; i < 100 && !seen(); i++) await new Promise((r) => setTimeout(r, 5))
+  }
+
+  /** The takeover, with the nested reads unanswered until released. */
+  const takeover = (html: string, rows: Record<string, Row[]>) => {
+    const release: Record<string, () => void> = {}
+    const held = Object.fromEntries(["person", "tag"].map((table) => [table, new Promise<void>((r) => (release[table] = r))]))
+    let document!: Document
+    const adopted = adopt(html, NESTING, store(rows, held), (d) => (document = d))
+    const all = (selector: string) => [...document.querySelectorAll(selector)]
+    return { release, adopted, all, ids: () => all(".cards > li").map((c) => c.getAttribute("data-id")) }
+  }
+
+  it("draws its rows ahead of their nested reads where the document held none", async () => {
+    // A prerendered document's list is empty, and its rows waited for every
+    // row's nested reads: a list answered at 3.7s was drawn at 8.6s.
+    const { release, adopted, all, ids } = takeover(await served(NESTING, null), ROWS)
+    try {
+      await until(() => ids().length > 0)
+      expect(ids()).toEqual(["n1", "n2"])
+      expect(all(".cards a").map((a) => a.textContent)).toEqual(["One", "Two"])
+      // Unread, so hidden rather than shown as its template wrote it.
+      expect(all(".author").map((a) => a.hasAttribute("data-hydrating"))).toEqual([true, true])
+      release.person()
+      await until(() => all(".author[data-hydrating]").length === 0)
+      expect(all(".author b").map((b) => b.textContent)).toEqual(["Ana", "Ana"])
+      expect(all(".author").map((a) => a.hasAttribute("data-hydrating"))).toEqual([false, false])
+      expect(all(".tags").map((t) => t.hasAttribute("data-hydrating"))).toEqual([true, true])
+    } finally {
+      release.person()
+      release.tag()
+      const { handle } = await adopted
+      await handle.settle()
+      expect(all(".tags i").map((i) => i.textContent)).toEqual(["new", "new"])
+      expect(all("[data-hydrating]")).toEqual([])
+      handle.stop()
+    }
+  })
+
+  it("keeps a row the document drew as it stands, and draws the others beside it", async () => {
+    // One drawn row held every other back for the nested reads of them all.
+    const live = { ...ROWS, note: [NOTES[0], { id: "n3", title: "Three", kind: "a", position: 3 }] }
+    const { release, adopted, all, ids } = takeover(await served(NESTING, ROWS), live)
+    const drawn = all(".cards > li")[0]
+    try {
+      await until(() => ids().includes("n3"))
+      expect(ids()).toEqual(["n1", "n3"])
+      const [kept, stamped] = all(".author")
+      expect(kept.closest("li")).toBe(drawn)
+      expect(kept.hasAttribute("data-hydrating")).toBe(false)
+      expect(kept.querySelector("b")!.textContent).toBe("Ana")
+      expect([...kept.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["new"])
+      expect(stamped.hasAttribute("data-hydrating")).toBe(true)
+      release.person()
+      await until(() => !stamped.hasAttribute("data-hydrating"))
+      // Its author is read again, and the tags under it still stand.
+      expect(kept.querySelector(".tags")!.hasAttribute("data-hydrating")).toBe(false)
+      expect([...kept.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["new"])
+      expect(stamped.querySelector("b")!.textContent).toBe("Ana")
+      expect(stamped.querySelector(".tags")!.hasAttribute("data-hydrating")).toBe(true)
+    } finally {
+      release.person()
+      release.tag()
+      const { handle } = await adopted
+      await handle.settle()
+      expect(all(".tags i").map((i) => i.textContent)).toEqual(["new", "new"])
+      expect(all("[data-hydrating]")).toEqual([])
+      handle.stop()
+    }
   })
 })
 

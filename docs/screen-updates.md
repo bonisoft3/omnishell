@@ -135,9 +135,12 @@ On a table read lazily a view is a subset still loading until its rows and its
 embeds' have arrived; the store holds its wakes until then, so the keyed loop
 never binds a row whose embed is missing ([data](data.md#a-table-read-lazily)).
 
-A row is painted once the regions nested in it have made their first
-attempt, and the screen says `populated` once its top regions' rows are and no
-region says an outage, so `populated` means what it shows is on it. A nested
+A list's first rows are painted as soon as they are read, each region nested
+in them hidden until its own row or rows are bound. A row the document already
+draws is kept, with the regions nested in it on screen while they are read. A
+row that arrives in a later pass is painted once the regions nested in it have
+made their first attempt. The screen says `populated` once its top regions' rows are
+painted and no region says an outage. A nested
 region whose first read fails lets its row in standing empty and says
 `network-error`, retrying on its backoff; whichever region in outage reads
 again last puts the state back, however deep it is. A read that never answers
