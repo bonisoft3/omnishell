@@ -5385,10 +5385,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // states holds what it served too, until the fold has stated it; one with
       // a data-empty-row has its row already, and binds it.
       const underived = async () => cfg.schema?.[table]?.durability === "tab" && (await store.query(table, null, {})).length === 0;
-      if (first && served !== undefined && stored.length === 0 && region.children.length > 0 &&
+      if (first && served !== undefined && stored.length === 0 &&
           (templates.length > 0
-            ? stored.fillsIn === true || await underived()
-            : region.dataset.emptyRow === undefined && await underived())) {
+            ? [...region.children].some((child) => child.dataset.id !== undefined) && (stored.fillsIn === true || await underived())
+            : region.children.length > 0 && region.dataset.emptyRow === undefined && await underived())) {
         if (stopped) return;
         finishOwn();
         return;

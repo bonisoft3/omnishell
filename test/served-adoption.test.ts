@@ -406,6 +406,27 @@ describe("a running screen whose template moves on", () => {
     otherHandle.stop()
   })
 
+  it("readies a form around a tab's empty list", async () => {
+    // Its template, which a slot drawn without a row leaves in place, or its
+    // empty note was taken for a row the tab had yet to derive: the list never
+    // settled, and the form stayed inert for good.
+    const form = `<form data-entity="pin" data-action="create"><input name="body">
+    <ul class="lines" data-live="line" data-empty="None yet"><template data-item><li data-text="{id}"></li></template></ul></form>`
+    const tab = { line: { durability: "tab", fields: [{ name: "id", type: "string", pk: true }] } }
+    for (const [around, rows] of [
+      [`<div data-live="pin" data-filter="id=eq.top" data-empty="">${form}</div>`, null],
+      [form, { note: NOTES, pin: PIN }],
+    ] as const) {
+      const template = TEMPLATE.replace(`<ul class="cards"`, `${around}\n  <ul class="cards"`)
+      const html = await served(template, rows)
+      const { screen, handle } = await adopt(html, template, store({ note: NOTES, pin: PIN, line: [] }), undefined, { html: template }, tab)
+      await handle.settle()
+      expect(["inert", "aria-busy", "data-form-pending"].filter((name) => screen.querySelector("form")!.hasAttribute(name))).toEqual([])
+      expect(screen.querySelector(".lines")!.textContent).toBe("None yet")
+      handle.stop()
+    }
+  })
+
   it("keeps the slot a tab's underived row has not caught up to", async () => {
     // A slot over a tab row a fold states after the mount: adopting it rowless
     // emptied what the server drew under it, until the fold ran.
