@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert"
 import { filesMoved, planRelease, wordsDropped } from "../interpreter/release-plan.js"
+import { catalogues } from "../interpreter/shell.js"
 
 const screens = [{ html: "/shell/screens/team.html", css: "/shell/screens/team.css", handlers: ["/shell/handlers/team.js"] }]
 const map = (over: Record<string, string> = {}): Record<string, string> => ({
@@ -59,4 +60,47 @@ Deno.test("what moved includes a file the new release dropped", () => {
 Deno.test("the keys a newer catalogue drops, nested ones by their dotted name", () => {
   assert.deepEqual(wordsDropped({ greet: "Olá", nav: { home: "Início", rules: "Regras" } }, { greet: "Oi", cta_try: "Experimente", nav: { home: "Início" } }), ["nav.rules"])
   assert.deepEqual(wordsDropped({ greet: "Olá" }, { greet: "Olá", cta_try: "Experimente" }), [])
+})
+
+Deno.test("catalogues unpacks precompiled ASTs directly and compiles raw strings lazily", async () => {
+  const realFetch = globalThis.fetch
+  const bodies: Record<string, unknown> = {
+    "/app/messages/en.json": {
+      plain: [{ type: 0, value: "Don''t" }],
+      binding: [{ type: 0, value: "Hello " }, { type: 1, value: "name" }],
+    },
+    "/app/messages/es.json": {
+      plain: "Hola",
+      binding: "Hola {name}",
+    },
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (!(url.pathname in bodies)) return new Response("missing", { status: 404 })
+    return new Response(JSON.stringify(bodies[url.pathname]), { status: 200 })
+  }) as typeof fetch
+  try {
+    const cat = catalogues(new URL("https://example.invalid/app/"), {
+      locales: { en: { path: "en" }, es: { path: "es" } },
+    })
+    const messages = cat.messages as Record<string, Record<string, unknown>>
+    await cat.ensure("en")
+    assert.deepEqual(messages.en, {
+      plain: "Don''t",
+      binding: [{ type: 0, value: "Hello " }, { type: 1, value: "name" }],
+    })
+    assert.throws(
+      () => cat.heard("/app/messages/en.json", JSON.stringify({ plain: "Raw {x}" })),
+      /uncompiled catalogue/,
+    )
+    await cat.ensure("es")
+    assert.deepEqual(messages.es, {
+      plain: "Hola",
+      binding: [{ type: 0, value: "Hola " }, { type: 1, value: "name" }],
+    })
+    cat.heard("/app/messages/es.json", JSON.stringify({ plain: "Adiós", binding: "Adiós {name}" }))
+    assert.equal(messages.es.plain, "Adiós")
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

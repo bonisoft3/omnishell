@@ -75,7 +75,9 @@ remain synchronous.
 A release is its entry. The door serves every file a page runs or fetches at
 its content address, `_immutable-<sha256>-<name>` beside the file, and every
 entry document carries the map from logical path to address
-(`#pronto-assets`, written by `server/release-addresses.ts`): native imports
+(`#pronto-assets`, written by `server/release-addresses.ts`, which bundles and
+code-splits JS modules into content-addressed chunks while keeping logical entry
+paths in the map): native imports
 resolve through it as an import map, and everything the terminal fetches —
 templates, stylesheets, handlers, renderers, adapters, validations,
 catalogues — through `assetURL` (`preloads.js`). The map pins the names a page requests to the release it loaded. The worker checks immutable bytes against the address on both cache hits and network fills. If the origin retires an address, the worker drops entries that name it so the next navigation can boot the repaired release.

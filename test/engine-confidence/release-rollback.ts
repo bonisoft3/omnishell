@@ -387,8 +387,8 @@ try {
 	const newMap = await manifest(newTab);
 	if (!control) {
 		assert.notEqual(
-			newMap["/omnishell/interpreter/vendor/mecha-client.js"],
-			oldMap["/omnishell/interpreter/vendor/mecha-client.js"],
+			newMap["/omnishell/interpreter/data-sync.js"],
+			oldMap["/omnishell/interpreter/data-sync.js"],
 		);
 	}
 	await count(newTab, id, 1);

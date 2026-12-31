@@ -46,7 +46,10 @@ Caddy inline-script hash file; it must be outside both trees and distinct from
 the request/result. The caller creates its parent directory. Finalization writes
 it before publishing the result; preflight does not write it. Binding fields are optional:
 `htmlSuffix` is empty or `.txt`, `iceServers` follows the existing RTCIceServer
-validation, and `frames` is a list of HTTPS frame sources. Omitted fields preserve the
+validation, `frames` is a list of HTTPS frame sources, and `precompress` is a
+boolean that writes Brotli-11 (`.br`) and Zstd-19 (`.zst`) sidecars beside
+compressible `_immutable-*` assets between 512 B and 2 MiB when smaller than the
+raw bytes. Omitted fields preserve the
 addressing implementation's defaults. Native releases may provide `nativeBridge` as a lowercase SHA-256 digest and `ed25519Pkcs8` as a base64-encoded PKCS#8 signing key. The caller keeps the exchange directory private and removes it after preparation; signing keys are not public assets.
 
 `check` validates the declaration and path relationships, returning
@@ -69,12 +72,36 @@ assets when requested. It returns:
 
 The release payload is the existing addressing result: logical-to-immutable URL
 map, screen links, rewritten entry paths, CSP script hashes and bound shell
-configuration. Declared locale catalogues are compiled to ICU ASTs before
-addressing. Literal nodes preserve escaping without reparsing; runtime loading
-unwraps them to strings for screen and chrome bindings. Development catalogues
-remain source text. Invalid prior asset digests fail finalization. The operation
-mutates a staging tree; it is **not transactional publication**. On failure the
-caller discards/rebuilds that staging tree. No deployment or activation occurs.
+configuration. Declared locale catalogues are compiled to ICU ASTs before addressing. Literal
+nodes preserve escaping without reparsing; runtime loading unwraps them to
+strings for screen and chrome bindings. Development catalogues remain source
+text. Invalid prior asset digests fail finalization.
+
+During addressing, `server/release-addresses.ts` runs `esbuild-wasm` in-process
+(`worker: false`) to bundle and code-split app entries, `hostDom` modules
+(`.js` and `.mjs`, preserving `.mjs` filenames), `/shell/engine/*`, and
+interpreter roots into shared chunks under `/omnishell/interpreter/`.
+`presenter.js` and declared `units.*.role === "presenter"` entries are bundled
+standalone (`splitting: false`) because module workers do not inherit
+`#pronto-assets`. Jessie handlers/renderers/folds/validations/engines/callbacks,
+vendored units, `ui-sdk`, `/omnishell/components/*` adapters (such as
+`wallclock.js`), and external vendor leaves stay excluded. Unbundled
+`/omnishell/interpreter/*` scripts and CSS (after `css-tree` URL rewriting) are
+minified, and legacy `vendor/messages.js` `modulepreload` hints are stripped.
+When `previous` is supplied, `retainReleases` bounds sidecar decompression to
+the verified base file's byte length and checks its SHA-256.
+
+**Alternatives not taken:** interpreter-only bundling would duplicate shared
+modules and Trusted Types policies when apps import interpreter modules
+directly; splitting `vendor/mecha-client.js` adds unwarranted complexity;
+capability splitting does not help large apps that use most capabilities;
+event-triggered deferred boot does not improve time-to-hydration; and
+precompression stays container-only because Cloudflare compresses responses at
+the edge.
+
+The operation mutates a staging tree; it is **not transactional publication**.
+On failure the caller discards/rebuilds that staging tree. No deployment or
+activation occurs.
 
 ## Distribution and ownership
 
@@ -90,7 +117,9 @@ Cloudflare continues to own `_headers`, early hints, root-entry copying and its
 other target packaging. Its suffix and ICE choices are passed as binding data.
 A distributed Pronto release adopting this caller must pin an Omnishell release
 that ships protocol version 1, together with the matching Mecha serving-metadata
-schema for newly generated container graphs. An older installation fails explicitly; there is
+schema for newly generated container graphs. Omnishell must be released before
+Pronto enables `binding.precompress`, since older `prepare.ts` rejects unknown
+binding keys. An older installation fails explicitly; there is
 no dynamic-import fallback. This branch has not published those releases.
 
 ## Shared container preparation

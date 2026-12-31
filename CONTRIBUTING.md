@@ -12,7 +12,7 @@ For changing omnishell itself. What a screen may say is
 ## Layout
 
 ```
-interpreter/       the runtime: vanilla ES modules, no build step
+interpreter/       the runtime: vanilla ES modules, no build step in development
   screen.js        the binder: regions, rows, attributes, events, the chart executor
   fragment.js      the filter/select/read grammar, locales and route addresses
   data-sync.js     the store adapter; validate.js judges a write before it lands
@@ -33,10 +33,13 @@ src/               the React library, published as @omnishell/core
 
 ## Two invariants
 
-**The interpreter has no build step.** A screen is interpreted so the file a
-reviewer signs is the file that executes, and the interpreter keeps that by
-being the same bytes in the repo and in the page. Checkers may be TypeScript —
-they never reach a reader's page — but the runtime stays vanilla ES modules.
+**The interpreter has no build step in development.** A screen is interpreted
+so the file a reviewer signs is the file that runs under `launch`, and the
+runtime stays vanilla ES modules. Releases (`server/release-addresses.ts`)
+bundle, code-split, and minify the app and interpreter ESM graph with
+`esbuild-wasm` for cold-load performance, while keeping Jessie handlers and
+adapters verbatim. Checkers may be TypeScript — they never reach a reader's
+page.
 
 **A declaration and a value are bound differently.** Most attributes are
 interpolated against the row; `REGION_ATTRS` in `screen.js` are held back

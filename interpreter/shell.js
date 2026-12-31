@@ -29,7 +29,6 @@ import { actionTrack, createEventSender, intentTrack, ownerOf, referrerOf } from
 import { startConversions } from "./conversions.js";
 import { localeAt, localeTable, ProgramError, restatedHref, routeAt, routeHref, routePattern, screenEnv, Unanswered, entryConfig } from "./fragment.js";
 import { activateScreenStyle, fetchText, forgetFiles, interpretScreen, prefetchScreen, templateHash, submitsOnChange, AssetMissing } from "./screen.js";
-import { compileCatalog } from "./vendor/messages.js";
 import { filesMoved, planRelease, wordsDropped } from "./release-plan.js";
 import { replayEarlyGestures, takeEarlyGestures } from "./early-replay.js";
 import { navFeedback } from "./nav-feedback.js";
@@ -48,6 +47,18 @@ const RELEASE_CHECK_MS = 5 * 60 * 1000;
 // A release's map as served in an entry, read without parsing the document,
 // which the policy's Trusted Types forbid on a string.
 const SERVED_MAP = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>/;
+// Mirrors src/messages.ts literal-node unwrapping so shell.js avoids a static import of ./vendor/messages.js.
+function unpackCatalog(raw) {
+  const out = {};
+  for (const [key, val] of Object.entries(raw)) {
+    out[key] = Array.isArray(val) && val.every((node) => node?.type === 0 && typeof node.value === "string")
+      ? val.map((node) => node.value).join("")
+      : val;
+  }
+  return out;
+}
+const needsCompile = (raw) => Object.values(raw).some((val) => typeof val === "string");
+
 /** The app's catalogues, keyed by tag, fetched one locale at a time: a reader
  * is in one language, and the five they are not in cost a page its first paint
  * on a slow link. `ensure` answers once the locale's file has been asked for,
@@ -61,19 +72,24 @@ const SERVED_MAP = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>
  * at the newer address, so the older cannot land after it. `dropped` names the
  * keys a newer copy no longer holds. `taken` counts what has been taken, which a
  * screen compares with what it was last written in. */
-function catalogues(appBase, i18n) {
+export function catalogues(appBase, i18n) {
   const messages = {};
   const witnessed = {};
   const said = {};
   const asked = new Map();
   const answered = new Set();
+  let compiler = null;
   let taken = 0;
   const declared = i18n?.locales ? localeTable(i18n) : {};
   const urlOf = (loc) => new URL(`messages/${loc}.json`, appBase);
   const askedAt = (pathname) => [...asked.keys()].find((l) => urlOf(l).pathname === pathname);
-  const take = (loc, text) => {
-    said[loc] = JSON.parse(text);
-    messages[loc] = compileCatalog(said[loc]);
+  const parseCatalog = (text) => {
+    const parsed = JSON.parse(text);
+    return [parsed, needsCompile(parsed)];
+  };
+  const take = (loc, text, parsed, compile = null) => {
+    said[loc] = parsed;
+    messages[loc] = compile ? compile(parsed) : unpackCatalog(parsed);
     witnessed[loc] = templateHash(text);
     taken++;
   };
@@ -82,7 +98,14 @@ function catalogues(appBase, i18n) {
     const res = await fetch(at, init);
     const text = res.ok ? await res.text() : null;
     if (assetURL(urlOf(loc)).href !== at) return load(loc, init);
-    if (text !== null) take(loc, text);
+    if (text !== null) {
+      const [parsed, raw] = parseCatalog(text);
+      if (raw && compiler === null) {
+        compiler = (await import("./vendor/messages.js")).compileCatalog;
+        if (assetURL(urlOf(loc)).href !== at) return load(loc, init);
+      }
+      take(loc, text, parsed, raw ? compiler : null);
+    }
     answered.add(loc);
   };
   const ensure = (loc) => {
@@ -111,7 +134,13 @@ function catalogues(appBase, i18n) {
     },
     heard: (pathname, text) => {
       const loc = askedAt(pathname);
-      if (loc !== undefined && answered.has(loc) && witnessed[loc] !== templateHash(text)) take(loc, text);
+      if (loc !== undefined && answered.has(loc) && witnessed[loc] !== templateHash(text)) {
+        const [parsed, raw] = parseCatalog(text);
+        if (raw && compiler === null) {
+          throw new Error(`uncompiled catalogue ${pathname} arrived without compiler loaded`);
+        }
+        take(loc, text, parsed, raw ? compiler : null);
+      }
     },
     taken: () => taken,
   };

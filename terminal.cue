@@ -115,6 +115,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			credential?: string
 		}]
 		frames?: [...string]
+		precompress?: bool
 	}
 }
 
@@ -472,7 +473,8 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		// it, so deferring it moves a first paint later by its whole chain.
 		// What stays off loads only on a path a first paint does not take:
 		// storybook.js under ?storybook, ses when a handler first runs,
-		// js-yaml for legacy YAML shell configs, morphlex when a template changes
+		// js-yaml for legacy YAML shell configs, vendor/messages.js only for
+		// uncompiled dev catalogues, morphlex when a template changes
 		// under a mounted screen, kinetic, prng and game-inputs for a kinetic
 		// child and its mount, its sound seat, the rollback session, its channel and GGRS for
 		// a duel, and the
@@ -488,6 +490,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			"vendor/openfeature.js": true
 			"feature-flags.js": true
 			"vendor/js-yaml.js":             true
+			"vendor/messages.js":            true
 			"vendor/xwing.js":               true
 			"vendor/morphlex.js":            true
 			"kinetic.js":                    true

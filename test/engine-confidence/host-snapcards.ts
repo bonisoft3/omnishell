@@ -88,7 +88,7 @@ try {
 				.imports;
 		return Object.fromEntries(
 			Object.entries(imports).filter(([key]) =>
-				key.endsWith("/vendor/mecha-client.js")
+				key.endsWith("/data-sync.js")
 			),
 		);
 	});

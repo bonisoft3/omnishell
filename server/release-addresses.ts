@@ -7,9 +7,14 @@
 // releases, and an addressed file never changes.
 //
 // The URLs keep their directory so relative imports and import.meta.url still
-// resolve against the source's base; nothing is combined, rewritten or
-// minified but a stylesheet's references to its siblings.
+// resolve against the source's base. When present, app and interpreter ESM
+// graphs are bundled and code-split together with esbuild-wasm (keeping
+// presenter.js self-contained because module workers do not inherit the page's
+// import map), standalone runtime JS and CSS are minified, and `_immutable-*`
+// files get `.br`/`.zst` sidecars when `precompress` is true.
 import * as path from 'node:path'
+import zlib from 'node:zlib'
+import * as esbuild from 'npm:esbuild-wasm@0.28.2/esm/browser.js'
 import { parseHTML } from 'npm:linkedom@0.18.15'
 import { parse } from 'npm:acorn@8.19.0'
 import { simple } from 'npm:acorn-walk@8.3.5'
@@ -27,6 +32,378 @@ const origin = 'https://release.invalid'
 const encoder = new TextEncoder()
 const digest = async (bytes: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)))
 const hex = (bytes: Uint8Array) => [...bytes].map(n => n.toString(16).padStart(2, '0')).join('')
+
+const ESBUILD_WASM = 'npm:esbuild-wasm@0.28.2'
+let esbuildReady: Promise<void> | undefined
+function ensureEsbuild(): Promise<void> {
+  esbuildReady ??= (async () => {
+    const wasmPath = import.meta.resolve(`${ESBUILD_WASM}/esbuild.wasm`)
+    const wasmBytes = await Deno.readFile(new URL(wasmPath))
+    await esbuild.initialize({ wasmModule: new WebAssembly.Module(wasmBytes), worker: false })
+  })()
+  return esbuildReady
+}
+
+const isJsModule = (name: string) => name.endsWith('.js') || name.endsWith('.mjs')
+const INTERPRETER_BASE = '/omnishell/interpreter'
+const PRESENTER_ENTRY = `${INTERPRETER_BASE}/presenter.js`
+const INTERPRETER_ENTRIES = [
+  `${INTERPRETER_BASE}/shell.js`,
+  `${INTERPRETER_BASE}/data-sync.js`,
+  `${INTERPRETER_BASE}/signin.js`,
+  `${INTERPRETER_BASE}/deferred-boot.js`,
+  `${INTERPRETER_BASE}/storybook.js`,
+  `${INTERPRETER_BASE}/kinetic-mount.js`,
+  `${INTERPRETER_BASE}/feature-flags.js`,
+  `${INTERPRETER_BASE}/chrome.js`,
+  `${INTERPRETER_BASE}/screen.js`,
+  `${INTERPRETER_BASE}/markup.js`,
+  `${INTERPRETER_BASE}/host-dom.js`,
+]
+const EXTERNAL_LEAVES = new Set([
+  `${INTERPRETER_BASE}/vendor/ses.umd.min.js`,
+  `${INTERPRETER_BASE}/vendor/js-yaml.js`,
+  `${INTERPRETER_BASE}/vendor/morphlex.js`,
+  `${INTERPRETER_BASE}/vendor/messages.js`,
+  `${INTERPRETER_BASE}/vendor/xwing.js`,
+  `${INTERPRETER_BASE}/vendor/flagd.js`,
+  `${INTERPRETER_BASE}/vendor/openfeature.js`,
+  `${INTERPRETER_BASE}/vendor/ggrs/ggrs_wasm.js`,
+])
+// Catalogues are precompiled during addressRelease, so older entries carrying
+// a static modulepreload for vendor/messages.js do not eagerly fetch it.
+const LAZY_ONLY_MODULES = new Set([
+  `${INTERPRETER_BASE}/vendor/messages.js`,
+])
+// Conditional on `secretFields: true` in terminal.cue.
+const OPTIONAL_EXTERNAL_MODULES = new Set([
+  `${INTERPRETER_BASE}/vendor/xwing.js`,
+])
+const EXCLUDED_BUNDLE_PREFIXES = [
+  '/shell/handlers/',
+  '/shell/renderers/',
+  '/shell/folds/',
+  '/shell/validations/',
+  '/shell/engines/',
+  '/shell/callbacks/',
+  '/shell/units/',
+  '/shell/vendor/',
+  '/shell/hatches/ui-sdk/',
+]
+const EXCLUDED_BUNDLE_EXACT = new Set([
+  '/shell/hatches/ui-sdk-control-runtime.js',
+  `${INTERPRETER_BASE}/early-gestures.js`,
+  PRESENTER_ENTRY,
+])
+const isExcludedFromSharedBundle = (logical: string) =>
+  (!logical.startsWith('/shell/') && !logical.startsWith(`${INTERPRETER_BASE}/`)) ||
+  EXTERNAL_LEAVES.has(logical) ||
+  EXCLUDED_BUNDLE_EXACT.has(logical) ||
+  EXCLUDED_BUNDLE_PREFIXES.some(prefix => logical.startsWith(prefix))
+const PRECOMPRESS_EXTS = new Set([
+  '.js', '.mjs', '.css', '.html', '.json', '.jsonl',
+  '.svg', '.xml', '.txt', '.wasm', '.glb', '.gltf', '.webmanifest',
+])
+const MAX_PRECOMPRESS_BYTES = 2 * 1024 * 1024
+const SIDECAR_EXTS = ['.br', '.zst'] as const
+const IMMUTABLE_NAME = /^_immutable-([a-f0-9]{64})-/
+
+function shouldMinifyStandaloneJs(name: string, emitted: Set<string>): boolean {
+  if (emitted.has(name) || !isJsModule(name)) return false
+  return name.startsWith(`${INTERPRETER_BASE}/`) && !name.startsWith(`${INTERPRETER_BASE}/vendor/`) && !name.endsWith('.min.js')
+}
+
+function makeVfsPlugin(
+  files: Map<string, Uint8Array>,
+  decoder: TextDecoder,
+  isExternal: (resolved: string) => boolean,
+): esbuild.Plugin {
+  return {
+    name: 'omnishell-vfs',
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        if (args.kind === 'entry-point') return { path: args.path, namespace: 'vfs' }
+        if (args.path.startsWith('.') || args.path.startsWith('/')) {
+          const base = args.importer ? path.posix.dirname(args.importer) : INTERPRETER_BASE
+          const resolved = args.path.startsWith('/') ? path.posix.normalize(args.path) : path.posix.normalize(path.posix.join(base, args.path))
+          if (isExternal(resolved)) return { path: resolved, external: true }
+          if (files.has(resolved)) return { path: resolved, namespace: 'vfs' }
+          return { errors: [{ text: `undeclared module ${args.path} (${resolved}) imported by ${args.importer || 'entry'}` }] }
+        }
+        return { path: args.path, external: true }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'vfs' }, (args) => ({
+        contents: rewriteTemplateDynamicImports(decoder.decode(files.get(args.path)!)),
+        loader: 'js',
+      }))
+    },
+  }
+}
+
+// esbuild-wasm cannot read directories on JS to glob template-literal dynamic
+// imports; routing them through an indirect call preserves runtime resolution.
+function rewriteTemplateDynamicImports(source: string): string {
+  const edits: { start: number; end: number; replacement: string }[] = []
+  const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+  simple(ast, {
+    ImportExpression: (node) => {
+      if (node.source.type === 'TemplateLiteral' && node.source.expressions.length > 0) {
+        edits.push({
+          start: node.start,
+          end: node.end,
+          replacement: `((s) => import(s))(${source.slice(node.source.start, node.source.end)})`,
+        })
+      }
+    },
+  })
+  if (!edits.length) return source
+  let out = source
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+  }
+  return out
+}
+
+function rewriteEntryReferences(
+  source: string,
+  logical: string,
+  entryOutputMap: Map<string, string>,
+): string {
+  const edits: { start: number; end: number; replacement: string }[] = []
+  const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+  const visit = (node: { start: number; end: number; value?: unknown } | null | undefined) => {
+    if (typeof node?.value !== 'string') return
+    const target = local(node.value, logical)
+    if (!target) return
+    const mapped = entryOutputMap.get(target)
+    if (!mapped) return
+    let next: string
+    if (node.value.startsWith('/')) {
+      next = mapped
+    } else {
+      const rel = path.posix.relative(path.posix.dirname(logical), mapped)
+      next = rel.startsWith('.') ? rel : `./${rel}`
+    }
+    edits.push({ start: node.start, end: node.end, replacement: JSON.stringify(next) })
+  }
+  simple(ast, {
+    ImportDeclaration: node => visit(node.source),
+    ExportNamedDeclaration: node => visit(node.source),
+    ExportAllDeclaration: node => visit(node.source),
+    ImportExpression: node => {
+      if (node.source.type === 'Literal') visit(node.source)
+    },
+  })
+  if (!edits.length) return source
+  let out = source
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+  }
+  return out
+}
+
+function assertNoRelocatedImportMeta(
+  outputs: esbuild.Metafile['outputs'],
+  originalFiles: Map<string, Uint8Array>,
+  entryOutputMap: Map<string, string>,
+  decoder: TextDecoder,
+): void {
+  for (const [rawOutKey, meta] of Object.entries(outputs)) {
+    const rawLogical = '/' + rawOutKey.replace(/^\/+/, '')
+    const emittedLogical = entryOutputMap.get(rawLogical) ?? rawLogical
+    const outDir = path.posix.dirname(emittedLogical)
+    for (const rawIn of Object.keys(meta.inputs)) {
+      const inLogical = rawIn.startsWith('vfs:') ? rawIn.slice(4) : rawIn
+      if (path.posix.dirname(inLogical) === outDir) continue
+      const bytes = originalFiles.get(inLogical)
+      if (!bytes) continue
+      const ast = parse(decoder.decode(bytes), { ecmaVersion: 'latest', sourceType: 'module' })
+      simple(ast, {
+        MetaProperty: (node) => {
+          if (node.meta.name === 'import' && node.property.name === 'meta') {
+            throw new Error(`cannot relocate ${inLogical} into ${emittedLogical}: module uses import.meta`)
+          }
+        },
+        ImportExpression: (node) => {
+          if (
+            node.source.type === 'TemplateLiteral' &&
+            node.source.expressions.length > 0 &&
+            node.source.quasis[0]?.value.raw.startsWith('.')
+          ) {
+            throw new Error(`cannot relocate ${inLogical} into ${emittedLogical}: module uses relative dynamic import`)
+          }
+        },
+      })
+    }
+  }
+}
+
+async function bundleReleaseScripts(
+  out: string,
+  files: Map<string, Uint8Array>,
+  entries: string[],
+  decoder: TextDecoder,
+): Promise<{ emitted: Set<string>; absorbed: Set<string> }> {
+  const emitted = new Set<string>()
+  const absorbed = new Set<string>()
+  const hasShell = files.has(`${INTERPRETER_BASE}/shell.js`)
+  const hasDataSync = files.has(`${INTERPRETER_BASE}/data-sync.js`)
+  if (!hasShell && !hasDataSync) return { emitted, absorbed }
+  if (!hasShell) throw new Error('partial interpreter tree: data-sync.js present without shell.js')
+  await ensureEsbuild()
+
+  const originalFiles = new Map(files)
+  const shellJsonBytes = files.get('/shell/shell.json')
+  const shellConfig = shellJsonBytes ? JSON.parse(decoder.decode(shellJsonBytes)) : null
+
+  // Module workers do not inherit the page import map, so presenter.js and
+  // every declared presenter unit must each be bundled standalone before page
+  // splitting removes shared dependencies from files.
+  const standalonePresenters = new Set<string>()
+  if (files.has(PRESENTER_ENTRY)) standalonePresenters.add(PRESENTER_ENTRY)
+  if (shellConfig?.units && typeof shellConfig.units === 'object') {
+    for (const unit of Object.values(shellConfig.units) as { role?: unknown; src?: unknown }[]) {
+      if (unit?.role !== 'presenter' || typeof unit?.src !== 'string') continue
+      const target = local(unit.src, '/')
+      if (target && isJsModule(target) && files.has(target)) standalonePresenters.add(target)
+    }
+  }
+  for (const presenterPath of [...standalonePresenters].sort()) {
+    const workerRes = await esbuild.build({
+      entryPoints: [presenterPath],
+      bundle: true,
+      splitting: false,
+      format: 'esm',
+      minify: true,
+      treeShaking: true,
+      metafile: true,
+      write: false,
+      plugins: [makeVfsPlugin(files, decoder, (resolved) => OPTIONAL_EXTERNAL_MODULES.has(resolved))],
+    })
+    if (workerRes.errors.length > 0) {
+      throw new Error(`presenter worker bundle failed (${presenterPath}): ${workerRes.errors.map(e => e.text).join('; ')}`)
+    }
+    if (!workerRes.outputFiles?.length) {
+      throw new Error(`presenter worker bundle emitted no output (${presenterPath})`)
+    }
+    if (!workerRes.metafile) {
+      throw new Error(`presenter worker bundle emitted no metafile (${presenterPath})`)
+    }
+    const [workerOut] = workerRes.outputFiles
+    // workerOut.path is "<stdout>" without outdir; key the relocation map off metafile.outputs.
+    const workerOutputMap = new Map(
+      Object.keys(workerRes.metafile.outputs).map(k => ['/' + k.replace(/^\/+/, ''), presenterPath]),
+    )
+    assertNoRelocatedImportMeta(workerRes.metafile.outputs, originalFiles, workerOutputMap, decoder)
+    files.set(presenterPath, workerOut.contents)
+    emitted.add(presenterPath)
+    const workerDisk = path.join(out, decodeURIComponent(presenterPath.slice(1)))
+    await Deno.mkdir(path.dirname(workerDisk), { recursive: true })
+    await Deno.writeFile(workerDisk, workerOut.contents)
+  }
+
+  const isExcludedForPage = (logical: string) => isExcludedFromSharedBundle(logical) || standalonePresenters.has(logical)
+  const entrySet = new Set<string>(INTERPRETER_ENTRIES.filter(entry => files.has(entry)))
+  const addEntry = (target: string | null) => {
+    if (target && isJsModule(target) && files.has(target) && !isExcludedForPage(target)) {
+      entrySet.add(target)
+    }
+  }
+  for (const name of entries) {
+    const html = await Deno.readTextFile(path.join(out, name))
+    const { document } = parseHTML(html)
+    const base = local(document.querySelector('base[href]')?.getAttribute('href') ?? '/' + path.posix.dirname(name) + '/', '/')!
+    for (const node of document.querySelectorAll('script[type="module"][src], script[data-pronto-boot]')) {
+      const src = node.getAttribute('src')
+      if (src) addEntry(local(src, base))
+      const boot = node.getAttribute('data-pronto-boot')
+      if (boot) addEntry(local(boot, base))
+    }
+  }
+  if (shellConfig?.hostDom && typeof shellConfig.hostDom === 'object') {
+    for (const spec of Object.values(shellConfig.hostDom) as { src?: unknown }[]) {
+      if (typeof spec?.src === 'string') addEntry(local(spec.src, '/'))
+    }
+  }
+  for (const logical of files.keys()) {
+    if (logical.startsWith('/shell/engine/')) addEntry(logical)
+  }
+
+  const diskFiles = new Set(files.keys())
+  const res = await esbuild.build({
+    entryPoints: [...entrySet].sort(),
+    bundle: true,
+    splitting: true,
+    format: 'esm',
+    minify: true,
+    treeShaking: true,
+    metafile: true,
+    write: false,
+    outdir: '/',
+    outbase: '/',
+    chunkNames: 'omnishell/interpreter/chunk-[hash]',
+    plugins: [makeVfsPlugin(files, decoder, isExcludedForPage)],
+  })
+  if (res.errors.length > 0) {
+    throw new Error(`release bundle failed: ${res.errors.map(e => e.text).join('; ')}`)
+  }
+  if (!res.outputFiles?.length) {
+    throw new Error('release bundle emitted no output')
+  }
+  if (!res.metafile) {
+    throw new Error('release bundle emitted no metafile')
+  }
+  const entryOutputMap = new Map<string, string>()
+  for (const [rawOutKey, meta] of Object.entries(res.metafile.outputs)) {
+    if (!meta.entryPoint) continue
+    const rawLogical = '/' + rawOutKey.replace(/^\/+/, '')
+    const entryLogical = meta.entryPoint.startsWith('vfs:') ? meta.entryPoint.slice(4) : meta.entryPoint
+    if (entrySet.has(entryLogical) && entryLogical !== rawLogical) entryOutputMap.set(rawLogical, entryLogical)
+  }
+  assertNoRelocatedImportMeta(res.metafile.outputs, originalFiles, entryOutputMap, decoder)
+  for (const outputFile of res.outputFiles) {
+    const rawLogical = '/' + outputFile.path.replace(/^\/+/, '')
+    const logical = entryOutputMap.get(rawLogical) ?? rawLogical
+    let contents = outputFile.contents
+    if (entryOutputMap.size > 0) {
+      const source = decoder.decode(contents)
+      const rewritten = rewriteEntryReferences(source, logical, entryOutputMap)
+      if (rewritten !== source) contents = encoder.encode(rewritten)
+    }
+    emitted.add(logical)
+    files.set(logical, contents)
+    if (diskFiles.has(logical)) {
+      await Deno.writeFile(path.join(out, decodeURIComponent(logical.slice(1))), contents)
+    }
+  }
+  for (const rawInput of Object.keys(res.metafile.inputs)) {
+    const inputPath = rawInput.startsWith('vfs:') ? rawInput.slice(4) : rawInput
+    if (!emitted.has(inputPath) && files.has(inputPath)) {
+      absorbed.add(inputPath)
+      files.delete(inputPath)
+      await Deno.remove(path.join(out, decodeURIComponent(inputPath.slice(1))))
+    }
+  }
+  return { emitted, absorbed }
+}
+
+async function writePrecompressed(diskPath: string, logicalName: string, bytes: Uint8Array): Promise<void> {
+  if (bytes.length < 512 || bytes.length > MAX_PRECOMPRESS_BYTES) return
+  const ext = path.posix.extname(logicalName).toLowerCase()
+  if (!PRECOMPRESS_EXTS.has(ext)) return
+  const isText = ext !== '.wasm' && ext !== '.glb'
+  const br = zlib.brotliCompressSync(bytes, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+      [zlib.constants.BROTLI_PARAM_MODE]: isText ? zlib.constants.BROTLI_MODE_TEXT : zlib.constants.BROTLI_MODE_GENERIC,
+    },
+  })
+  if (br.length < bytes.length) await Deno.writeFile(`${diskPath}.br`, br)
+  const zst = zlib.zstdCompressSync(bytes, {
+    params: { [zlib.constants.ZSTD_c_compressionLevel]: 19 },
+  })
+  if (zst.length < bytes.length) await Deno.writeFile(`${diskPath}.zst`, zst)
+}
 export const local = (value: string, base: string) => {
   try {
     const url = new URL(value, origin + base)
@@ -72,6 +449,8 @@ export interface AddressOptions {
   nativeBridge?: Uint8Array | string
   /** Ed25519 PKCS#8 private key bytes or CryptoKey signing `#pronto-assets`. */
   ed25519PrivateKey?: CryptoKey | Uint8Array
+  /** Write Brotli-11 (`.br`) and Zstd-19 (`.zst`) sidecars beside `_immutable-*` files. */
+  precompress?: boolean
 }
 
 /** `policy` with `frames` added to its frame-src, which it must have. */
@@ -140,6 +519,15 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     await Deno.writeFile(path.join(out, 'shell/shell.json'), bytes)
     files.set('/shell/shell.json', bytes)
   }
+  const { emitted, absorbed } = await bundleReleaseScripts(out, files, entries, decoder)
+  for (const [name, bytes] of files) {
+    if (!shouldMinifyStandaloneJs(name, emitted)) continue
+    await ensureEsbuild()
+    const transformed = await esbuild.transform(decoder.decode(bytes), { loader: 'js', minify: true })
+    const minified = encoder.encode(transformed.code)
+    files.set(name, minified)
+    await Deno.writeFile(path.join(out, decodeURIComponent(name.slice(1))), minified)
+  }
   const imports: Record<string, string> = {}
   const integrities: Record<string, string> = {}
   const active = new Set<string>()
@@ -166,7 +554,8 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
       const replaced = ref.type === 'Url' ? `url(${JSON.stringify(mapped)})` : JSON.stringify(mapped)
       css = css.slice(0, ref.loc!.start.offset) + replaced + css.slice(ref.loc!.end.offset)
     }
-    return css
+    await ensureEsbuild()
+    return (await esbuild.transform(css, { loader: 'css', minify: true })).code
   }
   async function address(name: string): Promise<string> {
     if (imports[name]) return imports[name]
@@ -184,7 +573,9 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     integrities[name] = sri
     const suffix = name.endsWith('.html') ? options.htmlSuffix ?? '' : ''
     const url = path.posix.join(path.posix.dirname(name), `_immutable-${hash}-${path.posix.basename(name)}${suffix}`)
-    await Deno.writeFile(path.join(out, decodeURIComponent(url)), bytes)
+    const diskPath = path.join(out, decodeURIComponent(url))
+    await Deno.writeFile(diskPath, bytes)
+    if (options.precompress) await writePrecompressed(diskPath, name, bytes)
     imports[name] = url
     active.delete(name)
     return url
@@ -193,7 +584,7 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
 
   const dependencies = new Map<string, string[]>()
   for (const [name, bytes] of files) {
-    if (!name.endsWith('.js')) continue
+    if (!isJsModule(name)) continue
     const deps: string[] = []
     const ast = parse(decoder.decode(bytes), { ecmaVersion: 'latest', sourceType: 'module' })
     const take = (source: { value?: unknown } | null | undefined) => {
@@ -208,6 +599,14 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
       ImportDeclaration: node => take(node.source),
       ExportNamedDeclaration: node => take(node.source),
       ExportAllDeclaration: node => take(node.source),
+      ImportExpression: node => {
+        if (name.startsWith('/shell/vendor/') || name.startsWith(`${INTERPRETER_BASE}/vendor/`)) return
+        if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') return
+        const target = local(node.source.value, name)
+        if (target !== null && !imports[target] && !OPTIONAL_EXTERNAL_MODULES.has(target)) {
+          throw new Error(`undeclared dynamic module ${node.source.value} imported by ${name}`)
+        }
+      },
     })
     dependencies.set(name, deps)
   }
@@ -258,17 +657,28 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
       return target !== null && imports[target] ? imports[target] : null
     }
     const modules = new Set<string>()
-    function closure(target: string) {
-      if (modules.has(target)) return
+    function closure(target: string, into: Set<string> = modules) {
+      if (into.has(target)) return
       if (!imports[target]) throw new Error(`undeclared entry module: ${target}`)
-      modules.add(target)
-      for (const child of dependencies.get(target) ?? []) closure(child)
+      into.add(target)
+      for (const child of dependencies.get(target) ?? []) closure(child, into)
     }
     for (const node of document.querySelectorAll('script[type="module"][src], link[href]')) {
       const attr = node.tagName === 'SCRIPT' ? 'src' : 'href'
       const target = local(node.getAttribute(attr)!, base)
-      if (target === null || !imports[target]) continue
+      if (target === null) continue
       const rel = node.getAttribute('rel')
+      if (rel === 'modulepreload' && LAZY_ONLY_MODULES.has(target)) {
+        node.remove()
+        continue
+      }
+      if (!imports[target]) {
+        if (rel === 'modulepreload') {
+          if (absorbed.has(target)) continue
+          throw new Error(`${name}: undeclared modulepreload ${node.getAttribute(attr)}`)
+        }
+        continue
+      }
       if (attr === 'src' || rel === 'modulepreload') closure(target)
       node.setAttribute(attr, imports[target])
       if ((attr === 'src' || rel === 'modulepreload') && integrities[target]) {
@@ -291,14 +701,46 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
         deferred.setAttribute('data-pronto-boot-integrity', integrities[bootTarget])
       }
       const ahead = JSON.parse(deferred.getAttribute('data-pronto-preloads') ?? '[]') as Record<string, string>[]
-      deferred.setAttribute('data-pronto-preloads', JSON.stringify(ahead.map(link => {
-        const linkTarget = link.href ? local(link.href, base) : null
-        return {
-          ...link,
-          href: resolve(link.href) ?? link.href,
-          ...(linkTarget && integrities[linkTarget] ? { integrity: integrities[linkTarget] } : {}),
+      const seenPreload = new Set<string>()
+      const preloadKey = (link: Record<string, string>, href: string) => `${link.rel ?? ''}\0${link.as ?? ''}\0${href}`
+      const nextPreloads: Record<string, string>[] = []
+      for (const link of ahead) {
+        if (link.rel !== 'modulepreload') {
+          const linkTarget = link.href ? local(link.href, base) : null
+          if (linkTarget && absorbed.has(linkTarget)) {
+            throw new Error(`${name}: non-module preload references absorbed module ${link.href}`)
+          }
+          const href = resolve(link.href) ?? link.href
+          const key = preloadKey(link, href)
+          if (seenPreload.has(key)) continue
+          seenPreload.add(key)
+          nextPreloads.push({
+            ...link,
+            href,
+            ...(linkTarget && integrities[linkTarget] ? { integrity: integrities[linkTarget] } : {}),
+          })
+          continue
         }
-      })))
+        const linkTarget = link.href ? local(link.href, base) : null
+        if (linkTarget && (LAZY_ONLY_MODULES.has(linkTarget) || absorbed.has(linkTarget))) continue
+        if (!linkTarget || !imports[linkTarget]) {
+          throw new Error(`${name}: undeclared modulepreload ${link.href}`)
+        }
+        const deps = new Set<string>()
+        closure(linkTarget, deps)
+        for (const target of deps) {
+          const href = imports[target]
+          const key = preloadKey(link, href)
+          if (seenPreload.has(key)) continue
+          seenPreload.add(key)
+          nextPreloads.push({
+            ...link,
+            href,
+            ...(integrities[target] ? { integrity: integrities[target] } : {}),
+          })
+        }
+      }
+      deferred.setAttribute('data-pronto-preloads', JSON.stringify(nextPreloads))
     } else {
       // Header modulepreloads can resolve dependencies before the map exists;
       // native modulepreloads after the map preserve both identity and scheduling.
@@ -348,15 +790,48 @@ export async function retainReleases(out: string, previous: string): Promise<Set
   separateAssetDirectories(out, previous)
   const directories = new Set<string>()
   async function retain(dir: string) {
-    for await (const entry of Deno.readDir(path.join(previous, dir))) {
+    const entries: Deno.DirEntry[] = []
+    for await (const entry of Deno.readDir(path.join(previous, dir))) entries.push(entry)
+    const fileNames = new Set(entries.filter(e => e.isFile).map(e => e.name))
+    const isSiblingSidecar = (fileName: string) =>
+      SIDECAR_EXTS.some(ext => {
+        if (!fileName.endsWith(ext)) return false
+        const base = fileName.slice(0, -ext.length)
+        return IMMUTABLE_NAME.test(base) && fileNames.has(base)
+      })
+    for (const entry of entries) {
       const name = path.join(dir, entry.name)
       if (entry.isDirectory) await retain(name)
-      else if (entry.isFile && entry.name.startsWith('_immutable-')) {
-        const expected = /^_immutable-([a-f0-9]{64})-/.exec(entry.name)?.[1]
+      else if (entry.isFile && entry.name.startsWith('_immutable-') && !isSiblingSidecar(entry.name)) {
+        const expected = IMMUTABLE_NAME.exec(entry.name)?.[1]
         const bytes = await Deno.readFile(path.join(previous, name))
         if (hex(await digest(bytes)) !== expected) throw new Error(`retained asset identity mismatch: ${name}`)
         await Deno.mkdir(path.join(out, dir), { recursive: true })
         await Deno.writeFile(path.join(out, name), bytes)
+        for (const ext of SIDECAR_EXTS) {
+          const sidecarName = entry.name + ext
+          if (!fileNames.has(sidecarName)) continue
+          const target = path.join(out, name + ext)
+          try {
+            await Deno.lstat(target)
+            continue
+          } catch (error) {
+            if (!(error instanceof Deno.errors.NotFound)) throw error
+          }
+          const compressed = await Deno.readFile(path.join(previous, name + ext))
+          let decoded: Uint8Array
+          try {
+            decoded = ext === '.br'
+              ? zlib.brotliDecompressSync(compressed, { maxOutputLength: bytes.length })
+              : zlib.zstdDecompressSync(compressed, { maxOutputLength: bytes.length })
+          } catch {
+            throw new Error(`retained compressed asset identity mismatch: ${name}${ext}`)
+          }
+          if (decoded.length !== bytes.length || hex(await digest(decoded)) !== expected) {
+            throw new Error(`retained compressed asset identity mismatch: ${name}${ext}`)
+          }
+          await Deno.writeFile(target, compressed)
+        }
         directories.add('/' + dir.split(path.sep).filter(Boolean).map(encodeURIComponent).join('/'))
       }
     }

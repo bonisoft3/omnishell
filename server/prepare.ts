@@ -28,7 +28,7 @@ export function preparationRequest(value: unknown) {
     separateAssetDirectories(tree, scripts)
     if (previous) separateAssetDirectories(previous, scripts)
   }
-  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8', 'documents'])
+  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8', 'precompress', 'documents'])
   let documents
   if (binding.documents !== undefined) {
     const { origin, declare } = record(binding.documents, ['origin', 'declare'])
@@ -52,6 +52,10 @@ export function preparationRequest(value: unknown) {
   if (binding.ed25519Pkcs8 !== undefined) {
     if (typeof binding.ed25519Pkcs8 !== 'string' || !binding.ed25519Pkcs8) throw new Error('ed25519Pkcs8 must be a base64 key')
     options.ed25519PrivateKey = Uint8Array.from(atob(binding.ed25519Pkcs8.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
+  }
+  if (binding.precompress !== undefined) {
+    if (typeof binding.precompress !== 'boolean') throw new Error('precompress must be a boolean')
+    options.precompress = binding.precompress
   }
   return { tree, previous, scripts, options, documents, operation: input.operation }
 }

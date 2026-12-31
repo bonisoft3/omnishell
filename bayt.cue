@@ -62,11 +62,11 @@ _smokeCmd: {
 	}).out
 	"cache-server": (deno.#cmd & {
 		priority: -1
-		do:       "deno cache --config server/deno.json --lock server/deno.lock --frozen server/prepare.ts server/parallel.ts"
+		do:       "deno cache --config server/deno.json --lock server/deno.lock --frozen server/prepare.ts server/parallel.ts server/release-addresses_test.ts"
 	}).out
 	"builtin": {
 		shell: "sh"
-		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read \(_smokes)'"
+		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && deno test --config server/deno.json --lock server/deno.lock --frozen --cached-only --no-check --allow-read --allow-write server/release-addresses_test.ts && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read \(_smokes)'"
 	}
 }
 

@@ -868,7 +868,7 @@ describe("release draft recovery", () => {
         let release!: () => void
         const gate = new Promise<void>(resolve => { release = resolve })
         // The shell has not started while the reader types.
-        await page.route("**/_immutable-*-shell.js", async route => { await gate; await route.continue() })
+        await page.route("**/_immutable-*-boot.js", async route => { await gate; await route.continue() })
         await page.goto(server.base, { waitUntil: "commit" })
         await page.locator('input[name="draft"]').fill("guest draft")
         await page.locator('input[name="draft"]').blur()

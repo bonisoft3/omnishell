@@ -56,7 +56,8 @@ application code only declares screens and derives writes.
 | Every document, with its type | [docs/index.md](docs/index.md) |
 
 The interpreter is loaded by `interpreter/shell.js` at runtime. It is plain ES
-modules and takes no build step.
+modules with no build step in development; releases bundle, code-split, and
+minify the app and interpreter ESM graph in `server/release-addresses.ts`.
 
 ### The command line
 
