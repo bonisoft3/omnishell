@@ -3589,9 +3589,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       return u.op;
     };
     /** Answers false when a refusal ended the batch, so a caller knows the
-     * writes after it were never made: they concluded from a premise the store
-     * has withdrawn. Answered rather than held, because a click and a drag can
-     * be inside this at once and a flag between them is one they would share. */
+     * shared writes after it were never made: they concluded from a premise the
+     * store has withdrawn. Answered rather than held, because a click and a drag
+     * can be inside this at once and a flag between them is one they would
+     * share. */
     const submitMutation = async (promise, active) => {
       if (!active) return await promise;
       mutationWrites.add(promise);
@@ -3605,19 +3606,25 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       // and finding it after half the batch has landed is worse than not
       // writing at all.
       const ops = updates.map(opOf);
-      let at = 0;
-      while (at < updates.length) {
+      const entityOf = (u) => u.entity ?? region.dataset.live;
+      // A tab's or a device's rows wait for no server: held behind a shared
+      // write, they land up to its acceptance window late, over what the
+      // person did since.
+      const local = (u) => ["tab", "device"].includes(cfg.schema?.[entityOf(u)]?.durability);
+      const order = updates.map((_, i) => i);
+      const queue = [...order.filter((i) => local(updates[i])), ...order.filter((i) => !local(updates[i]))];
+      let refusedAt = Infinity;
+      let next = 0;
+      while (next < queue.length) {
         if (active && !active()) return false;
+        const at = queue[next++];
+        if (at > refusedAt) continue;
         const u = updates[at];
-        const entity = u.entity ?? region.dataset.live;
+        const entity = entityOf(u);
         const op = ops[at];
         const id = u.id;
-        let upto = at + 1;
-        while (
-          upto < updates.length && ops[upto] === op &&
-          (updates[upto].entity ?? region.dataset.live) === entity
-        ) upto += 1;
-        const run = updates.slice(at, upto);
+        const run = [u];
+        while (queue[next] === at + run.length && ops[queue[next]] === op && entityOf(updates[queue[next]]) === entity) run.push(updates[queue[next++]]);
         try {
           if (op === "put") {
             await submitMutation(store.write(entity, run.map((x) => ({ key: x.id, row: x.row, ...(x.absent === undefined ? {} : { absent: x.absent }) })), (err) => deliver(entity, id, err), applied), active);
@@ -3636,12 +3643,12 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           // is the caller's to report.
           if (err?.name !== "NonRetriableError") throw err;
           deliver(entity, id, err);
-          return false;
+          refusedAt = at;
+          continue;
         }
         dirty.add(entity);
-        at = upto;
       }
-      return true;
+      return refusedAt === Infinity;
     };
 
     // `acknowledge` hears each effect's acknowledgement; by default every

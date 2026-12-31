@@ -954,6 +954,76 @@ reduce;`));
   },
 });
 
+// A quick second entry was lost: the update that emptied the form waited for
+// the first entry's acceptance and landed on what was typed since.
+Deno.test({
+  name: "a fold's tab and device updates do not wait for its shared ones, and outlast their refusal",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("./vendor/ses.umd.min.js");
+    const { interpretScreen } = await import("./screen.js");
+    const schema = { note_item: { durability: "live" }, log: { durability: "live" }, draft: { durability: "tab" }, choice: { durability: "device" } };
+    const handler = `const reduce = ({ event }) => ({ updates: event.type !== "click" ? [] : [
+  { op: "patch", id: "a", row: { position: 1 } },
+  { op: "put", entity: "draft", id: "form", row: { text: "" } },
+  { op: "put", entity: "log", id: "l", row: { of: "a" } },
+  { op: "put", entity: "choice", id: "c", row: { on: true } },
+  { op: "put", entity: "draft", id: "note", row: { text: "undo" } },
+] });
+reduce;`;
+    for (const refused of [false, true]) {
+      const { document, Event, store, calls } = boot();
+      let answer;
+      const asked = new Promise((resolve) => {
+        store.update = () => {
+          resolve();
+          return new Promise((yes, no) => { answer = refused ? () => no(refusal()) : yes; });
+        };
+      });
+      withHandler(handler);
+      const mount = document.getElementById("shell");
+      await interpretScreen(mount, "http://localhost:8080/keep/", ROUTE, store, {}, { schema });
+      mount.querySelector(".items").dispatchEvent(new Event("click"));
+      await asked;
+      const landed = () => calls.rows.map(({ table, row }) => `${table}/${row.id}`).join(" ");
+      assert(landed() === "draft/form choice/c draft/note", `browser rows land in their order while the first shared write is unanswered, got ${landed()}`);
+      answer();
+      await tick(40);
+      assert(landed() === `draft/form choice/c draft/note${refused ? "" : " log/l"}`, `refused ${refused}: the next shared write follows only an accepted one, got ${landed()}`);
+    }
+  },
+});
+
+Deno.test({
+  name: "shared updates a tab one stood between stay two writes, and its refusal holds back the later",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await import("./vendor/ses.umd.min.js");
+    const { interpretScreen } = await import("./screen.js");
+    // One batch keeps only a row's last patch, so the two must not be joined.
+    const handler = `const reduce = ({ event }) => ({ updates: event.type !== "click" ? [] : [
+  { op: "patch", id: "a", row: { position: 1 } },
+  { op: "put", entity: "draft", id: "form", row: { text: "" } },
+  { op: "patch", id: "a", row: { title: "t" } },
+] });
+reduce;`;
+    for (const refused of [false, true]) {
+      const { document, Event, store } = boot();
+      const batches = [];
+      store.patch = async (_table, edits) => { batches.push(edits.map((e) => Object.keys(e.changes).join()).join("+")); };
+      if (refused) store.put = async () => { throw refusal(); };
+      const mount = document.getElementById("shell");
+      withHandler(handler);
+      await interpretScreen(mount, "http://localhost:8080/keep/", ROUTE, store, {}, { schema: { note_item: { durability: "live" }, draft: { durability: "tab" } } });
+      mount.querySelector(".items").dispatchEvent(new Event("click"));
+      await tick(40);
+      assert(batches.join(" ") === (refused ? "position" : "position title"), `refused ${refused}: got ${JSON.stringify(batches)}`);
+    }
+  },
+});
+
 Deno.test({
   name: "a refused drag does not vanish as network-error",
   sanitizeOps: false,

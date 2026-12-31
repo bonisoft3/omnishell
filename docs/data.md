@@ -386,8 +386,9 @@ still arbitrate concurrent writes.
 - A machine on the region drawing a `refused` arrow hears it first and the fold
   does not. With no fold, a form reveals its `.store-error` and the screen goes
   `validation-error` or `network-error`.
-- A refusal inside the window ends the batch and the chain, whose later steps
-  concluded from a withdrawn premise; a late one arrives after both finished.
+- A refusal inside the window ends the batch's shared writes and the chain,
+  whose later steps concluded from a withdrawn premise; a late one arrives after
+  both finished. The batch's `tab` and `device` writes went first and stay.
   `id` names the first row of the refused run.
 
 It is an event because clicks, draws, delays and mutations are events the

@@ -217,16 +217,19 @@ Minting a fresh key is a form's job (`data-action="create"`), at the boundary
 where randomness exists.
 
 Consecutive updates of the same op against the same collection go down as one
-store call, so a fold stating a thousand rows costs one write. Order within the
-array is kept. Within a single `updates` return, patch/put each `(entity, id)`
-at most once: the store keeps only the last update per row in a batch, so two
-separate `patch` objects for the same row overwrite each other instead of
+store call, so a fold stating a thousand rows costs one write. Updates of `tab`
+and `device` collections land first, at once; shared ones follow, each waiting
+for the one before it. Order within each kind is kept. Within a single
+`updates` return, patch/put each `(entity, id)` at most once: the store keeps
+only the last update per row in a batch, so two separate `patch` objects for the same row overwrite each other instead of
 merging — combine all field changes for a row into one `patch` or `put` object.
 
 The chain is [capped](docs/data.md#the-step-after); exceeding the cap throws
-`handler chain did not settle`. One refused write **aborts the remaining
-updates in that batch** — the writes after it concluded from a premise the
-store just withdrew.
+`handler chain did not settle`. One refused write **aborts the shared updates
+after it in that batch** — they concluded from a premise the store just
+withdrew. `tab` and `device` updates have landed by then and stay: a fold that
+cleared a form or left a note for a write hears `refused`, takes its own rows
+back where they no longer hold, and names what was refused.
 
 **What it may not have**
 
