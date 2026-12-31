@@ -163,3 +163,66 @@ Deno.test({ name: "untyped forms keep empty string and invalid required selects 
     invalid.done()
   }
 } })
+
+Deno.test({ name: "only plain Enter in a send textarea activates its submit button", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const m = await mount(`<form data-entity="item" data-action="create">
+    <textarea name="note" enterkeyhint="send"></textarea><button type="submit">Send</button>
+  </form>`)
+  try {
+    const field = m.document.querySelector("textarea")!
+    const form = m.document.querySelector("form")!
+    Object.defineProperty(field, "form", { value: form })
+    let sends = 0
+    let visible = false
+    form.querySelector("button")!.checkVisibility = () => visible
+    form.querySelector("button")!.addEventListener("click", () => sends++)
+    const enter = (props = {}) => {
+      const e = new m.document.defaultView!.Event("keydown", { bubbles: true, cancelable: true })
+      field.dispatchEvent(Object.assign(e, { key: "Enter", ...props }))
+      return e.defaultPrevented
+    }
+    field.value = "  "
+    enter()
+    field.value = "hello"
+    for (const props of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }, { key: "a" }]) {
+      expect(enter(props)).toBe(false)
+    }
+    expect(enter()).toBe(false)
+    visible = true
+    enter({ repeat: true })
+    form.setAttribute("data-submitting", "")
+    enter()
+    form.removeAttribute("data-submitting")
+    expect(sends).toBe(0)
+    expect(enter()).toBe(true)
+    field.removeAttribute("enterkeyhint")
+    expect(enter()).toBe(false)
+    expect(sends).toBe(1)
+  } finally {
+    m.done()
+  }
+} })
+
+Deno.test({ name: "inline attachments submit only the files left after a drop and removal", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const m = await mount(`<form data-entity="item" data-action="create">
+    <input type="file" multiple name="attachments" data-upload="inline">
+    <div data-file-list></div>
+    <button type="submit">Send</button>
+  </form>`)
+  try {
+    const form = m.document.querySelector("form")!
+    const Event = m.document.defaultView!.Event
+    const drop = new Event("drop", { bubbles: true, cancelable: true })
+    const files = [new File(["Hi"], "notes.txt"), new File(["discard"], "discard.txt")]
+    form.dispatchEvent(Object.assign(drop, { dataTransfer: { types: ["Files"], files } }))
+    expect(drop.defaultPrevented).toBe(true)
+    form.querySelector<HTMLButtonElement>('[aria-label="Remove discard.txt"]')!.click()
+    await m.submit()
+    expect(JSON.parse(String(m.writes[0].attachments))).toEqual([{ name: "notes.txt", data: "SGk=" }])
+    form.dispatchEvent(new Event("reset"))
+    await Promise.resolve()
+    expect(form.querySelector("[data-file-list]")!.textContent).toBe("")
+  } finally {
+    m.done()
+  }
+} })

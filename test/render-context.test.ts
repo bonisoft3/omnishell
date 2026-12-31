@@ -170,3 +170,17 @@ describe("overlapping render ownership", () => {
     expect(running).toBe(0)
   })
 })
+
+it("allows embedded raster previews only as image sources", () => {
+  const { document } = parseHTML("<html><body><div></div></body></html>")
+  const target = document.querySelector("div")!
+  const png = "data:image/png;base64,iVBORw0KGgo="
+  buildNodes([
+    { tag: "img", attrs: { src: png } },
+    { tag: "img", attrs: { src: "data:image/svg+xml;base64,AA==" } },
+    { tag: "img", attrs: { src: "data:image/png;base64,AA==#x" } },
+    { tag: "a", attrs: { href: png } },
+  ], target)
+  expect([...target.querySelectorAll("img")].map(img => img.getAttribute("src"))).toEqual([png, null, null])
+  expect(target.querySelector("a")!.hasAttribute("href")).toBe(false)
+})

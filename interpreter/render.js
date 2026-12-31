@@ -103,6 +103,7 @@ const STROKE_PAINT = /^(?:#[0-9a-fA-F]{6}|url\(#[A-Za-z_][A-Za-z0-9_.-]*\))$/;
 const URL_ATTRS = new Set(["href", "src", "cite"]);
 // A CSV download carries bytes without granting a navigable document or a
 // second MIME interpretation. Its payload is encodeURIComponent output.
+const RASTER_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const CSV_DOWNLOAD = /^data:text\/csv;charset=utf-8,(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-Fa-f]{2})*$/;
 
 function checkAttr(tag, name, svg) {
@@ -216,7 +217,8 @@ function toNode(document, node, depth = 0, inSvg = false, gradients = null) {
     }
     if (URL_ATTRS.has(name)) {
       const csv = !svg && tag === "a" && name === "href" && attrs.download !== undefined && attrs.download !== null && CSV_DOWNLOAD.test(String(value));
-      const url = csv ? String(value) : safeUrl(value);
+      const raster = !svg && tag === "img" && name === "src" && typeof value === "string" && value.length <= 2800000 && RASTER_IMAGE.test(value);
+      const url = csv || raster ? String(value) : safeUrl(value);
       if (url === null) continue;
       el.setAttribute(name, url);
       continue;

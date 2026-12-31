@@ -3085,6 +3085,65 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     return () => encoded;
   }
 
+  function wireInlineFiles(form, picker) {
+    const list = form.querySelector("[data-file-list]");
+    const doc = form.ownerDocument;
+    let files = [];
+    function render(error = "") {
+      list.replaceChildren();
+      for (const file of files) {
+        const remove = doc.createElement("button");
+        remove.type = "button";
+        remove.textContent = file.name + " ×";
+        remove.setAttribute("aria-label", "Remove " + file.name);
+        remove.addEventListener("click", () => {
+          files = files.filter(f => f !== file);
+          render();
+          picker.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
+        });
+        list.append(remove);
+      }
+      if (error) list.append(error);
+    }
+    function add(incoming) {
+      const next = files.concat(incoming);
+      if (next.length > 4 || next.some(f => !f.size || f.name.length > 160 || /[\x00-\x1f\x7f]/.test(f.name)) ||
+        next.reduce((sum, f) => sum + f.size, 0) > 2097152) {
+        render("Nothing added. Choose up to 4 nonempty files, 2 MiB total, with names up to 160 characters.");
+        return;
+      }
+      files = next;
+      render();
+    }
+    picker.addEventListener("change", () => {
+      add([...picker.files]);
+      picker.value = "";
+    });
+    form.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      form.dataset.dragging = "";
+    });
+    form.addEventListener("dragleave", e => {
+      if (!form.contains(e.relatedTarget)) delete form.dataset.dragging;
+    });
+    form.addEventListener("drop", e => {
+      delete form.dataset.dragging;
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      add([...e.dataTransfer.files]);
+      picker.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true }));
+    });
+    form.addEventListener("reset", e => queueMicrotask(() => {
+      if (e.defaultPrevented) return;
+      files = [];
+      render();
+    }));
+    return async () => files.length ? JSON.stringify(await Promise.all(files.map(async file => ({
+      name: file.name, data: new Uint8Array(await file.arrayBuffer()).toBase64(),
+    })))) : "";
+  }
+
   function wireForm(form, rowId, getCtx = () => ({ params, row: {} }), region) {
     // Once per form, and everything it acts on is read at the gesture: what
     // it declares, which a newer template may change, and the row and region
@@ -3095,7 +3154,19 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
       return;
     }
     form._prontoForm = true;
+    form.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      const field = event.target;
+      if (!field.matches('textarea[enterkeyhint="send"]') || field.form !== form || field.readOnly) return;
+      const send = form.querySelector('button[type="submit"]');
+      if (!send || !send.checkVisibility({ visibilityProperty: true })) return;
+      event.preventDefault();
+      if (!event.repeat && field.value.trim() && !form.hasAttribute("data-submitting")) send.click();
+    });
     const wiring = () => form._prontoWiring;
+    const inline = form.querySelector('input[type="file"][data-upload="inline"]');
+    const inlineFiles = inline && wireInlineFiles(form, inline);
     const picker = form.querySelector("input[data-image-file]");
     const image = picker && wireImageFile(form, picker);
     for (const trigger of rendererElements(form, "button[data-file-choose]")) {
@@ -3148,7 +3219,10 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
           out[input.name] = input.dataset.fileCaption;
         } else if (input.type === "checkbox") out[input.name] = input.checked;
         else if (SDK_VALUE_BINDINGS.get(input.localName) === "checked") out[input.name] = input.checked;
-        else if (input.type === "file" && input.dataset.upload !== undefined) {
+        else if (input === inline) {
+          const payload = await inlineFiles();
+          if (payload) out[input.name] = payload;
+        } else if (input.type === "file" && input.dataset.upload !== undefined) {
           // The blob goes to the store's object bucket first; the mutation
           // carries only the resulting key under the input's name. An empty
           // optional file input contributes no value (required-ness was
