@@ -16,6 +16,7 @@
 // advisory design findings at major/minor — tap targets below the AAA size,
 // focus-order nits — and a gate that fails on advice is muted within a week,
 // focusing the criticals on real visual defects.
+import { screenMatrix } from "./test/generated-fuel.ts"
 import type { Browser, Cookie } from "npm:playwright@1.65.1"
 import { optionalSegment } from "./interpreter/fragment.js"
 import { checkInteractiveOverlap } from "./src/lint/playwright/checks/interactive-overlap.ts"
@@ -992,7 +993,8 @@ export async function measureVisualState(page: any, floors: Record<string, numbe
 
 export { armCLS }
 
-async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): Promise<number> {
+async function main(appDir: string, viewportSpec?: string): Promise<number> {
+  const viewports = parseViewports(viewportSpec)
   const lanes = visualLanes(Deno.env.get("VISUAL_LANES"))
   // Lazily, because playwright touches the environment at module scope and
   // --self-test must stay runnable with no permissions.
@@ -1103,6 +1105,11 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
         (s) => s.startsWith(":") && !optionalSegment(s) && params.get(route.path)?.[s.slice(1)] === undefined,
       ),
   )
+
+  const widths = viewports.map(v => v.width)
+  const required = !viewportSpec || viewportSpec === "default" ? [KNOWN_VIEWPORTS.phone.width, KNOWN_VIEWPORTS.laptop.width] : widths
+  const matrix = screenMatrix(live.map(route => route.path), widths, required)
+  console.error(`check-visual: ${matrix.reduce((n, row) => n + row.size, 0)}/${live.length * widths.length} route/viewport pairs`)
 
   const lintRoute = async (browser: Browser, viewport: Viewport, route: Route, out: Finding[]) => {
     const url = fillRoute(route.path, params.get(route.path) ?? {})
@@ -1395,7 +1402,7 @@ async function main(appDir: string, viewports: Viewport[] = DEFAULT_VIEWPORTS): 
   try {
     for (const viewport of viewports) {
       // Publish in route order even when lanes finish out of order.
-      const jobs = live.map((route) => ({ route, out: [] as Finding[] }))
+      const jobs = live.filter((_, i) => matrix[i].has(viewport.width)).map((route) => ({ route, out: [] as Finding[] }))
       let next = 0
       const lane = async () => {
         for (;;) {
@@ -1608,6 +1615,5 @@ if (import.meta.main) {
     Deno.exit(1)
   }
 
-  const viewports = parseViewports(viewportSpec)
-  Deno.exit(await main(appDir, viewports))
+  Deno.exit(await main(appDir, viewportSpec))
 }

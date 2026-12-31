@@ -287,6 +287,7 @@ _runtimeTree: [
 	"src/**",
 	"test/storybook-injector.ts",
 	"test/canonical.ts",
+	"test/generated-fuel.ts",
 	"check-visual.ts",
 	"load-shell.ts",
 	"base-url.ts",

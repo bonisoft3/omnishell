@@ -46,6 +46,7 @@
 // exit 1 when any finding above the advisory band is reported.
 
 import fc from "npm:fast-check@4.11.0";
+import { batterySeed, generatedFuel, handlerDraws } from "./test/generated-fuel.ts";
 import { machineInputs, machineWitnesses } from "./machine-battery-inputs.ts";
 import { celEnv, isCelError, parse as parseCel, plan as planCel } from "npm:@bufbuild/cel@0.5.0";
 import { sharedInputs, type PropertyFor } from "./battery-inputs.ts";
@@ -1059,7 +1060,8 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       let outputs = seat.outputs ?? stated?.filter((t) => t !== seat.table);
       if (outputs === undefined) {
         try {
-          outputs = await writesElsewhere(source, seat, rowsOf, drawn, shell.endowments?.[path] ?? []);
+          // Discover obligations independently of the exploration budget.
+          outputs = await writesElsewhere(source, seat, rowsOf, { ...drawn, numRuns: RUNS }, shell.endowments?.[path] ?? []);
         } catch {
           // A module that does not load is the handler run's finding.
           continue;
@@ -1072,7 +1074,12 @@ export async function checkApp(appDir: URL, options: BatteryOptions = {}): Promi
       const compared = outputs.filter((t) => !read.has(t));
       const fedBack = outputs.filter((t) => read.has(t) && entities[t] !== undefined);
       if (compared.length === 0 && fedBack.length === 0) continue;
-      const run = await exerciseMutation(path, source, { ...seat, outputs: compared }, rowsOf, drawn, shell.endowments?.[path] ?? [], fedBack);
+      const compare = (numRuns: number) => exerciseMutation(
+        path, source, { ...seat, outputs: compared }, rowsOf, { ...drawn, numRuns }, shell.endowments?.[path] ?? [], fedBack,
+      );
+      let run = await compare(drawn.numRuns);
+      // An effect or continuation can consume the entire sample without one comparison.
+      if (!run.error && !run.compared && drawn.numRuns < RUNS) run = await compare(RUNS);
       exercised.push(run);
       if (run.error === undefined && run.compared < run.runs) {
         findings.push({ severity: "advisory", path, message: `fold: on ${seat.table}'s mutation ${run.compared} of ${run.runs} drawn histories were compared; in the rest it returned an effect or a continuation, or did not come to rest` });
@@ -1642,7 +1649,9 @@ export async function run(args: string[]): Promise<void> {
     console.error("usage: check-battery.ts <appDir> | --self-test");
     Deno.exit(1);
   }
-  const { findings, exercised } = await checkApp(new URL(`${appDir.replace(/\/*$/, "")}/`, `file://${Deno.cwd()}/`));
+  const draws = handlerDraws(RUNS, generatedFuel("OMNISHELL_GENERATED_FUEL"), batterySeed());
+  console.error(`check-battery: ${draws.numRuns}/${RUNS} draws per property, seed ${draws.seed}`);
+  const { findings, exercised } = await checkApp(new URL(`${appDir.replace(/\/*$/, "")}/`, `file://${Deno.cwd()}/`), draws);
   console.log(JSON.stringify(findings, null, 2));
   // What was covered, module by module, not just what was wrong: an app whose
   // handlers all survive prints the same empty findings as one whose modules

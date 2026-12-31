@@ -64,7 +64,7 @@ export function createKineticHost(options) {
     throw new RangeError(`createKineticHost: invalid historyLimit ${historyLimit}`);
   }
 
-  // Sync test (GGPO's SyncTestSession): after every tick, roll back this many
+  // Sync test (GGPO's SyncTestSession): at each selected tick, roll back this many
   // frames, load that snapshot, re-simulate the logged commands, and hold
   // each frame's checksum to the forward run's. Off at 0.
   const syncFrames = options.syncTest ?? 0;
@@ -126,7 +126,7 @@ export function createKineticHost(options) {
    * frame whose re-simulation the forward run disagrees with. */
   function syncTest(tick) {
     const from = tick - syncFrames;
-    if (!snapshots.has(from)) return;
+    if (!snapshots.has(from) || (options.syncTestAt && !options.syncTestAt(tick))) return;
     let state = engine.loadState(snapshots.get(from));
     for (let t = from + 1; t <= tick; t++) {
       state = engine.advanceFrame(state, inputLog.get(t));

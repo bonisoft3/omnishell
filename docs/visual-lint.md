@@ -18,6 +18,12 @@ runs the shared checks in [`src/lint/playwright/checks/`](../src/lint/playwright
 plus a placeholder scan of its own. Findings are `{severity, path, message}`,
 and only `critical` fails the verb.
 
+`SCREEN_GENERATED_FUEL` budgets additional route and viewport pairs.
+Zero keeps phone and laptop on every resolved route and all sizes on the
+first route. A positive integer adds that many pairs across the suite,
+ranked by `BATTERY_SEED`. Increasing the budget preserves earlier pairs.
+Unset or `max` covers the full matrix. Custom viewport lists and `--viewports=all` run in full.
+
 `VISUAL_LANES` sets the positive integer limit on live pages (default four).
 Use one when competing pages overload a shared test backend. This changes
 scheduling only: routes, viewports, assertions and readiness deadlines stay

@@ -35,3 +35,18 @@ Deno.test("sync test: a window the history cannot hold is refused", () => {
 Deno.test("sync test: the checksum reads a state, not the order its keys were built in", () => {
   assertEquals(checksum(canonical({ a: 1, b: [{ y: 2, x: 1 }] })), checksum(canonical({ b: [{ x: 1, y: 2 }], a: 1 })));
 });
+
+Deno.test("sync test: selected endpoints replay entire windows including intervening ticks", () => {
+  const visits: number[] = [];
+  const engine = {
+    ...counter,
+    advanceFrame: (s: Parameters<typeof counter.advanceFrame>[0], c: { by?: number }) => {
+      visits.push(s.tick + 1);
+      return counter.advanceFrame(s, c);
+    },
+  };
+  const host = createKineticHost({ engine, syncTest: 3, syncTestAt: (tick: number) => tick === 3 || tick === 5 });
+  for (let i = 0; i < 5; i++) host.stepTick({ by: i });
+  assertEquals(visits, [1, 2, 3, 1, 2, 3, 4, 5, 3, 4, 5]);
+  assertEquals(host.getState().n, 10);
+});

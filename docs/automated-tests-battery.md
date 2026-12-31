@@ -30,8 +30,7 @@ answer by their `col=eq.value` clauses, bound as the region's filter binds
 them. Renderers and adapters take no state and event to draw,
 so they are only loaded, by `check handlers`. The suite is the battery,
 `omnishell check battery` at `test`. Where [visual lint](visual-lint.md) measures
-a rendered page, the battery runs an app's modules themselves, hundreds of times
-each, with no page at all.
+a rendered page, the battery runs the app's modules without a page.
 
 `check-battery.ts` runs every handler and validation module an app declares
 against inputs its own schema admits, and holds three properties over every
@@ -92,6 +91,13 @@ runtime an app's are.
 
 ## Fuel
 
+**Generated inputs.** `OMNISHELL_GENERATED_FUEL` sets the number of
+additional draws per property after one mandatory draw. Unset and `max`
+use all 100 draws. The seed comes from `BATTERY_SEED`, then `GITHUB_SHA`,
+then zero. Examples and guard witnesses remain in the battery. Mutation
+output discovery always uses the full budget. A sampled mutation with no
+comparable history gets a full run and reports how many reached comparison.
+
 A wall-clock timeout is not deterministic: a test that waits 2 s fails under CI
 load and stalls on an infinite cycle. Two meters replace it, and these are
 their units.
@@ -99,8 +105,7 @@ their units.
 **Jessie steps** (`instrument.ts`, spent by `check-battery.ts`). Every loop
 head and function entry is one step; a call into a frozen intrinsic is one step
 whatever it costs, so a module can still buy wall-clock time it spends no fuel
-for. The budget is 1,000,000 steps per call (`FUEL`) over 100 seeded draws per
-call site (`RUNS`, `SEED` 0); over budget throws
+for. The budget is 1,000,000 steps per call (`FUEL`). Going over budget throws
 `Jessie fuel limit exceeded (<budget> steps)`. The budget answers "did this
 finish", not "was it quick", so it is sized to clear the dearest correct module
 in the tree — a chess referee naming every legal move and asking mate of each

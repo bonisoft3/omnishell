@@ -62,7 +62,9 @@ Why the link is Endo's and happens at build time is
 ## Sync test
 
 GGPO's SyncTestSession, inside one host: `createKineticHost({syncTest: N})`
-re-checks rollback invariance on every tick instead of trusting it. After
+checks every complete rollback window by default. A test can pass
+`syncTestAt: tick => boolean` to select window endpoints. Every forward tick
+still commits its snapshot and checksum. After
 committing tick $T$ it loads the snapshot at $T-N$, re-simulates the logged
 commands $c_{T-N+1} \dots c_T$, and holds each re-simulated frame's checksum
 to the forward run's: `checksum(canonical(saveState(s)))`, where `canonical`
@@ -137,7 +139,7 @@ carries that state.
 - A branch or a rollback never crosses a lifted milestone: a frame at or
   before one is the row's, and simulating it again throws.
 
-Apex Run's `tests/milestones.test.ts` lifts its recorded runs and loads each
+Apex Run's `tests/sync.test.ts` lifts its recorded runs and loads each
 milestone back to the forward run's checksum; omnishell's
 `test/kinetic_milestones.test.ts` holds two peers over a lossy channel to
 the same rows.

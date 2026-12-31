@@ -377,3 +377,26 @@ Deno.test("input witnesses include the guard's example value", () => {
   const input = machineWitnesses({ table: "otp", durability: "tab", fields: [] }, site).next().value;
   assert.deepEqual(input?.event, { type: "input", from: "code", value: "148x" });
 });
+
+Deno.test("a sample ending in a continuation cannot hide every mutation comparison", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/shell/handlers`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/shell/home.html`,
+      '<main data-live="item" data-on-mutation="count" data-mutation-writes="summary"></main>');
+    await Deno.writeTextFile(`${dir}/shell/handlers/count.js`, `({ context }) =>
+      context.items.length ? { updates: [], then: { type: "later" } } : { updates: [] }`);
+    const entity = { durability: "device", fields: [{ name: "id", type: "text", pk: true }] };
+    await Deno.writeTextFile(`${dir}/shell/shell.json`, JSON.stringify({
+      schema: { item: entity, summary: entity },
+      routes: [{ screen: "home", files: { html: "shell/home.html", handlers: ["shell/handlers/count.js"] } }],
+    }));
+    const checked = await checkApp(new URL(`file://${dir}/`), { numRuns: 1, seed: 0 });
+    const fold = checked.exercised.find((r) => r.role === "fold");
+    assert.equal(fold?.error, undefined);
+    assert.equal(fold?.runs, 100);
+    assert.ok(fold.compared && fold.compared > 0);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

@@ -599,7 +599,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 			// launch stack a person is using.
 			verb: "integrate"
 			cmds: [(#BkidCheck & {runner: "ci-visual"}).out]
-			note: "DOM checks over every route at two viewports, run in a container beside the app; only critical findings fail"
+			note: "DOM checks over every route with a viewport budget, run in a container beside the app; only critical findings fail"
 		}
 		let deterministicUnit = {files: [], seeded: false, env: []}
 
@@ -634,11 +634,11 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		checks: battery: {
 			// Source, a compartment and the emitted schema are the whole of
 			// what it needs — no cluster, no page — but every handler and
-			// validation module is run hundreds of times over, so it answers
+			// validation module is exercised on generated inputs, so it answers
 			// at the verb that admits work rather than at the one whose
 			// promise is that it does none.
 			verb: "test"
-			unit: deterministicUnit
+			unit: {files: [], seeded: true, env: ["OMNISHELL_GENERATED_FUEL"]}
 			cmds: [T.surface._command["check battery"]]
 			note: "every handler and validation module the app declares survives inputs drawn from its own schema: confined, within its fuel budget, deterministic, and mutating nothing it was handed"
 		}
