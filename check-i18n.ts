@@ -152,6 +152,10 @@ export async function checkApp(appDir: URL): Promise<{ findings: Finding[] }> {
   const files: Record<string, string> = {};
   for (const route of routes) {
     try {
+      if (route.hatches?.includes("native_components")) {
+        const ownership = "shell/hatches/native/ownership.json";
+        files[ownership] ??= await Deno.readTextFile(new URL(ownership, appDir));
+      }
       files[route.files.html] = await Deno.readTextFile(new URL(route.files.html, appDir));
       files[route.files.css] = await Deno.readTextFile(new URL(route.files.css, appDir));
     } catch (err) {

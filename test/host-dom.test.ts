@@ -43,3 +43,22 @@ Deno.test("invalid callback fails acquisition before any mount", async () => {
   }}), Error, "callback function");
   assertEquals(mounted, false);
 });
+
+Deno.test("a compiled registry mounts only the current screen and tears it down in reverse", async () => {
+  const events: string[] = [];
+  const control = (name: string) => ({
+    module: { default: () => { events.push(name); return () => events.push("-" + name); } },
+  });
+  const src = "shell/hatches/native/_immutable-abc-components.js";
+  const modules = { [src]: { nativeScreens: {
+    home: { first: control("first"), second: control("second") },
+    away: { other: control("other") },
+  } } };
+  const open = (screen: string) => hostDomScreen({ screen, hatches: ["native_components"] }, APP,
+    { native_components: { src, note: "controls" } }, { hostDomModules: modules });
+  const route = await open("home");
+  route.start({} as HTMLElement, {});
+  route.stop();
+  assertEquals(events, ["first", "second", "-second", "-first"]);
+  await assertRejects(() => open("missing"), Error, "Missing compiled controls");
+});

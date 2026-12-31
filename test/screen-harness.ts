@@ -208,6 +208,7 @@ export async function appCollections(appDir: URL): Promise<string[]> {
 /** A route's own files, keyed by the paths the route names them by. */
 export async function appFiles(appDir: URL, route: Route): Promise<Record<string, string>> {
   const paths = [
+    ...(route.hatches?.includes("native_components") ? ["shell/hatches/native/ownership.json"] : []),
     ...(route.files.shared ?? []),
     route.files.html,
     route.files.css,

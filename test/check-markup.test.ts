@@ -47,7 +47,14 @@ Deno.test("markup host-DOM ownership requires manifest declaration and selection
   try {
     await Deno.mkdir(new URL("shell/screens/", app), { recursive: true });
     await Deno.writeTextFile(new URL("shell/screens/print.html", app), '<button data-host-dom="checkout">Pay</button>');
+    await Deno.mkdir(new URL("shell/hatches/native/", app), { recursive: true });
+    await Deno.writeTextFile(new URL("shell/hatches/native/ownership.json", app), JSON.stringify({
+      print: { checkout: {} }, other: { foreign: {} },
+    }));
+    const native = { native_components: { src: "shell/hatches/native/components.js", note: "Controls" } };
     for (const [hostDom, routes, accepted] of [
+      [native, [{ screen: "print", path: "/", hatches: ["native_components"] }], true],
+      [native, [{ screen: "print", path: "/", hatches: ["native_components"] }, { screen: "print", path: "/other" }], false],
       [{ checkout: { src: "shell/hatches/checkout.js", note: "Payment controls" } }, [{ path: "/print", screen: "print", hatches: ["checkout"] }], true],
       [{}, [{ path: "/print", screen: "print", hatches: ["checkout"] }], false],
       [{ checkout: {} }, [{ path: "/print", screen: "print" }], false],

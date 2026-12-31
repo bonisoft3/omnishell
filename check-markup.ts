@@ -416,6 +416,9 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     paths.set(route.screen, route.files.html);
   }
 
+  const ownership: Record<string, NonNullable<Shell["hostDom"]>> = shell.hostDom?.native_components
+    ? JSON.parse(await Deno.readTextFile(new URL("shell/hatches/native/ownership.json", appDir)))
+    : {};
   const units = shell.units ?? {};
   const sites: HatchSite[] = [];
   const links = Object.keys(shell.conversions?.links ?? {});
@@ -425,8 +428,14 @@ export async function checkApp(appDir: URL): Promise<Checked> {
     const selectedHostDom = new Set(Object.keys(shell.hostDom ?? {}).filter(hatch =>
       screenRoutes.length > 0 && screenRoutes.every(route => route.hatches?.includes(hatch))));
     const hatches = new Set(screenRoutes.flatMap(route => route.hatches ?? []));
+    const controls = hatches.has("native_components") ? ownership[name] : undefined;
+    if (selectedHostDom.has("native_components") && !controls) throw Error("Missing compiled controls for " + name);
+    for (const owner of Object.keys(controls ?? {})) {
+      if (selectedHostDom.has("native_components")) selectedHostDom.add(owner);
+      hatches.add(owner);
+    }
     const commands = [...hatches].flatMap(hatch =>
-      (shell.hostDom?.[hatch]?.dom?.effects?.commands ?? []).map(command => ({ ...command, hatch })));
+      ((controls?.[hatch] ?? shell.hostDom?.[hatch])?.dom?.effects?.commands ?? []).map(command => ({ ...command, hatch })));
     const html = await Deno.readTextFile(new URL(path, appDir));
     const conversion = conversionLinkLint(html, links);
     for (const why of conversion.findings) findings.push({ severity: "error", path, message: why });

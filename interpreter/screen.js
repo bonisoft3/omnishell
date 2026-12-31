@@ -2293,7 +2293,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
     let pause;
     while ((pause = breathe?.())) await withSignal(pause, opts.signal);
   };
-  const hostDom = await hostDomScreen(route, appBase, opts.hostDom ?? {}, opts);
+  const hostDom = await hostDomScreen(route, appBase, opts.hostDom ?? {}, { ...opts, readAsset: url => screenFile(url, document) });
   const files = [new URL(route.files.html, appBase), new URL(route.files.css, appBase)];
   const [html, css] = await withSignal(Promise.all(files.map(url => screenFile(url, document))), opts.signal);
   const styleId = `screen-css-${route.screen}`;

@@ -157,7 +157,13 @@ export async function runStorybookBatteryForApp(
   const stripGuest = offersSignin(shellCfg);
   const stripEnabled = (shellCfg.routes ?? []).every((r) => r.nav !== undefined) &&
     hasStrip(shellCfg, null, stripGuest);
-  const screens = new Map(routes.map(route => [route.screen, route.files]));
+  // The source-only battery exercises machine bridges before native controls are compiled.
+  const screens = new Map(routes.map(route => [
+    route.screen,
+    route.hatches?.includes("native_components")
+      ? { ...route.files, html: `shell/screens/${route.screen}.html` }
+      : route.files,
+  ] as const));
   const designPath = join(appDir, "shell/design.css");
   const designCss = await Deno.stat(designPath).then(() => Deno.readTextFile(designPath), (e) => {
     if (e instanceof Deno.errors.NotFound) return null;

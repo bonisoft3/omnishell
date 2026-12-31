@@ -9,12 +9,14 @@ import { scriptURL } from "./script-url.js";
 // over as `hostDomModules`, by src: a dynamic import of a path would go to a
 // network the page does not have. Given the map, every hatch must be in it.
 /**
- * @param {{hatches?: string[]}} route
+ * @typedef {{default: (screen: HTMLElement, environment: {signal: AbortSignal, callbacks: Record<string, Function>}) => Function, callbacks?: Record<string, string>}} Hatch
+ * @typedef {{nativeScreens: Record<string, Record<string, {module: Hatch, dom?: object}>>}} Registry
+ * @param {{screen?: string, hatches?: string[]}} route
  * @param {string} appBase
  * @param {Record<string, unknown>} declarations
- * @param {{fixtures?: boolean, mountHostDom?: boolean, hostDomModules?: Record<string, {default: (screen: HTMLElement, environment: {signal: AbortSignal, callbacks: Record<string, Function>}) => Function, callbacks?: Record<string, string>}>}} [options]
+ * @param {{fixtures?: boolean, mountHostDom?: boolean, hostDomModules?: Record<string, Hatch | Registry>, readAsset?: (url: URL) => Promise<string>}} [options]
  */
-export async function hostDomScreen(route, appBase, declarations, { fixtures = false, mountHostDom = !fixtures, hostDomModules } = {}) {
+export async function hostDomScreen(route, appBase, declarations, { fixtures = false, mountHostDom = !fixtures, hostDomModules, readAsset } = {}) {
   const names = route.hatches ?? [];
   if (new Set(names).size !== names.length) throw new Error("screen repeats a host-DOM hatch");
   const entries = names.map((name) => {
@@ -30,7 +32,29 @@ export async function hostDomScreen(route, appBase, declarations, { fixtures = f
     if (!Object.hasOwn(hostDomModules, src)) throw new Error(`host-DOM hatch ${src} is not compiled into this page`);
     return hostDomModules[src];
   };
-  const modules = mountHostDom ? await Promise.all(entries.map(load)) : [];
+  const selected = Object.fromEntries(names.map(name => [name, declarations[name]]));
+  // Rendering a document needs ownership without evaluating browser modules.
+  const loaded = mountHostDom ? await Promise.all(entries.map(load)) : [];
+  if (!mountHostDom && selected.native_components) {
+    const entry = entries[names.indexOf("native_components")];
+    if (hostDomModules) loaded.push(await load(entry));
+    else {
+      if (!readAsset) throw Error("Missing native ownership reader");
+      loaded.push({ nativeScreens: JSON.parse(await readAsset(new URL("ownership.json", entry.url))) });
+    }
+  }
+  const modules = loaded.flatMap(module => {
+    if (!("nativeScreens" in module)) {
+      if (!mountHostDom) throw Error("Missing native ownership registry");
+      return [module];
+    }
+    if (!Object.hasOwn(module.nativeScreens, route.screen)) throw Error("Missing compiled controls for " + route.screen);
+    return Object.entries(module.nativeScreens[route.screen]).flatMap(([name, control]) => {
+      if (Object.hasOwn(selected, name)) throw Error("Duplicate control owner: " + name);
+      selected[name] = {dom: control.dom};
+      return mountHostDom ? [control.module] : [];
+    });
+  });
   for (const module of modules) {
     if (typeof module.default !== "function") throw new TypeError("host-DOM hatch must export a mount function");
   }
@@ -52,7 +76,6 @@ export async function hostDomScreen(route, appBase, declarations, { fixtures = f
     }
     if (errors.length) throw new AggregateError(errors, "host-DOM cleanup failed");
   };
-  const selected = Object.fromEntries(names.map(name => [name, declarations[name]]));
   return {
     prepare: (screen, options) => prepareHostDomOwnership(screen, selected, options),
     stop,
