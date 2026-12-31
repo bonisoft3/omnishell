@@ -30,6 +30,10 @@ Deno.test("screen budgets preserve routes, widths and the smaller plan", () => {
   assert.deepEqual(plan(Infinity), paths.map(() => new Set(widths)));
   assert.deepEqual(screenMatrix(paths, widths, widths, 0, ""), plan(Infinity));
   assert.deepEqual(screenMatrix([], widths, widths, 0, ""), []);
+  const sampled = screenMatrix(paths, widths, [], 3, "x");
+  assert.deepEqual(sampled[0], new Set(widths));
+  assert.equal(sampled.slice(1).reduce((n, row) => n + row.size, 0), 3);
+  assert.deepEqual(screenMatrix(paths, widths, [], Infinity, "x"), plan(Infinity));
 });
 
 Deno.test("optional cases retain source order and grow with fuel", () => {

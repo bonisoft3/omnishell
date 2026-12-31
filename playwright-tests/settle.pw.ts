@@ -16,6 +16,7 @@ import { motion, settle } from "../check-visual.ts"
 const PAGES: Record<string, string> = {
   "/quiet": `<p>nothing happens here</p>`,
   "/stalling-image": `<img src="/never-answers"><p>text</p>`,
+  "/lazy": `<div hidden><img loading="lazy" width="15" height="15" src="/never-answers"></div>`,
   "/mutating": `<div id="w">widget</div><script>
     setInterval(() => document.getElementById("w").setAttribute("data-tick", String(Date.now())), 40)
   </script>`,
@@ -87,6 +88,26 @@ describe("settle", () => {
       await withPage(async (page) => {
         await page.goto(`${server.base}/stalling-image`, { waitUntil: "domcontentloaded" })
         expect(await settleWithin(page as never, 10_000)).toBe(false)
+      })
+    } finally {
+      await server.close()
+    }
+  })
+
+  it("waits for a lazy image only once it reaches the viewport", async () => {
+    const server = serve()
+    try {
+      await withPage(async (page) => {
+        await page.goto(`${server.base}/lazy`, { waitUntil: "domcontentloaded" })
+        expect(await settleWithin(page as never, 10_000)).toBe(true)
+        await page.evaluate(() => {
+          const panel = document.querySelector("div")!
+          panel.style.marginTop = "1000vh"
+          panel.hidden = false
+        })
+        expect(await settleWithin(page as never, 10_000)).toBe(true)
+        await page.evaluate(() => document.images[0].scrollIntoView())
+        expect(await motion(page as never, { capMs: CAP_MS })).toBe(`an image still loading: ${server.base}/never-answers`)
       })
     } finally {
       await server.close()

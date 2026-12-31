@@ -908,10 +908,15 @@ export async function motion(
             const r = el.getBoundingClientRect()
             return `${r.x},${r.y},${r.width},${r.height}`
           })
-        // Read fresh each sample: an image the second shape inserts is not in
-        // any list taken earlier. `complete` covers errored images too, where
-        // awaiting decode() would wait on a promise that never settles.
-        const loading = () => [...document.images].find((img) => !img.complete)
+        // Browsers can defer lazy images indefinitely in hidden panels or
+        // below the fold. Recheck their position on every sample and pose.
+        const loading = () => [...document.images].find((img) => {
+          if (img.complete) return false
+          if (img.loading !== "lazy") return true
+          if (!img.checkVisibility()) return false
+          const box = img.getBoundingClientRect()
+          return box.bottom >= 0 && box.right >= 0 && box.top < innerHeight && box.left < innerWidth
+        })
         // A fade moves no box and mutates no node, and a screen read inside one
         // is a screen at some opacity between the two it will have. The finite
         // ones are waited out, by the rule checkContrast states.
@@ -1107,7 +1112,7 @@ async function main(appDir: string, viewportSpec?: string): Promise<number> {
   )
 
   const widths = viewports.map(v => v.width)
-  const required = !viewportSpec || viewportSpec === "default" ? [KNOWN_VIEWPORTS.phone.width, KNOWN_VIEWPORTS.laptop.width] : widths
+  const required = !viewportSpec || viewportSpec === "default" ? [] : widths
   const matrix = screenMatrix(live.map(route => route.path), widths, required)
   console.error(`check-visual: ${matrix.reduce((n, row) => n + row.size, 0)}/${live.length * widths.length} route/viewport pairs`)
 

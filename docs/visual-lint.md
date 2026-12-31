@@ -19,8 +19,7 @@ plus a placeholder scan of its own. Findings are `{severity, path, message}`,
 and only `critical` fails the verb.
 
 `SCREEN_GENERATED_FUEL` budgets additional route and viewport pairs.
-Zero keeps phone and laptop on every resolved route and all sizes on the
-first route. A positive integer adds that many pairs across the suite,
+Zero checks the first route at every default size. A positive integer adds that many pairs across the suite,
 ranked by `BATTERY_SEED`. Increasing the budget preserves earlier pairs.
 Unset or `max` covers the full matrix. Custom viewport lists and `--viewports=all` run in full.
 

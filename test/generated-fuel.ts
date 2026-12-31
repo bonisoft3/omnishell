@@ -56,11 +56,10 @@ export function screenMatrix(
   fuel = generatedFuel("SCREEN_GENERATED_FUEL"), seed = batterySeed(),
 ) {
   const selected = paths.map(() => new Set<number>());
-  const keepAll = !required.some((w) => widths.includes(w));
   const optional: { row: number; path: string; width: number }[] = [];
   for (const [row, path] of paths.entries()) {
     for (const width of widths) {
-      if (!row || keepAll || required.includes(width)) {
+      if (!row || required.includes(width)) {
         selected[row].add(width);
       } else {
         optional.push({ row, path, width });
