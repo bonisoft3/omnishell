@@ -3,8 +3,8 @@ import { scanScreen, unknownColumns } from "../interpreter/lint.ts"
 
 // R2 guards the seam between two statements of one fact: the markup's filter
 // fragments and the program's entity fields. It reads the interpreter's own
-// parser (fragment.js), so the grammar's non-columns — a cap, an embed path,
-// an fts expression — can never come back as findings.
+// parser (fragment.js), so the grammar's non-columns — a cap, an offset, an
+// embed path, an fts expression — can never come back as findings.
 describe("unknownColumns (R2)", () => {
   const fields = ["id", "round_id", "vaza", "kind", "created_at"]
 
@@ -16,9 +16,11 @@ describe("unknownColumns (R2)", () => {
     expect(unknownColumns("round_id=eq.{id}&vaza=eq.1&kind=eq.card", fields)).toEqual([])
   })
 
-  it("a cap is not a column", () => {
+  it("a cap or an offset is not a column", () => {
     expect(unknownColumns("created_at=lt.{param.when}&limit=20", fields)).toEqual([])
     expect(unknownColumns("limit=20", fields)).toEqual([])
+    expect(unknownColumns("round_id=eq.{id}&offset=40&limit=20", fields)).toEqual([])
+    expect(unknownColumns("vasa=eq.1&offset=40", fields)).toEqual(["vasa"])
   })
 
   it("a server-computed fragment names no column this rule may judge", () => {

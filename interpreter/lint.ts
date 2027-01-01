@@ -340,15 +340,15 @@ export function screenAccess(html: string, onLive?: (table: string, tag: string)
 /**
  * R2: the columns a filter names that are not fields of its table's entity.
  *
- * The one filter grammar decides what counts as a column: a `limit` is a cap,
- * not a column, and a fragment the parser calls server-computed (an embed
- * path, fts) names nothing this rule may judge — the server resolves those
- * against its own schema.
+ * The one filter grammar decides what counts as a column: a `limit` or an
+ * `offset` pages the rows, and a fragment the parser calls server-computed (an
+ * embed path, fts) names nothing this rule may judge — the server resolves
+ * those against its own schema.
  */
 export function unknownColumns(filter: string, fields: string[]): string[] {
   const spec: Spec = parseFilterSpec(filter);
   if (spec === null) return [];
-  return [...new Set(spec.map((p) => p.col).filter((c) => !fields.includes(c)))];
+  return [...new Set(spec.filter((p) => p.op !== "offset").map((p) => p.col).filter((c) => !fields.includes(c)))];
 }
 
 /** One tag's valued data-* attributes by name, either quoting style,
