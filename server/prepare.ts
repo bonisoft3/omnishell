@@ -28,7 +28,7 @@ export function preparationRequest(value: unknown) {
     separateAssetDirectories(tree, scripts)
     if (previous) separateAssetDirectories(previous, scripts)
   }
-  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8', 'precompress', 'documents'])
+  const binding = record(input.binding, ['htmlSuffix', 'iceServers', 'frames', 'nativeBridge', 'ed25519Pkcs8', 'precompress', 'sourceMaps', 'documents'])
   let documents
   if (binding.documents !== undefined) {
     const { origin, declare } = record(binding.documents, ['origin', 'declare'])
@@ -56,6 +56,10 @@ export function preparationRequest(value: unknown) {
   if (binding.precompress !== undefined) {
     if (typeof binding.precompress !== 'boolean') throw new Error('precompress must be a boolean')
     options.precompress = binding.precompress
+  }
+  if (binding.sourceMaps !== undefined) {
+    if (typeof binding.sourceMaps !== 'boolean') throw new Error('sourceMaps must be a boolean')
+    options.sourceMaps = binding.sourceMaps
   }
   return { tree, previous, scripts, options, documents, operation: input.operation }
 }

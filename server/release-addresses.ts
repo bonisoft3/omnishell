@@ -11,13 +11,16 @@
 // graphs are bundled and code-split together with esbuild-wasm (keeping
 // presenter.js self-contained because module workers do not inherit the page's
 // import map), standalone runtime JS and CSS are minified, and `_immutable-*`
-// files get `.br`/`.zst` sidecars when `precompress` is true.
+// files get `.br`/`.zst` sidecars when `precompress` is true. With `sourceMaps`
+// each script written here names a public map, itself addressed and absent from
+// `#pronto-assets`: no page fetches it, only a debugger.
 import * as path from 'node:path'
 import zlib from 'node:zlib'
 import * as esbuild from 'npm:esbuild-wasm@0.28.2/esm/browser.js'
 import { parseHTML } from 'npm:linkedom@0.18.15'
 import { parse } from 'npm:acorn@8.19.0'
 import { simple } from 'npm:acorn-walk@8.3.5'
+import { decode, encode } from 'npm:@jridgewell/sourcemap-codec@1.6.0'
 // @ts-types="npm:@types/css-tree@3.2.0"
 import * as cssTree from 'npm:css-tree@3.2.1'
 
@@ -102,7 +105,7 @@ const isExcludedFromSharedBundle = (logical: string) =>
   EXCLUDED_BUNDLE_PREFIXES.some(prefix => logical.startsWith(prefix))
 const PRECOMPRESS_EXTS = new Set([
   '.js', '.mjs', '.css', '.html', '.json', '.jsonl',
-  '.svg', '.xml', '.txt', '.wasm', '.glb', '.gltf', '.webmanifest',
+  '.svg', '.xml', '.txt', '.wasm', '.glb', '.gltf', '.webmanifest', '.map',
 ])
 const MAX_PRECOMPRESS_BYTES = 2 * 1024 * 1024
 const SIDECAR_EXTS = ['.br', '.zst'] as const
@@ -164,12 +167,41 @@ function rewriteTemplateDynamicImports(source: string): string {
   return out
 }
 
+interface Edit { start: number; end: number; replacement: string }
+
+/** `map` for `source` once `edits`, each within one line, are applied to it. */
+function shiftMap(map: string, source: string, edits: Edit[]): string {
+  const parsed = JSON.parse(map)
+  const lines = decode(parsed.mappings)
+  for (const edit of edits.toSorted((a, b) => b.start - a.start)) {
+    const lineStart = source.lastIndexOf('\n', edit.start - 1) + 1
+    const line = source.slice(0, lineStart).split('\n').length - 1
+    for (const segment of lines[line] ?? []) {
+      if (segment[0] >= edit.end - lineStart) segment[0] += edit.replacement.length - (edit.end - edit.start)
+    }
+  }
+  return JSON.stringify({ ...parsed, mappings: encode(lines) })
+}
+
+/** Writes `map` at its address beside `logical` and returns `code` naming it. */
+async function linkMap(out: string, logical: string, code: string, map: string, precompress?: boolean): Promise<Uint8Array> {
+  const parsed = JSON.parse(map)
+  const sources = parsed.sources.map((source: string) => source.replace(/^vfs:/, ''))
+  const bytes = encoder.encode(JSON.stringify({ ...parsed, sources }))
+  const name = `_immutable-${hex(await digest(bytes))}-${path.posix.basename(logical)}.map`
+  const disk = path.join(out, decodeURIComponent(path.posix.join(path.posix.dirname(logical), name)))
+  await Deno.mkdir(path.dirname(disk), { recursive: true })
+  await Deno.writeFile(disk, bytes)
+  if (precompress) await writePrecompressed(disk, name, bytes)
+  return encoder.encode(`${code.trimEnd()}\n//# sourceMappingURL=${name}\n`)
+}
+
 function rewriteEntryReferences(
   source: string,
   logical: string,
   entryOutputMap: Map<string, string>,
-): string {
-  const edits: { start: number; end: number; replacement: string }[] = []
+): { code: string; edits: Edit[] } {
+  const edits: Edit[] = []
   const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
   const visit = (node: { start: number; end: number; value?: unknown } | null | undefined) => {
     if (typeof node?.value !== 'string') return
@@ -194,12 +226,11 @@ function rewriteEntryReferences(
       if (node.source.type === 'Literal') visit(node.source)
     },
   })
-  if (!edits.length) return source
-  let out = source
-  for (const edit of edits.sort((a, b) => b.start - a.start)) {
-    out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+  let code = source
+  for (const edit of edits.toSorted((a, b) => b.start - a.start)) {
+    code = code.slice(0, edit.start) + edit.replacement + code.slice(edit.end)
   }
-  return out
+  return { code, edits }
 }
 
 function assertNoRelocatedImportMeta(
@@ -243,6 +274,7 @@ async function bundleReleaseScripts(
   files: Map<string, Uint8Array>,
   entries: string[],
   decoder: TextDecoder,
+  { sourceMaps, precompress }: AddressOptions,
 ): Promise<{ emitted: Set<string>; absorbed: Set<string> }> {
   const emitted = new Set<string>()
   const absorbed = new Set<string>()
@@ -271,10 +303,12 @@ async function bundleReleaseScripts(
   for (const presenterPath of [...standalonePresenters].sort()) {
     const workerRes = await esbuild.build({
       entryPoints: [presenterPath],
+      outfile: presenterPath,
       bundle: true,
       splitting: false,
       format: 'esm',
       minify: true,
+      sourcemap: sourceMaps ? 'external' : false,
       treeShaking: true,
       metafile: true,
       write: false,
@@ -289,17 +323,18 @@ async function bundleReleaseScripts(
     if (!workerRes.metafile) {
       throw new Error(`presenter worker bundle emitted no metafile (${presenterPath})`)
     }
-    const [workerOut] = workerRes.outputFiles
-    // workerOut.path is "<stdout>" without outdir; key the relocation map off metafile.outputs.
+    const workerOut = workerRes.outputFiles.find(file => !file.path.endsWith('.map'))!
+    const workerMap = workerRes.outputFiles.find(file => file.path.endsWith('.map'))
+    const workerContents = workerMap ? await linkMap(out, presenterPath, workerOut.text, workerMap.text, precompress) : workerOut.contents
     const workerOutputMap = new Map(
       Object.keys(workerRes.metafile.outputs).map(k => ['/' + k.replace(/^\/+/, ''), presenterPath]),
     )
     assertNoRelocatedImportMeta(workerRes.metafile.outputs, originalFiles, workerOutputMap, decoder)
-    files.set(presenterPath, workerOut.contents)
+    files.set(presenterPath, workerContents)
     emitted.add(presenterPath)
     const workerDisk = path.join(out, decodeURIComponent(presenterPath.slice(1)))
     await Deno.mkdir(path.dirname(workerDisk), { recursive: true })
-    await Deno.writeFile(workerDisk, workerOut.contents)
+    await Deno.writeFile(workerDisk, workerContents)
   }
 
   const isExcludedForPage = (logical: string) => isExcludedFromSharedBundle(logical) || standalonePresenters.has(logical)
@@ -336,6 +371,7 @@ async function bundleReleaseScripts(
     splitting: true,
     format: 'esm',
     minify: true,
+    sourcemap: sourceMaps ? 'external' : false,
     treeShaking: true,
     metafile: true,
     write: false,
@@ -361,15 +397,15 @@ async function bundleReleaseScripts(
     if (entrySet.has(entryLogical) && entryLogical !== rawLogical) entryOutputMap.set(rawLogical, entryLogical)
   }
   assertNoRelocatedImportMeta(res.metafile.outputs, originalFiles, entryOutputMap, decoder)
+  const maps = new Map(res.outputFiles.filter(file => file.path.endsWith('.map')).map(file => [file.path.slice(0, -4), file.text]))
   for (const outputFile of res.outputFiles) {
+    if (outputFile.path.endsWith('.map')) continue
     const rawLogical = '/' + outputFile.path.replace(/^\/+/, '')
     const logical = entryOutputMap.get(rawLogical) ?? rawLogical
-    let contents = outputFile.contents
-    if (entryOutputMap.size > 0) {
-      const source = decoder.decode(contents)
-      const rewritten = rewriteEntryReferences(source, logical, entryOutputMap)
-      if (rewritten !== source) contents = encoder.encode(rewritten)
-    }
+    const source = outputFile.text
+    const { code, edits } = rewriteEntryReferences(source, logical, entryOutputMap)
+    const map = maps.get(outputFile.path)
+    const contents = map ? await linkMap(out, logical, code, shiftMap(map, source, edits), precompress) : encoder.encode(code)
     emitted.add(logical)
     files.set(logical, contents)
     if (diskFiles.has(logical)) {
@@ -451,6 +487,9 @@ export interface AddressOptions {
   ed25519PrivateKey?: CryptoKey | Uint8Array
   /** Write Brotli-11 (`.br`) and Zstd-19 (`.zst`) sidecars beside `_immutable-*` files. */
   precompress?: boolean
+  /** Serve a source map beside each script this writes. Public: a map holds the
+   * script's whole source. */
+  sourceMaps?: boolean
 }
 
 /** `policy` with `frames` added to its frame-src, which it must have. */
@@ -519,12 +558,12 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     await Deno.writeFile(path.join(out, 'shell/shell.json'), bytes)
     files.set('/shell/shell.json', bytes)
   }
-  const { emitted, absorbed } = await bundleReleaseScripts(out, files, entries, decoder)
+  const { emitted, absorbed } = await bundleReleaseScripts(out, files, entries, decoder, options)
   for (const [name, bytes] of files) {
     if (!shouldMinifyStandaloneJs(name, emitted)) continue
     await ensureEsbuild()
-    const transformed = await esbuild.transform(decoder.decode(bytes), { loader: 'js', minify: true })
-    const minified = encoder.encode(transformed.code)
+    const transformed = await esbuild.transform(decoder.decode(bytes), { loader: 'js', minify: true, sourcefile: name, sourcemap: options.sourceMaps ? 'external' : false })
+    const minified = options.sourceMaps ? await linkMap(out, name, transformed.code, transformed.map, options.precompress) : encoder.encode(transformed.code)
     files.set(name, minified)
     await Deno.writeFile(path.join(out, decodeURIComponent(name.slice(1))), minified)
   }

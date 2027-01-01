@@ -116,6 +116,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		}]
 		frames?: [...string]
 		precompress?: bool
+		sourceMaps?:  bool
 	}
 }
 

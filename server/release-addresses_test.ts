@@ -960,3 +960,75 @@ Deno.test('static modules outside /shell/ and /omnishell/interpreter/ are exclud
     await Deno.remove(out, { recursive: true })
   }
 })
+
+Deno.test('sourceMaps leads every script it bundles or minifies back to its source, and is off by default', async () => {
+  const out = await Deno.makeTempDir({ prefix: 'release-maps-' })
+  const plain = await Deno.makeTempDir({ prefix: 'release-no-maps-' })
+  const write = async (dir: string) => {
+    const { modules } = await terminalModules()
+    await copyInterpreter(path.join(dir, 'omnishell/interpreter'), modules)
+    await copyInterpreter(path.join(dir, 'omnishell/interpreter'), ['early-gestures.js'])
+    for (const sub of ['screens', 'hatches', 'engine']) await Deno.mkdir(path.join(dir, 'shell', sub), { recursive: true })
+    const text = (name: string, body: string) => Deno.writeTextFile(path.join(dir, name), body)
+    await text('shell/index.html', '<!doctype html><html><head><base href="/shell/"></head><body><script type="module" src="./boot.js"></script></body></html>')
+    await text('shell/boot.js', 'import { createShell } from "/omnishell/interpreter/shell.js";\nconsole.log(createShell);\n')
+    await text('shell/hatches/first.mjs', 'export const first = () => "first";\nexport default first;\n')
+    // Its import is renamed from .js to .mjs after bundling, ahead of the marker on the same line.
+    await text('shell/hatches/second.mjs', '\nexport default async () => {\n  await import("./first.mjs");\n  throw new Error("second-marker");\n};\n')
+    await text('shell/engine/present.js', 'export default () => {\n  throw new Error("present-marker");\n};\n')
+    await text('shell/screens/regras.html', '<h1>Regras</h1>')
+    await text('shell/screens/regras.css', 'h1 { margin: 0; }')
+    await text('shell/shell.css', 'body { margin: 0; }')
+    await text('shell/shell.json', JSON.stringify({
+      ...cfg,
+      tables: [],
+      hostDom: { first: { src: 'shell/hatches/first.mjs', note: 'first' }, second: { src: 'shell/hatches/second.mjs', note: 'second' } },
+      units: { renderer: { isolation: 'agent', role: 'presenter', src: 'shell/engine/present.js' } },
+    }))
+  }
+  const names = async (dir: string) => {
+    const found: string[] = []
+    for (const sub of ['omnishell/interpreter', 'shell', 'shell/hatches', 'shell/engine']) {
+      for await (const entry of Deno.readDir(path.join(dir, sub))) found.push(`/${sub}/${entry.name}`)
+    }
+    return found
+  }
+  try {
+    await write(out)
+    await write(plain)
+    const release = await addressRelease(out, { sourceMaps: true, precompress: true })
+    const bare = await addressRelease(plain)
+    assert.deepEqual((await names(plain)).filter(name => name.includes('.map')), [])
+    for (const address of Object.values(bare.imports).filter(name => name.endsWith('.js') && !name.includes('/vendor/'))) {
+      assert.ok(!(await Deno.readTextFile(path.join(plain, address))).includes('sourceMappingURL'), address)
+    }
+    assert.deepEqual(Object.keys(release.imports).filter(name => name.endsWith('.map')), [], 'a page would prefetch a map it was given')
+
+    const { TraceMap, traceSegment } = await import('npm:@jridgewell/trace-mapping@0.3.31')
+    const trace = async (logical: string, marker: string) => {
+      const address = release.imports[logical]
+      const code = await Deno.readTextFile(path.join(out, address))
+      const url = /\n\/\/# sourceMappingURL=(_immutable-([a-f0-9]{64})-\S+\.map)\n$/.exec(code)
+      assert.ok(url, `${logical} names no map`)
+      const bytes = await Deno.readFile(path.join(out, path.posix.dirname(address), url[1]))
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('')
+      assert.equal(hash, url[2])
+      const before = code.slice(0, code.indexOf(marker)).split('\n')
+      assert.ok(code.includes(marker), `${logical} holds no ${marker}`)
+      const map = new TraceMap(new TextDecoder().decode(bytes))
+      const at = traceSegment(map, before.length - 1, before.at(-1)!.length)
+      assert.ok(at && at.length > 1, `${logical}: ${marker} has no source`)
+      // A lookup settles for the nearest segment before it, which hides a map shifted by a character.
+      assert.equal(at[0], before.at(-1)!.length)
+      return `${map.sources[at[1]!]}:${at[2]! + 1}:${at[3]}`
+    }
+    assert.equal(await trace('/shell/hatches/second.mjs', '"second-marker"'), '/shell/hatches/second.mjs:4:18')
+    assert.equal(await trace('/shell/engine/present.js', '"present-marker"'), '/shell/engine/present.js:2:18')
+    assert.match(await trace('/omnishell/interpreter/early-gestures.js', 'addEventListener'), /^\/omnishell\/interpreter\/early-gestures\.js:/)
+    const map = (await names(out)).find(name => /-present\.js\.map$/.test(name) || /-presenter\.js\.map$/.test(name))!
+    assert.ok((await Deno.readFile(path.join(out, map + '.br'))).length > 0)
+  } finally {
+    await Deno.remove(out, { recursive: true })
+    await Deno.remove(plain, { recursive: true })
+  }
+})

@@ -49,7 +49,13 @@ it before publishing the result; preflight does not write it. Binding fields are
 validation, `frames` is a list of HTTPS frame sources, and `precompress` is a
 boolean that writes Brotli-11 (`.br`) and Zstd-19 (`.zst`) sidecars beside
 compressible `_immutable-*` assets between 512 B and 2 MiB when smaller than the
-raw bytes. Omitted fields preserve the
+raw bytes. `sourceMaps` is a boolean, off by default, that writes a source map
+beside each script Omnishell bundles or minifies and names it in the script. The
+maps are public and hold the scripts' whole source, so a browser's developer
+tools show the original code to anyone. CSS and the scripts served as written
+(handlers, vendored units) get none. A line holding a template-literal `import()`
+shows the call Omnishell rewrites it to, so its columns differ from the file's;
+its line does not. Omitted fields preserve the
 addressing implementation's defaults. Native releases may provide `nativeBridge` as a lowercase SHA-256 digest and `ed25519Pkcs8` as a base64-encoded PKCS#8 signing key. The caller keeps the exchange directory private and removes it after preparation; signing keys are not public assets.
 
 `check` validates the declaration and path relationships, returning
@@ -91,7 +97,9 @@ minified, and legacy `vendor/messages.js` `modulepreload` hints are stripped.
 When `previous` is supplied, `retainReleases` bounds sidecar decompression to
 the verified base file's byte length and checks its SHA-256.
 
-**Alternatives not taken:** interpreter-only bundling would duplicate shared
+**Alternatives not taken:** maps behind a sign-in would need a developer
+identity on every release target, separate from the app's users;
+interpreter-only bundling would duplicate shared
 modules and Trusted Types policies when apps import interpreter modules
 directly; splitting `vendor/mecha-client.js` adds unwarranted complexity;
 capability splitting does not help large apps that use most capabilities;
@@ -118,7 +126,7 @@ other target packaging. Its suffix and ICE choices are passed as binding data.
 A distributed Pronto release adopting this caller must pin an Omnishell release
 that ships protocol version 1, together with the matching Mecha serving-metadata
 schema for newly generated container graphs. Omnishell must be released before
-Pronto enables `binding.precompress`, since older `prepare.ts` rejects unknown
+Pronto enables `binding.precompress` or `binding.sourceMaps`, since older `prepare.ts` rejects unknown
 binding keys. An older installation fails explicitly; there is
 no dynamic-import fallback. This branch has not published those releases.
 

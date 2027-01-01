@@ -51,7 +51,7 @@ Deno.test('invalid preparation contracts fail before changing assets or publishi
     for (const change of [
       { version: 2 }, { operation: 'unknown' }, { tree: 'relative' }, { unknown: true },
       { binding: { iceServers: [{ urls: [] }] } }, { binding: { htmlSuffix: '/escape' } },
-      { binding: { unknown: true } },
+      { binding: { unknown: true } }, { binding: { sourceMaps: 'public' } },
       { binding: { frames: ['http://insecure.example'] } }, { binding: { frames: ['https://example; script-src *'] } }, { binding: { frames: 'https://example' } },
       { previous: tree }, { previous: path.dirname(tree) },
       { scripts: path.join(tree, 'scripts') }, { scripts: path.join(root, 'request.json') }, { scripts: path.join(root, 'result.json') },
@@ -72,7 +72,7 @@ Deno.test('preflight validates binding without creating the output tree', async 
   const root = await Deno.makeTempDir({ prefix: 'prepare-check-' })
   try {
     const tree = path.join(root, 'future-output')
-    const binding = { iceServers: [], frames: ['https://realm.example'] }
+    const binding = { iceServers: [], frames: ['https://realm.example'], sourceMaps: true }
     const child = await invoke(root, installed, { version: 1, operation: 'check', tree, binding })
     assert.equal(child.code, 0, new TextDecoder().decode(child.stderr))
     assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(root, 'result.json'))), { version: 1, kind: 'validated', binding })
