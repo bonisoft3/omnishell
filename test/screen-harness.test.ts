@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "@test/harness"
 import { fakeDataSync } from "./data-sync-fake.ts"
 import { mountScreen } from "./screen-harness.ts"
@@ -285,6 +287,25 @@ describe("a whole screen under the harness", () => {
     await m.settle()
     console.error(new Error("a refusal the test drove"))
     await m.stop()
+  })
+
+  // Each mount wrapped the last one's getComputedStyle on globalThis, so every
+  // page held the one before it: a check walking an app's charts kept them all
+  // and ran out of memory on a large screen.
+  it("lets a stopped page go", async () => {
+    setFlagsFromString("--expose-gc")
+    const gc = runInNewContext("gc") as () => void
+    const page = async () => {
+      const m = await mountScreen({ route: ROUTE, files: FILES, seed: 7, tables: { tick: [{ id: "t1", beats: "0" }] } })
+      await m.stop()
+      return new WeakRef((m.mount as unknown as { ownerDocument: object }).ownerDocument)
+    }
+    const first = await page()
+    // The latest page stays on globalThis until the next is mounted.
+    await page()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    gc()
+    expect(first.deref() === undefined).toBe(true)
   })
 
   it("keeps the clock and the seed the file's", async () => {

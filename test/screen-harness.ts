@@ -590,6 +590,33 @@ export function scrollOf(el: unknown, box: ScrollBox): void {
   if (box.writingMode !== undefined) target._prontoWritingMode = box.writingMode;
 }
 
+type Styled = {
+  _prontoScrollReach?: string;
+  _prontoDirection?: string;
+  _prontoWritingMode?: string;
+  style?: { getPropertyValue?(p: string): string };
+  getAttribute?(name: string): string | null;
+};
+const computedStyle = (el: Styled) => {
+  const inline = el?.getAttribute?.("style") ?? "";
+  const inlineProp = (name: string) => {
+    const match = new RegExp(`${name}\\s*:\\s*([^;]+)`).exec(inline);
+    return match ? match[1].trim() : undefined;
+  };
+  const direction = el?._prontoDirection ?? inlineProp("direction") ?? "ltr";
+  const writingMode = el?._prontoWritingMode ?? inlineProp("writing-mode") ?? "horizontal-tb";
+  return {
+    direction,
+    writingMode,
+    getPropertyValue(prop: string) {
+      if (prop === "--scroll-reach") return el?._prontoScrollReach ?? inlineProp("--scroll-reach") ?? "0px";
+      if (prop === "direction") return direction;
+      if (prop === "writing-mode") return writingMode;
+      return el?.style?.getPropertyValue?.(prop) ?? inlineProp(prop) ?? "";
+    },
+  };
+};
+
 function scrollGeometry(document: unknown): void {
   const doc = document as {
     defaultView?: Record<string, unknown>;
@@ -605,44 +632,9 @@ function scrollGeometry(document: unknown): void {
       });
     }
   }
-  type Styled = {
-    _prontoScrollReach?: string;
-    _prontoDirection?: string;
-    _prontoWritingMode?: string;
-    style?: { getPropertyValue?(p: string): string };
-    getAttribute?(name: string): string | null;
-  };
-  const getComputedStyle = (el: Styled) => {
-    const inline = el?.getAttribute?.("style") ?? "";
-    const inlineProp = (name: string) => {
-      const match = new RegExp(`${name}\\s*:\\s*([^;]+)`).exec(inline);
-      return match ? match[1].trim() : undefined;
-    };
-    const direction = el?._prontoDirection ?? inlineProp("direction") ?? "ltr";
-    const writingMode = el?._prontoWritingMode ?? inlineProp("writing-mode") ?? "horizontal-tb";
-    return {
-      direction,
-      writingMode,
-      getPropertyValue(prop: string) {
-        if (prop === "--scroll-reach") return el?._prontoScrollReach ?? inlineProp("--scroll-reach") ?? "0px";
-        if (prop === "direction") return direction;
-        if (prop === "writing-mode") return writingMode;
-        return el?.style?.getPropertyValue?.(prop) ?? inlineProp(prop) ?? "";
-      },
-    };
-  };
-  if (doc.defaultView && typeof doc.defaultView.getComputedStyle !== "function") {
-    doc.defaultView.getComputedStyle = getComputedStyle;
-  } else if (doc.defaultView) {
-    const original = doc.defaultView.getComputedStyle as (el: unknown) => { getPropertyValue(prop: string): string };
-    doc.defaultView.getComputedStyle = (el: unknown) => {
-      const target = el as Styled;
-      if (target?._prontoScrollReach !== undefined || target?._prontoDirection !== undefined || target?._prontoWritingMode !== undefined) {
-        return getComputedStyle(target);
-      }
-      return original.call(doc.defaultView, el);
-    };
-  }
+  // linkedom's defaultView writes through to globalThis, which outlives the
+  // page: what is set here holds no document.
+  if (doc.defaultView) doc.defaultView.getComputedStyle = computedStyle;
 }
 
 /** Linkedom skips capture-phase ancestor listeners for non-bubbling events and

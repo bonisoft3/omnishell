@@ -1744,7 +1744,11 @@ Deno.test({
 
       // Staying with device login, logging out, and clicking Sign in again mints a fresh device login.
       click(panel.querySelector('.shell-guest-signout[data-auth-action="signout"]'));
-      await settle(200);
+      // Until sign-out is over the strip keeps the departing guest's own button,
+      // and a click there opens its panel: a fixed wait failed on a busy runner.
+      const gone = performance.now() + 10_000;
+      while (doc.contains(chip) && performance.now() < gone) await settle(1);
+      assert(!doc.contains(chip), "guest sign-out takes the guest's button down");
       assert(localStorage.getItem("pronto-token") === null, "guest sign-out clears session");
       click(doc.querySelector("nav .shell-signin"));
       await settle(60);
