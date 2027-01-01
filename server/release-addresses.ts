@@ -50,11 +50,12 @@ function ensureEsbuild(): Promise<void> {
 const isJsModule = (name: string) => name.endsWith('.js') || name.endsWith('.mjs')
 const INTERPRETER_BASE = '/omnishell/interpreter'
 const PRESENTER_ENTRY = `${INTERPRETER_BASE}/presenter.js`
+const LOADER_ENTRY = `${INTERPRETER_BASE}/deferred-boot.js`
 const INTERPRETER_ENTRIES = [
   `${INTERPRETER_BASE}/shell.js`,
   `${INTERPRETER_BASE}/data-sync.js`,
   `${INTERPRETER_BASE}/signin.js`,
-  `${INTERPRETER_BASE}/deferred-boot.js`,
+  LOADER_ENTRY,
   `${INTERPRETER_BASE}/storybook.js`,
   `${INTERPRETER_BASE}/kinetic-mount.js`,
   `${INTERPRETER_BASE}/feature-flags.js`,
@@ -702,6 +703,18 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
       into.add(target)
       for (const child of dependencies.get(target) ?? []) closure(child, into)
     }
+    const hint = (target: string) => {
+      const node = document.createElement('link')
+      node.setAttribute('rel', 'modulepreload')
+      node.setAttribute('href', imports[target])
+      if (integrities[target]) node.setAttribute('integrity', integrities[target])
+      // deferBoot keeps these in the head of a document drawn from this entry.
+      if (loaderImports.has(target)) node.setAttribute('data-pronto-loader', '')
+      document.head.append(node)
+    }
+    const loaderImports = new Set<string>()
+    if (imports[LOADER_ENTRY]) closure(LOADER_ENTRY, loaderImports)
+    loaderImports.delete(LOADER_ENTRY)
     for (const node of document.querySelectorAll('script[type="module"][src], link[href]')) {
       const attr = node.tagName === 'SCRIPT' ? 'src' : 'href'
       const target = local(node.getAttribute(attr)!, base)
@@ -728,7 +741,8 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
     // addressed sheet to the letter.
     for (const node of document.querySelectorAll('style')) node.textContent = await addressStyle(node.textContent!, base)
     // A deferred boot names its boot module and its preloads as data, which it
-    // turns into elements after first paint.
+    // turns into elements once the document may be asked for them. Its own
+    // imports it cannot name so: nothing of it runs before they arrive.
     const deferred = document.querySelector('script[data-pronto-boot]')
     if (deferred) {
       const rawBoot = deferred.getAttribute('data-pronto-boot')!
@@ -768,6 +782,7 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
         const deps = new Set<string>()
         closure(linkTarget, deps)
         for (const target of deps) {
+          if (loaderImports.has(target)) continue
           const href = imports[target]
           const key = preloadKey(link, href)
           if (seenPreload.has(key)) continue
@@ -780,17 +795,13 @@ export async function addressRelease(out: string, options: AddressOptions = {}):
         }
       }
       deferred.setAttribute('data-pronto-preloads', JSON.stringify(nextPreloads))
+      for (const node of document.querySelectorAll('link[data-pronto-loader]')) node.remove()
+      for (const target of loaderImports) hint(target)
     } else {
       // Header modulepreloads can resolve dependencies before the map exists;
       // native modulepreloads after the map preserve both identity and scheduling.
       for (const node of document.querySelectorAll('link[rel="modulepreload"]')) node.remove()
-      for (const target of modules) {
-        const node = document.createElement('link')
-        node.setAttribute('rel', 'modulepreload')
-        node.setAttribute('href', imports[target])
-        if (integrities[target]) node.setAttribute('integrity', integrities[target])
-        document.head.append(node)
-      }
+      for (const target of modules) hint(target)
     }
     for (const node of document.querySelectorAll('#pronto-assets, script[type="importmap"]')) node.remove()
     const map = document.createElement('script')

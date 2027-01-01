@@ -441,10 +441,15 @@ function openGraph(doc, { locale, origin }) {
  * with a frame callback, which runs before the frame it names is presented and
  * so lets a module graph of hundreds of KiB race the paint it was to follow.
  * The preloads go out together, so the graph still loads at once rather than
- * one import at a time. */
+ * one import at a time.
+ *
+ * A gated document is hidden until its gate answers, so it asks when the loader
+ * runs. What the release marks as the loader's own imports stays in the head:
+ * the loader cannot run, nor ask for anything, without them. */
 function deferBoot(doc, auth) {
   const ahead = [];
-  for (const link of doc.head.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]')) {
+  const own = [...doc.head.querySelectorAll("link[data-pronto-loader]")];
+  for (const link of doc.head.querySelectorAll('link[rel="modulepreload"]:not([data-pronto-loader]), link[rel="preload"]')) {
     ahead.push(Object.fromEntries([...link.attributes].map((a) => [a.name, a.value])));
     link.remove();
   }
@@ -469,6 +474,8 @@ function deferBoot(doc, auth) {
   loader.setAttribute("data-pronto-preloads", JSON.stringify(ahead));
   const map = doc.getElementById("pronto-assets");
   if (map !== null) doc.head.append(map);
+  // Behind the map: a module asked for first would have it discarded.
+  doc.head.append(...own);
   boot.remove();
   doc.head.append(loader);
   const early = doc.createElement("script");

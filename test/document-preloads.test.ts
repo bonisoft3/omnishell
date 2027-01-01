@@ -71,6 +71,19 @@ describe("a rendered document's hydration preloads", () => {
     expect(document.querySelector('script[src="https://reader.test/shell/boot.js"]')).not.toBe(null)
     expect(document.querySelector('script[data-pronto-boot]')).toBe(null)
   })
+  it("leaves the loader's own modules in the head, after the import map, and defers the rest", async () => {
+    const document = await rendered("https://reader.test/", "/shell/", '<script type="importmap" id="pronto-assets">{"imports":{}}</script><link rel="modulepreload" href="/chunk.js" integrity="sha256-x" data-pronto-loader=""><link rel="modulepreload" href="/omnishell/interpreter/screen.js">')
+    const hints = [...document.querySelectorAll('link[rel="modulepreload"]')]
+    expect(hints.map(link => link.getAttribute("href"))).toEqual(["/chunk.js"])
+    expect(hints[0].getAttribute("integrity")).toBe("sha256-x")
+    const order = [...document.head.children]
+    const loader = document.querySelector("script[data-pronto-boot]")!
+    expect(order.indexOf(document.getElementById("pronto-assets")!)).toBeLessThan(order.indexOf(hints[0]))
+    expect(order.indexOf(hints[0])).toBeLessThan(order.indexOf(loader))
+    const ahead = JSON.parse(loader.getAttribute("data-pronto-preloads")!).map((link: { href: string }) => link.href)
+    expect(ahead).toContain("/omnishell/interpreter/screen.js")
+    expect(ahead).not.toContain("/chunk.js")
+  })
   it("uses one release map for navigation preloads and screen fetches while retaining canonical role names", () => {
     const imports = Object.fromEntries(Object.values(files).flat().map(path => {
       const canonical = new URL(path, "https://reader.test/").pathname

@@ -33,6 +33,24 @@ async function tree() {
   return out
 }
 
+/** The addresses `name` reaches through static imports alone, itself left out. */
+async function staticImports(out: string, release: { imports: Record<string, string> }, name: string) {
+  const acorn = await import('npm:acorn@8.19.0')
+  const seen = new Set<string>()
+  const visit = async (logical: string) => {
+    const ast = acorn.parse(await Deno.readTextFile(path.join(out, release.imports[logical])), { ecmaVersion: 'latest', sourceType: 'module' })
+    for (const node of ast.body) {
+      if (!('source' in node) || !node.source) continue
+      const target = path.posix.join(path.posix.dirname(logical), String(node.source.value))
+      if (seen.has(target)) continue
+      seen.add(target)
+      await visit(target)
+    }
+  }
+  await visit(name)
+  return [...seen].map(logical => release.imports[logical])
+}
+
 Deno.test('release catalogues preserve ICU literals and arguments without runtime parsing', async () => {
   const out = await tree()
   try {
@@ -406,6 +424,19 @@ Deno.test('full interpreter bundles, minifies, keeps presenter standalone, omits
     const shellAddr = release.imports['/omnishell/interpreter/shell.js']
     assert.ok(defPreloads.some(p => p.rel === 'modulepreload' && p.href === shellAddr))
     assert.ok(defPreloads.some(p => p.rel === 'preload' && p.as === 'fetch' && p.href === shellAddr))
+
+    // The browser learned of the loader's imports only by parsing it, a round
+    // trip before anything a gated document waits for.
+    const loaderImports = (await staticImports(out, release, '/omnishell/interpreter/deferred-boot.js')).sort()
+    assert.ok(loaderImports.length > 0, 'the loader shares no module, so this proves nothing')
+    const announced = [...defDoc.querySelectorAll('link[rel="modulepreload"]')]
+    assert.deepEqual(announced.map(n => n.getAttribute('href')).sort(), loaderImports)
+    assert.ok(announced.every(n => n.getAttribute('integrity')?.startsWith('sha256-')))
+    const order = [...defDoc.querySelectorAll('#pronto-assets, link[rel="modulepreload"]')]
+    assert.equal(order[0].getAttribute('id'), 'pronto-assets', 'a module asked for before the import map discards it')
+    assert.ok(!defModules.some(p => loaderImports.includes(p.href)), 'a loader module asked for twice')
+    // The entry a renderer draws documents from says which they are.
+    assert.deepEqual([...entryDoc.querySelectorAll('link[data-pronto-loader]')].map(n => n.getAttribute('href')).sort(), loaderImports)
 
     let totalBr = 0
     for (const href of bootPreloads) {

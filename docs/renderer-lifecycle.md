@@ -97,6 +97,11 @@ backend queries cheaper. As with
 completed responses, there is no separate document-byte or slow-client budget;
 streaming is not a new memory-bound guarantee.
 
+A document behind required sign-in asks for the runtime's modules as soon as its
+loader runs, and runs them only once the session check has answered. An open
+document asks after its first contentful paint. In both, the head announces the
+loader's own static imports, which the release takes from its module graph.
+
 Early paint is not early hydration. The deferred boot module waits for document
 parsing, so this adapter can display an early region while later HTML is still
 arriving, but does not activate that region's browser runtime independently.
