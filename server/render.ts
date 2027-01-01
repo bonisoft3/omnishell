@@ -28,7 +28,8 @@ import { withSignal } from "../interpreter/abort.js";
 import { classifyRenderRequest, RenderCapacity, type RenderPriority, renderQueue, type RenderQueueOptions } from "./render-queue.ts";
 import { parseHTML } from "linkedom";
 import { controlProperties } from "./linkedom-controls.ts";
-import { publicSSR } from "./render-eligibility.ts";
+import { isCacheableRead, notifyDemandMirror, publicSSR, type SchemaReadMeta } from "./render-eligibility.ts";
+export { isCacheableRead, notifyDemandMirror, type SchemaReadMeta };
 
 const PRIORITY_RANK: Record<RenderPriority, number> = { interactive: 0, prefetch: 1, crawler: 2 };
 
@@ -104,6 +105,7 @@ export function createRenderer({
   crawlerQueueMs,
   queueOptions,
   trace = () => {},
+  beforeRead,
   cacheableRead = () => true,
   retain = true,
   authRequired = false,
@@ -123,6 +125,8 @@ export function createRenderer({
   crawlerQueueMs?: number;
   queueOptions?: Omit<RenderQueueOptions, "crawlerWaitMs">;
   trace?: (event: RenderTrace) => void;
+  /** Runs before each query read (e.g. renewing a demand-mirror lease). */
+  beforeRead?: (table: string, signal?: AbortSignal) => Promise<void>;
   /** Whether changes to this read can invalidate a retained document. */
   cacheableRead?: (table: string) => boolean;
   retain?: boolean;
@@ -150,6 +154,7 @@ export function createRenderer({
     get(target, name, receiver) {
       if (name === "query") return async (table: string, order: unknown, opts: unknown) => {
         job.abort.signal.throwIfAborted();
+        if (beforeRead) await beforeRead(table, job.abort.signal);
         ticket.cacheable &&= cacheableRead(table);
         job.pending[table] = (job.pending[table] ?? 0) + 1;
         const started = performance.now();
@@ -670,7 +675,11 @@ export async function createRenderServer(env: (name: string) => string | undefin
   const appBase = new URL(`${door}/`);
   // Carry the answers the renderer used, including answers maintained locally.
   const { store, openDocument, collections } = createRenderStores(door, { ...cfg, appBase, keepReads: false, visitor: true }, { refreshUrl: `${door}/auth/refresh` });
-  const cacheableRead = (table: string) => cfg.schema?.[table]?.durability !== "server";
+  const mirrorUrl = env("MIRROR_URL");
+  const serviceJwt = env("SERVICE_JWT");
+  const cacheableRead = (table: string) => isCacheableRead(cfg.schema, table);
+  const beforeRead = (table: string, signal?: AbortSignal) =>
+    notifyDemandMirror(mirrorUrl, cfg.schema, table, serviceJwt, undefined, signal);
 
   const worker = crypto.randomUUID();
   const forEntry = (entry: string) => {
@@ -686,6 +695,7 @@ export async function createRenderServer(env: (name: string) => string | undefin
       deadlineMs,
       crawlerQueueMs,
       trace: env("RENDER_TRACE") === "1" ? (event) => console.info(JSON.stringify({ renderer: event, worker, pid: Deno.pid })) : undefined,
+      beforeRead,
       cacheableRead,
       retain: !livePresentation,
       authRequired: cfg.auth?.required,
