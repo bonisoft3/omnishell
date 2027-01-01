@@ -38,7 +38,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
-import { accountLives, requiredSession, adoptDeviceSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
+import { requiredSession, adoptLiveSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
 // How often an open page asks whether a deployment landed, besides whenever it
@@ -598,7 +598,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
     else if (cfg.auth && !cfg.auth.required) await upgradeEarlierGuest(cfg);
     const required = cfg.auth?.required ? await requiredSession(cfg, conversions?.signedIn) : null;
-    const adopted = required ? required.adopted : mintsGuests(cfg) ? await adoptDeviceSession(cfg, conversions?.signedIn) : null;
+    const device = !required && mintsGuests(cfg) ? await adoptLiveSession(cfg, conversions?.signedIn) : null;
+    const adopted = required ? required.adopted : device?.adopted ?? null;
     let clearedBadSession = false;
     if (offered !== null) Object.assign(cfg.auth, await offered);
     if (cfg.auth?.required) {
@@ -631,7 +632,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       let stored = localStorage.getItem("pronto-token");
       if (stored) {
         try {
-          if (!(await accountLives(JSON.parse(stored)))) {
+          if (await device.alive(stored) === false) {
             forgetSession();
             stored = null;
             clearedBadSession = true;

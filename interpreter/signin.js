@@ -138,7 +138,7 @@ export async function providersOffered(cfg) {
   return { providers: declared.filter((p) => providers.includes(p)), credential, passkeys };
 }
 
-export async function adoptDeviceSession(cfg, signedIn = () => {}) {
+export async function adoptDeviceSession(cfg, signedIn = () => {}, lives = accountLives) {
   const accountsOnly = cfg.auth?.required && cfg.auth.guests === false;
   if (!cfg.auth?.service || (!sessionHinted() && (!accountsOnly || localStorage.getItem("pronto-token") === null))) return null;
   let held = null;
@@ -148,7 +148,7 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
     if (!(error instanceof SyntaxError)) throw error;
   }
   const syncedReturn = (globalThis.location?.hash ?? "") === "#ways=synced";
-  if (!accountsOnly && held !== null && !held.user?.guest && !syncedReturn && await accountLives(held)) return null;
+  if (!accountsOnly && held !== null && !held.user?.guest && !syncedReturn && await lives(held)) return null;
   let res;
   let endpoint = `${cfg.auth.service}/session`;
   try {
@@ -206,6 +206,26 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}) {
   return session;
 }
 
+/** adoptDeviceSession, and whether the stored session's account lives, asked
+ * once: a session the auth service has just issued answers for its account,
+ * which it reads to issue it. `alive` is null where nothing could say. */
+export async function adoptLiveSession(cfg, signedIn) {
+  let asked;
+  const lives = async (session) => {
+    asked = { stored: localStorage.getItem("pronto-token"), alive: await accountLives(session, null) };
+    return asked.alive !== false;
+  };
+  const adopted = await adoptDeviceSession(cfg, signedIn, lives);
+  return {
+    adopted,
+    alive: async (stored) => {
+      // Another tab may have stored another session since.
+      if (stored === JSON.stringify(adopted)) return true;
+      return asked?.stored === stored ? asked.alive : accountLives(JSON.parse(stored), null);
+    },
+  };
+}
+
 const prepared = new WeakMap();
 
 export async function requiredSession(cfg, signedIn) {
@@ -221,11 +241,11 @@ export async function requiredSession(cfg, signedIn) {
   }
   if (guests === false) sessionStorage.removeItem("pronto-token");
   else await upgradeEarlierGuest(cfg);
-  const adopted = await adoptDeviceSession(cfg, signedIn);
+  const { adopted, alive: lives } = await adoptLiveSession(cfg, signedIn);
   const stored = localStorage.getItem("pronto-token");
   const session = stored && JSON.parse(stored);
   // A valid bearer can outlive its account after a database rebuild.
-  const alive = session && admitsSession(cfg.auth, session) && await accountLives(session, null);
+  const alive = session && admitsSession(cfg.auth, session) && await lives(stored);
   if (alive === false && session) {
     if (localStorage.getItem("pronto-token") !== stored) throw new Error("Account changed during sign-in");
     forgetSession();
