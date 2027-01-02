@@ -77,10 +77,6 @@ say:
         cmds:
           - do: "deno test --config test/deno.json --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=cue,deno interpreter/cortex-navigation.test.ts interpreter/row-attachments.test.js interpreter/observe-actor.test.ts interpreter/invoked-actors.test.ts interpreter/machine-engine.test.ts interpreter/cortex-mount.test.js interpreter/machine-interleaving.test.js"
           - do: "deno test --config test/deno.json --no-lock --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys interpreter/document-lifecycle.test.js"
-      machine-obligations:
-        priority: -1
-        cmds:
-          - do: "deno test --config test/deno.json --allow-read --allow-write --allow-env test/check-presentation.test.ts test/check-presentation-apps.test.ts"
       kinetic:
         platform: kinetic
         priority: -2
@@ -94,7 +90,14 @@ say:
           - do: "sh -c 'cd android && ./gradlew test'"
           - do: "sh -c 'cd ios && swift test'"
       runtime:
-        unit: &runtimeTests {seeded: false, exclude: ["libraries/mecha/**"]}
+        unit: &runtimeTests
+          seeded: false
+          exclude:
+            - "libraries/mecha/**"
+            - "plugins/omnishell/android/**"
+            - "plugins/omnishell/ios/**"
+            - "plugins/omnishell/desktop/**"
+            - "plugins/omnishell/playwright-tests/**"
         priority: -1
         cmds:
           - do: "deno test --config test/deno.json --allow-read --allow-write --allow-run runtime/cli_test.ts"

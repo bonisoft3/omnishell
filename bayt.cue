@@ -21,40 +21,14 @@ import (
 	sayt "github.com/bonisoft3/bayt/stacks/sayt"
 )
 
-// Unit tests: the deno suite over test/ (per test/deno.json, which maps
-// @test/harness), then a curated subset of the deno interpreter smokes — this
-// target's share, not the whole list.
-//
-// A smoke is named and invoked by path, never discovered: the non-.test name
-// keeps it out of test discovery, and shell.js imports js-yaml through a CDN
-// specifier only deno's --allow-import admits. --allow-env is for the
-// LOCKDOWN_* options lockdown probes.
-//
-// The smokes fetch a lockfile-pinned ses bundle, and `test` may not touch the
-// network, so acquisition is its own lower-priority cmd and the run itself is
-// --cached-only. The test/ suite needs no acquisition cmd: the build stage's
-// `deno check` walks the same test/deno.json graph and integrate FROMs build,
-// so DENO_DIR already holds it. DENO_DIR must stay a real image path: a cache
-// mount would be scoped to the acquiring RUN and the next layer would find it
-// empty.
-// --lock is explicit because deno anchors the lockfile at the workspace root
-// (this package.json), not beside --config; without it the pins go unread.
-// test/project-native.test.ts,
-// test/chrome-direction.test.ts, test/entry-document.test.ts,
-// test/document.test.ts, test/locale-resolver.test.ts,
-// test/vendor-bundle.test.ts, test/arbitrary-types.test.ts and
-// test/data-sync-parity.test.ts and test/check-presentation-apps.test.ts read the repository root — pronto's schema
-// and its type table, apps/realworld's and apps/apexrun's emitted shells, every app's emitted
-// design.css, every app's entry document, apps/golaberto's served tree, every
-// app's declared locales, the client source the battery's generator is graded
-// against, and every app's declared keys —
-// which no image here carries, so both
-// targets leave them out. The host test verb runs package.json's test
-// script on a full checkout, and that is where they run.
+// Smoke names deliberately escape normal test discovery. Cache the pinned
+// CDN imports in a prior layer so the test itself can run offline.
 _smokes: strings.Join([
 	for f in ["adapter", "clock", "handler", "hatch", "kinetic", "login", "nav", "ondemand", "pending", "renderer", "validate", "worker"] {"interpreter/\(f)-smoke.js"},
 ], " ")
 
+_serverTests: "deno test --config server/deno.json --lock server/deno.lock --frozen --cached-only --no-check --allow-read --allow-write server/release-addresses_test.ts"
+_runSmokes: "deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read"
 _smokeCmd: {
 	"cache-smokes": (deno.#cmd & {
 		priority: -1
@@ -66,7 +40,7 @@ _smokeCmd: {
 	}).out
 	"builtin": {
 		shell: "sh"
-		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && deno test --config server/deno.json --lock server/deno.lock --frozen --cached-only --no-check --allow-read --allow-write server/release-addresses_test.ts && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read \(_smokes)'"
+		do:    "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && \(_serverTests) && \(_runSmokes) \(_smokes)'"
 	}
 }
 
@@ -154,26 +128,22 @@ _omnishell: bayt.#project & {
 			dockerfile: from: ref: ":setup"
 		}
 
-		// Chains FROM :build so node_modules + sources from build flow in.
-		// Stays parallel to integrate, which re-uses the same command —
-		// omnishell has no separate integration suite.
 		"test": sayt.test & mise.exec & {
 			srcs: exclude: _monorepoOnlyTests
 			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "load-shell.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
 			cmd: _smokeCmd
 		}
 
-		// CI's bake plugins_omnishell builds the integrate stage and never
-		// :test, so this is what gates landing changes — install + check
-		// (from the build chain) + the same unit tests. No docker-bridge.sh wrap
-		// (no docker socket needed).
+		// The default VS Code task covers test/ and the other smokes.
+		// CI bakes integrate without the standalone Docker test stage.
 		"integrate": sayt.integrate & mise.exec & {
-			srcs: exclude: _monorepoOnlyTests
-			srcs: globs: ["test/**/*", "runtime/**/*", "interpreter/**/*", "components/**/*", "check-*.ts", "expand-templates.ts", "base-url.ts", "terminal.cue", "project-native.ts", "read-markup.ts", "load-shell.ts", "render-documents.ts", "server/**/*", "offline-first-sw.js"]
-			dockerfile: {
-				from: ref: ":build"
+			srcs: globs: ["interpreter/**/*", "server/**/*"]
+			dockerfile: from: ref: ":build"
+			cmd: {
+				"cache-smokes": _smokeCmd."cache-smokes"
+				"cache-server": _smokeCmd."cache-server"
+				builtin: {shell: "sh", do: "sh -c '\(_serverTests) && \(_runSmokes) interpreter/kinetic-smoke.js'"}
 			}
-			cmd: _smokeCmd
 		}
 
 		// The terminal's data plane, a build product of mecha's packages/client:

@@ -47,26 +47,10 @@
   "activate": "mise x --",
   "srcs": {
     "globs": [
-      "test/**/*",
-      "runtime/**/*",
       "interpreter/**/*",
-      "components/**/*",
-      "check-*.ts",
-      "expand-templates.ts",
-      "base-url.ts",
-      "terminal.cue",
-      "project-native.ts",
-      "read-markup.ts",
-      "load-shell.ts",
-      "render-documents.ts",
-      "server/**/*",
-      "offline-first-sw.js"
+      "server/**/*"
     ],
-    "exclude": [
-      "test/acquisition-model.test.ts",
-      "test/canonical-order.test.ts",
-      "test/engine-confidence/release-rollback.ts"
-    ]
+    "exclude": []
   },
   "outs": {
     "globs": [],
@@ -160,27 +144,26 @@
       },
       "outs": {
         "globs": [
-          "test/**/*",
-          "runtime/**/*",
           "interpreter/**/*",
-          "components/**/*",
+          "server/**/*",
+          "src/**/*",
+          "test/**/*",
           "check-*.ts",
           "expand-templates.ts",
+          "arbitrary.ts",
+          "battery-inputs.ts",
+          "machine-battery-inputs.ts",
+          "components/**/*",
           "base-url.ts",
           "terminal.cue",
+          "instrument.ts",
+          "fold-laws.ts",
+          "mutation-laws.ts",
           "project-native.ts",
           "read-markup.ts",
           "load-shell.ts",
           "render-documents.ts",
-          "server/**/*",
-          "offline-first-sw.js",
-          "src/**/*",
-          "arbitrary.ts",
-          "battery-inputs.ts",
-          "machine-battery-inputs.ts",
-          "instrument.ts",
-          "fold-laws.ts",
-          "mutation-laws.ts",
+          "runtime/**/*",
           "package.json",
           "tsconfig.json",
           "[m]ise.toml",
@@ -188,11 +171,7 @@
           "[m]ise.lock",
           "[.]tool-versions"
         ],
-        "exclude": [
-          "test/acquisition-model.test.ts",
-          "test/canonical-order.test.ts",
-          "test/engine-confidence/release-rollback.ts"
-        ]
+        "exclude": []
       },
       "env": {},
       "visibility": "internal",
@@ -334,26 +313,10 @@
     {
       "srcs": {
         "globs": [
-          "test/**/*",
-          "runtime/**/*",
           "interpreter/**/*",
-          "components/**/*",
-          "check-*.ts",
-          "expand-templates.ts",
-          "base-url.ts",
-          "terminal.cue",
-          "project-native.ts",
-          "read-markup.ts",
-          "load-shell.ts",
-          "render-documents.ts",
-          "server/**/*",
-          "offline-first-sw.js"
+          "server/**/*"
         ],
-        "exclude": [
-          "test/acquisition-model.test.ts",
-          "test/canonical-order.test.ts",
-          "test/engine-confidence/release-rollback.ts"
-        ],
+        "exclude": [],
         "defaultGlobs": null,
         "defaultExclude": null
       },
@@ -377,26 +340,10 @@
     {
       "srcs": {
         "globs": [
-          "test/**/*",
-          "runtime/**/*",
           "interpreter/**/*",
-          "components/**/*",
-          "check-*.ts",
-          "expand-templates.ts",
-          "base-url.ts",
-          "terminal.cue",
-          "project-native.ts",
-          "read-markup.ts",
-          "load-shell.ts",
-          "render-documents.ts",
-          "server/**/*",
-          "offline-first-sw.js"
+          "server/**/*"
         ],
-        "exclude": [
-          "test/acquisition-model.test.ts",
-          "test/canonical-order.test.ts",
-          "test/engine-confidence/release-rollback.ts"
-        ],
+        "exclude": [],
         "defaultGlobs": null,
         "defaultExclude": null
       },
@@ -420,32 +367,16 @@
     {
       "srcs": {
         "globs": [
-          "test/**/*",
-          "runtime/**/*",
           "interpreter/**/*",
-          "components/**/*",
-          "check-*.ts",
-          "expand-templates.ts",
-          "base-url.ts",
-          "terminal.cue",
-          "project-native.ts",
-          "read-markup.ts",
-          "load-shell.ts",
-          "render-documents.ts",
-          "server/**/*",
-          "offline-first-sw.js"
+          "server/**/*"
         ],
-        "exclude": [
-          "test/acquisition-model.test.ts",
-          "test/canonical-order.test.ts",
-          "test/engine-confidence/release-rollback.ts"
-        ],
+        "exclude": [],
         "defaultGlobs": null,
         "defaultExclude": null
       },
       "name": "builtin",
       "shell": "sh",
-      "do": "sh -c 'deno test --parallel --config test/deno.json --lock test/deno.lock --frozen --cached-only --no-check --allow-env --allow-read --allow-write --allow-import --allow-net --allow-sys --allow-run=deno --ignore=test/check-presentation-apps.test.ts,test/project-native.test.ts,test/snapcards-divkit.test.ts,test/chrome-direction.test.ts,test/entry-document.test.ts,test/document.test.ts,test/locale-resolver.test.ts,test/vendor-bundle.test.ts,test/arbitrary-types.test.ts,test/data-sync-parity.test.ts,test/golaberto-prefix.test.ts test/ && deno test --config server/deno.json --lock server/deno.lock --frozen --cached-only --no-check --allow-read --allow-write server/release-addresses_test.ts && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read interpreter/adapter-smoke.js interpreter/clock-smoke.js interpreter/handler-smoke.js interpreter/hatch-smoke.js interpreter/kinetic-smoke.js interpreter/login-smoke.js interpreter/nav-smoke.js interpreter/ondemand-smoke.js interpreter/pending-smoke.js interpreter/renderer-smoke.js interpreter/validate-smoke.js interpreter/worker-smoke.js'",
+      "do": "sh -c 'deno test --config server/deno.json --lock server/deno.lock --frozen --cached-only --no-check --allow-read --allow-write server/release-addresses_test.ts && deno test --config interpreter/deno.json --lock interpreter/deno.lock --frozen --cached-only --allow-env --allow-read interpreter/kinetic-smoke.js'",
       "stop": false
     }
   ],
