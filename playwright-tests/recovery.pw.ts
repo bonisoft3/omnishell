@@ -771,7 +771,10 @@ it("a page opened offline on a screen that keeps nothing keeps its later visits 
       await page.context().setOffline(true)
       await page.reload()
       await ready(page, "A")
+      const live = page.waitForEvent("domcontentloaded")
       await page.context().setOffline(false)
+      await live
+      await ready(page, "A")
       await page.evaluate(() => (window as any).navigate("/other"))
       await browserExpect(page.locator("#public-value")).toHaveText("public notice")
       await browserExpect.poll(() => keptPublic(page)).toContain("/other")
