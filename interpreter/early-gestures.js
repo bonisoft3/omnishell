@@ -1,10 +1,10 @@
 // What a reader does to a served document before the terminal has its handlers
-// on it. Loaded apart from the module graph, which waits for first paint, and
-// classic so it asks for nothing. A gesture held here reaches no listener, so a
+// on it. Inline in the document's head, so it listens before there is anything
+// to touch. A gesture held here reaches no listener, so a
 // half-wired screen cannot answer it and then hear it again; its native default
 // still happens. early-replay.js takes the list once the screen is live.
 (() => {
-  // It arrives on its own schedule: a shell already live must not lose its page to it.
+  // A shell already live must not lose its page to it.
   if (globalThis.__prontoLive) return;
   const TYPES = ["click", "input", "change", "keydown", "submit", "beforeinput", "compositionstart", "compositionupdate", "compositionend"];
   const held = [];

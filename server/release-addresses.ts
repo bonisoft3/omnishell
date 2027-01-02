@@ -96,7 +96,6 @@ const EXCLUDED_BUNDLE_PREFIXES = [
 ]
 const EXCLUDED_BUNDLE_EXACT = new Set([
   '/shell/hatches/ui-sdk-control-runtime.js',
-  `${INTERPRETER_BASE}/early-gestures.js`,
   PRESENTER_ENTRY,
 ])
 const isExcludedFromSharedBundle = (logical: string) =>

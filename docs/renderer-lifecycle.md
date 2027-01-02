@@ -70,6 +70,7 @@ examples, not a proof over arbitrary payloads or all histories.
 | Target | Source boundary | Rendering and retention |
 | --- | --- | --- |
 | Container renderer | Guest-authorized Mecha collections and request reads; no database-wide snapshot | Stream safe prefixes; retain only admitted documents under subscriptions. |
+| Container renderer, for a signed-in reader | One reader's `/crud` reads, with their token; no shape, no shared store | Stream after the release's frame; retain nothing. |
 | Native Worker renderer | Public read-only repeatable-read database snapshot | Its separate snapshot, streaming and edge-cache contract is [[native-worker-ssr]]. |
 | Browser | Carried, local and synchronized query results | May display stale/mixed revisions while refreshing; DOM completion is not a cache-admission proof. |
 
@@ -146,6 +147,58 @@ cancellation after each awaited boundary before continuing. Localization's
 public operation stays synchronous. Child reads start concurrently, and their
 shared first-paint barrier remains pending until every child is ready; yielding
 setup does not report a partially populated screen as complete.
+
+## A signed-in reader's render
+
+Behind required sign-in the container renderer draws only screens with
+`ssr: "ppr"` ([[../../pronto/docs/screens#How a route's first document is rendered]]),
+in `server/person.ts`. It keeps the guest store closed, since no guest reads
+there, and at startup takes each screen's frame from the door, in every locale.
+
+A response is the frame with its regions replaced. Both come from one template,
+checked by `pronto-cas`, and are cut at the same places: the edges of each
+outermost `data-live` region and the end of the body (`documentPieces`, and
+`onMark` in `renderDocument`). A piece is sent whole or not at all, so whatever
+ends a render early, the frame's own pieces complete the document. A failed
+read ends the render, because a region drawn without it would say there is
+nothing where there is.
+
+The frame's screen says `data-state="loading"`, in a tag sent before the rows.
+The last piece of a whole render starts with `reveal-screen.js`, inline, which
+sets the state the render settled in; a page the frame completes has no such
+piece and stays loading. It and `early-gestures.js` are minified into
+`inline-scripts.json` (`pnpm run bundle:inline-scripts`), which the document
+writer and the policy's hashes (`terminal.cue`) both read.
+
+Each render has its own session, store and read capture, passed as arguments.
+`createPersonStore` reads as the session it was given and never asks the device
+(`localStorage`), which is one per process; two readers' renders run at once.
+No render is joined to another, kept, or answered from one before it. The
+renders share one bounded queue. A place in it covers the session exchange, the
+entry check and the drawing, so a page past a full queue is the frame and asks
+nothing of the auth service or the database.
+
+Where the app names an `auth.entry`, the renderer asks that function as the
+person, beside the reads and within the same time limit. Regions drawn meanwhile
+wait for its answer, and anyone it does not admit gets the frame alone, for the
+browser to redirect.
+
+The gate that hides an `ssg` page is left out of a page sent to a reader with a
+session. `prepareDocument` still checks the session before the app's code runs
+and removes the drawn screen, the strip and the carried answers when it fails.
+
+A page belongs to the account it was drawn for. The renderer names it in
+`data-drawn-for` on the first region, so a response that ends early is named
+once it holds a row, and one without rows names nobody. `prepareDocument` takes
+the name off and treats another account than the one the check settled on as a
+failed check. An account changed after that and before the shell listens for it
+is found where the shell takes the decision over (`requiredSession` compares the
+stored session), and the page is dropped there too; from then on the change
+reloads the page. Only a page that passed hands its answers to the store.
+
+The service worker keeps no such page: the response is `private`, and whatever
+the worker fetches itself, a navigation included, is not marked as a document
+being opened, so it gets the frame.
 
 ## Addressing and process ownership
 

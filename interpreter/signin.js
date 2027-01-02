@@ -228,6 +228,15 @@ export async function adoptLiveSession(cfg, signedIn) {
 
 const prepared = new WeakMap();
 
+/** Takes out of `doc` what was drawn for the account it was sent to. */
+function discard(doc) {
+  doc.querySelector("#app > [data-served]")?.remove();
+  doc.querySelector("body > nav")?.remove();
+  // The answers the page was drawn from go with it: whoever signs in here
+  // next need not be who they were read for.
+  doc.getElementById("pronto-reads")?.remove();
+}
+
 export async function requiredSession(cfg, signedIn) {
   const { service, guests, entry } = cfg.auth;
   const early = prepared.get(globalThis.document);
@@ -238,6 +247,8 @@ export async function requiredSession(cfg, signedIn) {
       if (early.change) signedIn?.(...early.change);
       return early.result;
     }
+    // Another tab changed the account before this one's shell could listen for it.
+    if (sessionOwner(JSON.parse(early.stored)) !== storedSessionOwner()) discard(globalThis.document);
   }
   if (guests === false) sessionStorage.removeItem("pronto-token");
   else await upgradeEarlierGuest(cfg);
@@ -256,13 +267,27 @@ export async function requiredSession(cfg, signedIn) {
   return { adopted, session, role, confirmed: alive === true };
 }
 
+/** The account a document's rows were read for (server/person.ts), on the
+ * first region that holds them: what stands before it is the same for everyone.
+ * `prepareDocument` takes it off before the shell adopts the screen. */
+const DRAWN_FOR = "data-drawn-for";
+
+/** `region`'s markup, its element naming `account`. */
+export function nameDrawn(region, account) {
+  const tag = /^<[a-z][\w-]*/.exec(region)?.[0];
+  if (tag === undefined) throw new Error("a region starts with its element");
+  const value = account.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return `${tag} ${DRAWN_FOR}="${value}"${region.slice(tag.length)}`;
+}
+
 export async function prepareDocument(doc, policy) {
-  const discard = () => {
-    doc.querySelector("#app > [data-served]")?.remove();
-    doc.querySelector("body > nav")?.remove();
-  };
+  const named = doc.querySelector(`[${DRAWN_FOR}]`);
+  const drawnFor = named?.getAttribute(DRAWN_FOR) ?? null;
+  named?.removeAttribute(DRAWN_FOR);
+  // A page sent to a reader holding a session hides nothing (server/person.ts).
+  const reveal = () => doc.getElementById("pronto-gate")?.remove();
   if (new URLSearchParams(location.search).has("storybook")) {
-    discard();
+    discard(doc);
   } else {
     let change;
     let result;
@@ -271,15 +296,18 @@ export async function prepareDocument(doc, policy) {
     } catch (error) {
       // Boot owns the visible error surface. Never reveal on a failed check.
       prepared.set(doc, { error });
-      discard();
-      doc.getElementById("pronto-gate").remove();
+      discard(doc);
+      reveal();
       return;
     }
     const stored = localStorage.getItem("pronto-token");
+    if (!result.confirmed || (policy.entry && result.role !== policy.entry.admit) || (drawnFor !== null && drawnFor !== result.session.user.id)) discard(doc);
+    // The answers a page carries are the account's it names, and only the boot
+    // that takes this decision over may start from them.
+    else result.drawn = drawnFor !== null;
     prepared.set(doc, { policy: JSON.stringify(policy), stored, change, result });
-    if (!result.confirmed || (policy.entry && result.role !== policy.entry.admit)) discard();
   }
-  doc.getElementById("pronto-gate").remove();
+  reveal();
 }
 
 /** A guest an earlier release kept in this tab's sessionStorage, from before

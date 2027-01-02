@@ -84,6 +84,14 @@ token change retires them and disables further seed adoption for that store.
 This includes seeds not yet read into the reader-keyed answer cache. A new
 document/store establishes its own adoption boundary.
 
+A page drawn for a signed-in reader
+([[renderer-lifecycle#A signed-in reader's render]]) carries its answers too, and
+the store starts from them under the same rules: each answers once, at the
+address it was read for, until a write. Its adoption belongs to one token, the
+session the sign-in check found the page drawn for (`servedReader`), and any
+other retires it. Whose page it is stays that check's question; the store is
+told only which session may read.
+
 Seed maps, pending-session callbacks and requests waiting for reload belong to
 each store. One nullable adoption record holds its guest token and initial
 document/page; there is no module-wide "current store" or separate initial-token
@@ -99,7 +107,9 @@ clear the shared session or reload the page on behalf of the closed store.
 The injected `request` adapter supplies transport, not seed ownership.
 
 Stores in one realm still share the host's current location and session; this is
-not isolation between different users or browser contexts. An HTML seed packet
+not isolation between different users or browser contexts. A store opened by
+`createPersonStore` is the exception: its session is an argument, and it shares
+nothing with another. An HTML seed packet
 is consumed once from its document. Independent stores needing the same answers
 can each receive them explicitly through `seedReads`.
 

@@ -144,9 +144,12 @@ describe("a prerendered document", () => {
       // the first contentful paint, and nothing the shell boots from is
       // fetched ahead of it.
       expect(d.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]').length).toBe(0)
-      // But for the one script that holds what a reader does until the shell arrives.
-      const early = d.querySelector('script[src="/omnishell/interpreter/early-gestures.js"]')
-      expect(early?.hasAttribute("async")).toBe(true)
+      // But for the one script that holds what a reader does until the shell
+      // arrives, inline and waiting for no stylesheet.
+      const early = d.querySelector("script:not([src])")
+      expect(early?.textContent).toContain("__prontoEarlyGestures")
+      expect(d.querySelector('script:not([src]) ~ link[rel="stylesheet"]')).not.toBe(null)
+      expect(d.querySelector('link[rel="stylesheet"] ~ script:not([src]):not([type])')).toBe(null)
       const scripts = [...d.querySelectorAll("script")].filter((s) => s.getAttribute("type") !== "speculationrules" && s !== early)
       expect(scripts.length).toBe(1)
       expect(scripts[0].getAttribute("src")).toBe("/omnishell/interpreter/deferred-boot.js")

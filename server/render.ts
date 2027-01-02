@@ -28,7 +28,8 @@ import { withSignal } from "../interpreter/abort.js";
 import { classifyRenderRequest, RenderCapacity, type RenderPriority, renderQueue, type RenderQueueOptions } from "./render-queue.ts";
 import { parseHTML } from "linkedom";
 import { controlProperties } from "./linkedom-controls.ts";
-import { isCacheableRead, notifyDemandMirror, publicSSR, type SchemaReadMeta } from "./render-eligibility.ts";
+import { createPersonRenderer, type Draw, unnamed } from "./person.ts";
+import { isCacheableRead, notifyDemandMirror, personSSR, publicSSR, type SchemaReadMeta } from "./render-eligibility.ts";
 export { isCacheableRead, notifyDemandMirror, type SchemaReadMeta };
 
 const PRIORITY_RANK: Record<RenderPriority, number> = { interactive: 0, prefetch: 1, crawler: 2 };
@@ -483,6 +484,8 @@ export async function untilAnswered(read: () => Promise<Response>, by: number, p
  */
 export function recordReads(door: string, fetch: typeof globalThis.fetch, readKey: (url: string) => string) {
   const crud = `${door}/crud/`;
+  // The browser asks at its own origin, whatever path the door is under here.
+  const keyOf = (url: string) => readKey(url.slice(door.length));
   let made: Promise<[string, string]>[] | null = null;
   const recorded: typeof globalThis.fetch = async (input, init) => {
     const owner = made;
@@ -490,7 +493,7 @@ export function recordReads(door: string, fetch: typeof globalThis.fetch, readKe
     const url = input instanceof Request ? input.url : String(input);
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     if (owner !== null && made === owner && method === "GET" && url.startsWith(crud) && res.status === 200) {
-      made.push(res.clone().text().then((body): [string, string] => [readKey(url), body]));
+      made.push(res.clone().text().then((body): [string, string] => [keyOf(url), body]));
     }
     return res;
   };
@@ -504,7 +507,7 @@ export function recordReads(door: string, fetch: typeof globalThis.fetch, readKe
         // Collection metadata is not a row column. JSON-valued columns retain
         // their own keys, including keys that happen to begin with "$".
         const body = JSON.stringify(rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("$")))));
-        owner.push(Promise.resolve([readKey(url), body]));
+        owner.push(Promise.resolve([keyOf(url), body]));
       };
     },
     start() {
@@ -650,9 +653,9 @@ export async function createRenderServer(env: (name: string) => string | undefin
   await import("../interpreter/vendor/ses.umd.min.js");
   const { ensureSes } = await import("../interpreter/jessie.js");
   await ensureSes();
-  const { renderDocument } = await import("../interpreter/document.js");
-  const { entryConfig, routeAt } = await import("../interpreter/fragment.js");
-  const { carryReads, createRenderStores, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
+  const { renderDocument, revealScript } = await import("../interpreter/document.js");
+  const { entryConfig, routeAddress, routeAt } = await import("../interpreter/fragment.js");
+  const { carryReads, createPersonStore, createRenderStores, readKey, servedReadsScript } = await import("../interpreter/data-sync.js");
   const { compileCatalog } = await import("../interpreter/vendor/messages.js");
 
   onStarting?.();
@@ -673,6 +676,56 @@ export async function createRenderServer(env: (name: string) => string | undefin
   // through the door, while localStorage lives in memory for linkedom/DOM code.
   Object.defineProperty(globalThis, "localStorage", { value: sessionStorage, configurable: true });
   const appBase = new URL(`${door}/`);
+  if (cfg.auth?.required) {
+    const limitMs = Number(env("FIRST_ROWS_MS"));
+    if (!(limitMs > 0)) throw new Error(`FIRST_ROWS_MS is ${env("FIRST_ROWS_MS")}: the renderer bounds how long a page waits for its reader's rows`);
+    const { admitsSession, nameDrawn } = await import("../interpreter/signin.js");
+    const { documentPieces } = await import("../interpreter/document.js");
+    const routed = entryConfig(cfg, parseHTML(entry).document);
+    const tags: (string | undefined)[] = cfg.i18n === undefined ? [undefined] : Object.keys(cfg.i18n.locales);
+    // The frames the door serves everyone else, as the release made them.
+    const frames = new Map<string, string>();
+    for (const route of routed.routes.filter((r: Route) => personSSR(cfg, r))) {
+      for (const tag of tags) {
+        const address = routeAddress(routed, route, {}, tag);
+        // Another home takes this one's address (render-documents.ts).
+        if (routeAt(routed, address, "", [])?.route !== route) continue;
+        frames.set(`${route.path} ${tag}`, await (await read(address)).text());
+      }
+    }
+    const draw: Draw = async ({ found, url, session, request, signal, ...stream }) => {
+      const store = createPersonStore(door, { ...cfg, appBase }, session, request);
+      const reads = recordReads(door, globalThis.fetch, (at) => readKey(at));
+      reads.start();
+      try {
+        const { handle, state } = await renderDocument({
+          entry, parse, cfg: routed, appBase, preloadBase: new URL("/", origin),
+          route: found.route, params: found.params, locale: found.locale, written: found.written,
+          store: scopeStoreReads(store as unknown as Store, reads.capture), messages, rows: true,
+          origin, here: url.pathname, signal, ...stream,
+          report: (error: unknown) => console.warn(JSON.stringify({ screenError: { screen: found.route.screen, ...unnamed(error) } })),
+        });
+        handle.stop();
+        return revealScript(state) + servedReadsScript(await reads.stop());
+      } finally {
+        await store.close();
+      }
+    };
+    const person = await createPersonRenderer({
+      door, limitMs, queue, concurrency, draw,
+      route: (pathname, search) => {
+        const found = routeAt(routed, pathname, search, []) as Found | null;
+        return found !== null && personSSR(cfg, found.route) ? found : null;
+      },
+      frames,
+      pieces: (html) => documentPieces(parse(html)),
+      admits: (session) => admitsSession(cfg.auth, session),
+      name: nameDrawn,
+      entry: cfg.auth.entry,
+      report: (event) => console.warn(JSON.stringify({ firstRows: event })),
+    });
+    return (req: Request) => new URL(req.url).pathname === "/health" ? new Response("ok\n") : person(req);
+  }
   // Carry the answers the renderer used, including answers maintained locally.
   const { store, openDocument, collections } = createRenderStores(door, { ...cfg, appBase, keepReads: false, visitor: true }, { refreshUrl: `${door}/auth/refresh` });
   const mirrorUrl = env("MIRROR_URL");

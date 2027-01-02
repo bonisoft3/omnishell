@@ -16,6 +16,8 @@ import { describe, drawStrip, hasStrip, localizeStrip, offersSignin, signinBox, 
 import { screenEnv, parseMutationWrites, parseReadSpec, embedDeps } from "./fragment.js";
 import { hasOnMutation, interpretScreen } from "./screen.js";
 import { assetURL, preloadScreen } from "./preloads.js";
+// Written unchanged: terminal.cue names the hash of each in every policy.
+import inline from "./inline-scripts.json" with { type: "json" };
 
 /** Whether a reader of this app arrives as a guest: the session every app with
  * a table of its own hands out, unless it walls itself behind a sign-in. A
@@ -35,16 +37,23 @@ export const servesGuests = (cfg) => !cfg.auth?.required && (cfg.tables?.length 
  * document is served. `here` is
  * the document's path, which the strip marks as the current page.
  *
- * Answers the html, whether the address names nothing (gone, below), and the
- * interpreter's handle, still standing: the caller stops it, and one that
- * keeps the document can first listen to the reads that drew it.
+ * Answers the html, whether the address names nothing (gone, below), the state
+ * its screen settled in, and the interpreter's handle, still standing: the
+ * caller stops it, and one that keeps the document can first listen to the
+ * reads that drew it.
+ *
+ * `onMark` says the document's frame has already been sent, status and head
+ * included: the text is written in document order without waiting for the head,
+ * and each call says it stands at the edge of an outermost region, or at the
+ * end of the body (documentPieces).
  *
  * @param {{
  *   entry: string, parse: (html: string) => any, cfg: any, appBase: any, route: any,
  *   params?: object, locale?: string, written?: string, store: any, messages: any,
- *   rows: boolean, origin: string, here?: string, preloadBase?: string | URL, signal?: AbortSignal,
+ *   rows: boolean, origin: string, here?: string, preloadBase?: string | URL, signal?: AbortSignal, report?: (error: unknown) => void,
  *   rowPresentation?: { owns?(node: any): boolean, create(node: any, table: string): { admit(row: any): void, dispose(): void } | undefined },
  *   onHead?: (info: { status: number, gone: boolean }) => void,
+ *   onMark?: (at: string) => void,
  *   onChunk?: (chunk: string, meta?: { beforeBodyClose?: boolean }) => void,
  * }} options
  */
@@ -64,9 +73,11 @@ export async function renderDocument({
   here,
   onHead,
   onChunk,
+  onMark,
   rowPresentation,
   preloadBase = appBase,
   signal,
+  report,
 }) {
   signal?.throwIfAborted();
   if (typeof origin !== "string") throw new Error("a document's links are absolute, and no origin was given to spell them against");
@@ -115,6 +126,14 @@ export async function renderDocument({
   });
   settled.catch(() => {});
   let streamPromise = null;
+  // The stream can refuse while the screen's reads are still out, and is
+  // awaited only after them: its refusal stops the screen as the caller's would.
+  const refused = new AbortController();
+  const drawing = signal ? AbortSignal.any([signal, refused.signal]) : refused.signal;
+  const streaming = (stream) => {
+    streamPromise = stream;
+    stream?.catch((error) => refused.abort(error));
+  };
   let handle;
   let drawn = false;
   try {
@@ -123,7 +142,8 @@ export async function renderDocument({
       rowPresentation,
       origin,
       locale,
-      signal,
+      signal: drawing,
+      report,
       settleInitial: true,
       // A moment is drawn in one zone for every reader, and UTC is the one no
       // reader's machine decides; the shell's render re-draws it in theirs.
@@ -139,32 +159,33 @@ export async function renderDocument({
       },
       ...(rows && onChunk
         ? {
+            headLeads: onMark === undefined,
             onHeadReady: (screen, cas) => {
               const prefix = route.streamMutationPrefix === true ? localMutationPrefix(screen, cfg) : null;
               const startStream = () => {
                 store.assertHealthy?.();
-                headGone = gone(screen, cfg);
+                headGone = onMark === undefined && gone(screen, cfg);
                 if (!headGone) {
                   decorateDoc(screen, cas);
                   decorated = true;
                 }
                 onHead?.({ status: headGone ? 404 : 200, gone: headGone });
                 if (!headGone) {
-                  return streamDocument(doc, settled, onChunk, prefix);
+                  return streamDocument(doc, settled, onChunk, prefix, onMark);
                 }
               };
               if (hasOnMutation(screen) && prefix === null) {
-                streamPromise = settled.then(startStream);
+                streaming(settled.then(startStream));
                 return;
               }
-              streamPromise = startStream() ?? null;
+              streaming(startStream() ?? null);
             },
           }
         : {}),
       ...(rows ? {} : { handlers: false, fixtures: true }),
     }));
     if (rows) {
-      await withSignal(handle.settle(), signal);
+      await withSignal(handle.settle(), drawing);
       store.assertHealthy?.();
       resolveSettled();
     } else {
@@ -188,7 +209,7 @@ export async function renderDocument({
     const isGone = rows && (decorated ? headGone : gone(screen, cfg));
     const html = serialize(doc);
     if (onChunk && isGone) onChunk(html);
-    const answer = { html, handle, gone: isGone };
+    const answer = { html, handle, gone: isGone, state: screen.getAttribute("data-state") };
     drawn = true;
     return answer;
   } catch (err) {
@@ -278,7 +299,16 @@ function openTagOf(el) {
   return outer;
 }
 
-async function streamDocument(doc, settled, onChunk, prefix = null) {
+/** A document already drawn, as the text between the edges `onMark` names:
+ * a render of the same template can take the place of each piece in turn. */
+export async function documentPieces(doc) {
+  const pieces = [{ at: "", text: "" }];
+  await streamDocument(doc, Promise.resolve(), (chunk) => { pieces.at(-1).text += chunk; }, null,
+    (at) => { pieces.push({ at, text: "" }); });
+  return pieces;
+}
+
+async function streamDocument(doc, settled, onChunk, prefix = null, onMark) {
   let buf = "<!doctype html>\n";
   const flush = () => {
     if (buf.length > 0) {
@@ -311,6 +341,7 @@ async function streamDocument(doc, settled, onChunk, prefix = null) {
   const finishElement = (node) => {
     if (node.localName === "body") {
       flush();
+      onMark?.("body");
       return settled.then(() => {
         onChunk("", { beforeBodyClose: true });
         buf += `</${node.localName}>`;
@@ -326,7 +357,21 @@ async function streamDocument(doc, settled, onChunk, prefix = null) {
     if (p !== undefined) return p.then(() => finishElement(node));
     return finishElement(node);
   };
+  let outermost = null;
   const walk = (node) => {
+    if (onMark === undefined || outermost !== null || node.nodeType !== 1 || node.localName === "template" || !node.hasAttribute("data-live")) return walkNode(node);
+    outermost = node;
+    flush();
+    onMark(`region ${node.getAttribute("data-live")}`);
+    const done = () => {
+      outermost = null;
+      flush();
+      onMark("between");
+    };
+    const p = walkNode(node);
+    return p === undefined ? done() : p.then(done);
+  };
+  const walkNode = (node) => {
     if (node.nodeType === 8) return undefined;
     if (node.nodeType === 3) {
       const parentTag = node.parentNode?.localName;
@@ -479,7 +524,13 @@ function deferBoot(doc, auth) {
   boot.remove();
   doc.head.append(loader);
   const early = doc.createElement("script");
-  early.setAttribute("async", "");
-  early.setAttribute("src", assetURL("/omnishell/interpreter/early-gestures.js", doc).pathname);
-  doc.head.append(early);
+  early.textContent = inline.earlyGestures;
+  // Behind a stylesheet it would wait for it, and the document with it.
+  doc.head.insertBefore(early, doc.head.querySelector('link[rel="stylesheet"]'));
+}
+
+/** The script that ends a frame's loading, for the end of the document its
+ * rows were drawn into (server/person.ts). */
+export function revealScript(state) {
+  return `<script data-state="${state.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">${inline.revealScreen}</script>`;
 }

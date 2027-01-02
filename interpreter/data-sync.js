@@ -179,16 +179,9 @@ function provisionalSubject() {
   return typeof localStorage === "undefined" ? null : localStorage.getItem("pronto-provisional");
 }
 
-function userId() {
-  const s = currentSession();
-  return s === null ? provisionalSubject() : s.user?.id ?? null;
-}
-
-/** Whether the reader is a guest: no session yet, or a guest's. */
-function guest() {
-  const s = currentSession();
-  return s === null || s.user?.guest === true;
-}
+/** Who a store reads as: in a page, whoever the device holds now; in a
+ * person's render, the one person it was opened for (createPersonStore). */
+const DEVICE = { currentSession, provisionalSubject };
 
 // Remote answers a server-rendered document was drawn from: completed store
 // queries (including maintained views) and /crud GETs made as a guest. The
@@ -204,7 +197,10 @@ function guest() {
 // document it paints asks the network as before. What is carried is what a
 // fresh guest reads: only a store whose page minted its guest (createStore's
 // `mintedGuest`) answers from them, while that guest is the reader. A guest
-// from before may own rows; a reader signed in may read more.
+// from before may own rows; a reader signed in may read more. Behind required
+// sign-in a document is instead drawn with its reader's own session
+// (server/person.ts), and a store given that session's token (`servedReader`)
+// answers from them while it is the reader's.
 
 /** The element's id. offline-first-sw.js, a classic worker, spells it too. */
 export const SERVED_READS = "pronto-reads";
@@ -721,7 +717,45 @@ export function createRenderStores(base, cfg, options) {
   return { store, openDocument, collections: shared.collections };
 }
 
-export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient, shared = undefined, transport = createTransport(cfg.ensureSession) } = {}) {
+/**
+ * One person's store for one render on the server: every read is a /crud GET
+ * `request` makes, so the door and the database decide each as they decide the
+ * person's own. `session` is theirs and is named nowhere else, since renders
+ * for different people run at once in one process. It opens no shape, keeps no
+ * answer and writes nothing remote.
+ *
+ * @param {string} base
+ * @param {any} cfg
+ * @param {{ token: string, user: { id: string } }} session
+ * @param {(url: string, init?: RequestInit) => Promise<Response>} request
+ */
+export function createPersonStore(base, cfg, session, request) {
+  const schema = { ...cfg.schema };
+  for (const t of cfg.tables ?? []) if (cfg.local?.[t] === undefined) schema[t] = { ...schema[t], durability: "server" };
+  return createStore(base, { ...cfg, schema, read: {}, flags: undefined, keepReads: false }, {
+    request,
+    shared: {
+      collections: {}, ready: Promise.resolve(),
+      invalidationEpoch: () => null, subscribeInvalidation: () => () => {},
+    },
+    transport: { http: request, send: async (url, init) => ({ res: await request(url, init), conflicted: false }), close() {} },
+    reader: { currentSession: () => session, provisionalSubject: () => null },
+  });
+}
+
+export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {string | undefined} */ (undefined), request: transportRequest = /** @type {typeof http | undefined} */ (undefined), schedule: enqueue = later, createClient = createMechaClient, shared = undefined, transport = createTransport(cfg.ensureSession), reader = DEVICE } = {}) {
+  // These shadow the module's: nothing below may ask the device directly.
+  const { currentSession, provisionalSubject } = reader;
+  const token = () => currentSession()?.token ?? null;
+  const userId = () => {
+    const s = currentSession();
+    return s === null ? provisionalSubject() : s.user?.id ?? null;
+  };
+  /** Whether the reader is a guest: no session yet, or a guest's. */
+  const guest = () => {
+    const s = currentSession();
+    return s === null || s.user?.guest === true;
+  };
   const pendingSession = cfg.ensureSession ?? null;
   const ensureWriteSession = cfg.ensureWriteSession ?? null;
   const subjectlessVisitor = cfg.visitor === true || ensureWriteSession !== null;
@@ -767,14 +801,15 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // drops them; writes to browser-owned tables (`cfg.local`) do not.
   let served = new Map();
   const prefetchedPages = new Map();
-  let adoption = cfg.mintedGuest === true
-    ? { reader: token(), document: globalThis.document, page: globalThis.location?.href }
+  const servedReader = cfg.servedReader ?? null;
+  let adoption = cfg.mintedGuest === true || servedReader !== null
+    ? { reader: servedReader ?? token(), document: globalThis.document, page: globalThis.location?.href }
     : null;
 
   function canServeReads() {
     if (adoption === null) return false;
     const current = token();
-    if (guest() && (adoption.reader === null || current === adoption.reader)) {
+    if (servedReader !== null ? current === servedReader : guest() && (adoption.reader === null || current === adoption.reader)) {
       adoption.reader = current;
       return true;
     }
@@ -2107,7 +2142,7 @@ export function createStore(base = "", cfg = {}, { refreshUrl = /** @type {strin
   // A guest session minted while adopting a served document is the same reader
   // before and after its token settles: keying on token() alone would orphan
   // every read answered from #pronto-reads before POST /auth/guest returned.
-  const readerKey = () => canServeReads() ? "guest" : token() ?? "";
+  const readerKey = () => canServeReads() && servedReader === null ? "guest" : token() ?? "";
   const recallKey = (table, order, opts) => `${readerKey()} ${table} ${JSON.stringify([order ?? null, opts.filter ?? null, opts.select ?? null])}`;
   function keep(memo, key, entry) {
     memo.delete(key);

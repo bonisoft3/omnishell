@@ -69,6 +69,20 @@ describe("a route's address", () => {
     expect(routeHref(CFG, "arena", {}, "es")).toBe("/es")
   })
 
+  // The door serves /regras/ as /regras, so the renderer behind it and the app
+  // over its page are both asked about the slashed spelling.
+  it("is read with one trailing slash as without it", () => {
+    for (const [path, screen] of [["/regras/", "regras"], ["/es/reglas/", "regras"], ["/es/", "arena"], ["/", "arena"]]) {
+      expect(routeAt(CFG, path, "?rodada=3", [])?.route.screen).toBe(screen)
+    }
+    expect(routeAt(CFG, "/artigo/porto/", "", [])?.params).toEqual({ slug: "porto" })
+    expect(routeAt(CFG, "/regras//", "", [])).toBe(null)
+    for (const path of ["/notes", "/notes/"]) {
+      expect(routeAt({ routes: [{ path: "/notes/", screen: "notes" }] }, path, "", [])?.route.screen).toBe("notes")
+    }
+    expect(routeAt(CFG, "/artigo/", "", [])).toBe(null)
+  })
+
   it("fills every :param, encoded", () => {
     expect(routeHref(CFG, "article", { slug: "a b/c" }, "es")).toBe("/es/articulo/a%20b%2Fc")
   })

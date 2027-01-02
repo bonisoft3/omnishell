@@ -537,9 +537,8 @@ until the screen it asked for is on show, which can take seconds on a cold route
 
 Nothing on show is replaced, so the reader's focus, scroll, selection and
 anything typed stay where they are; a control typed into before the shell
-arrived is held as edited, as one typed into after is. A document asks for
-`early-gestures.js` from its `<head>`, apart from the modules that wait for
-first paint, and what a reader does until the screen is live goes to it and to
+arrived is held as edited, as one typed into after is. A document carries
+`early-gestures.js` in its `<head>`, ahead of anything to touch, and what a reader does until the screen is live goes to it and to
 nothing else: a half-wired screen could answer a gesture and then hear it again.
 The shell replays held gestures in order once it has the screen (`early-replay.js`),
 without repeating native defaults that already happened. Forms with declared

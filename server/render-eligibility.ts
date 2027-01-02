@@ -2,6 +2,12 @@ export function publicSSR(cfg: { auth?: { required?: boolean } }, route: { ssr?:
   return !cfg.auth?.required && route.access !== 'private' && route.ssr === 'ssr'
 }
 
+/** A private screen whose frame is made at release and whose rows are drawn,
+ * in the same response, for the person who opened it (person.ts). */
+export function personSSR(cfg: { auth?: { required?: boolean } }, route: { ssr?: string }): boolean {
+  return cfg.auth?.required === true && route.ssr === 'ppr'
+}
+
 export type SchemaReadMeta = {
   durability?: string;
   remote?: { sync?: string; lifecycle?: string };

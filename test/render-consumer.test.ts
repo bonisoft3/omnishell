@@ -67,6 +67,72 @@ Deno.test("cancelling initial hydration stops its screen before a late query res
 	});
 });
 
+// Regression: the stream's refusal was heard only after the reads it never
+// waited for, so until then it was an unhandled rejection, and after them late.
+Deno.test("a stream that refuses ends its render at once, while a read is out", async () => {
+	const callbacks = new Set<() => void>();
+	const answer = Promise.withResolvers<unknown[]>();
+	const route = {
+		screen: "refuse",
+		path: "/",
+		nav: { strip: false },
+		files: { html: "refuse.html", css: "refuse.css", handlers: [] },
+	};
+	const unheard: unknown[] = [];
+	const listen = (event: PromiseRejectionEvent) => {
+		event.preventDefault();
+		unheard.push(event.reason);
+	};
+	globalThis.addEventListener("unhandledrejection", listen);
+	try {
+		await withBrowser({
+			fetch: async (input: RequestInfo | URL) =>
+				new Response(
+					String(input).endsWith(".css")
+						? ""
+						: '<section class="screen"><div data-live="item"><template data-item><p data-text="{name}"></p></template></div></section>',
+				),
+		}, async () => {
+			const late = setTimeout(() => answer.resolve([]), 2000);
+			const started = performance.now();
+			await assertRejects(
+				() =>
+					renderDocument({
+						entry: '<html><head></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>',
+						parse: (text) => parseHTML(text).document,
+						cfg: { app: "refuse", routes: [route] },
+						route,
+						appBase: new URL("https://refuse.test/"),
+						messages: {},
+						rows: true,
+						origin: "https://refuse.test",
+						onChunk() {},
+						onMark() {
+							throw new Error("another template");
+						},
+						store: {
+							subscribe(_table: string, fn: () => void) {
+								callbacks.add(fn);
+								return () => callbacks.delete(fn);
+							},
+							query: () => answer.promise,
+						},
+					}),
+				Error,
+				"another template",
+			);
+			clearTimeout(late);
+			const elapsed = performance.now() - started;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			assertEquals(unheard, []);
+			assertEquals(elapsed < 1000, true);
+			assertEquals(callbacks.size, 0);
+		});
+	} finally {
+		globalThis.removeEventListener("unhandledrejection", listen);
+	}
+});
+
 Deno.test({
 	name:
 		"a cancelled lazy-query consumer releases its waiter without cancelling a surviving consumer",

@@ -998,7 +998,6 @@ Deno.test('sourceMaps leads every script it bundles or minifies back to its sour
   const write = async (dir: string) => {
     const { modules } = await terminalModules()
     await copyInterpreter(path.join(dir, 'omnishell/interpreter'), modules)
-    await copyInterpreter(path.join(dir, 'omnishell/interpreter'), ['early-gestures.js'])
     for (const sub of ['screens', 'hatches', 'engine']) await Deno.mkdir(path.join(dir, 'shell', sub), { recursive: true })
     const text = (name: string, body: string) => Deno.writeTextFile(path.join(dir, name), body)
     await text('shell/index.html', '<!doctype html><html><head><base href="/shell/"></head><body><script type="module" src="./boot.js"></script></body></html>')
@@ -1055,7 +1054,6 @@ Deno.test('sourceMaps leads every script it bundles or minifies back to its sour
     }
     assert.equal(await trace('/shell/hatches/second.mjs', '"second-marker"'), '/shell/hatches/second.mjs:4:18')
     assert.equal(await trace('/shell/engine/present.js', '"present-marker"'), '/shell/engine/present.js:2:18')
-    assert.match(await trace('/omnishell/interpreter/early-gestures.js', 'addEventListener'), /^\/omnishell\/interpreter\/early-gestures\.js:/)
     const map = (await names(out)).find(name => /-present\.js\.map$/.test(name) || /-presenter\.js\.map$/.test(name))!
     assert.ok((await Deno.readFile(path.join(out, map + '.br'))).length > 0)
   } finally {

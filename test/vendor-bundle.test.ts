@@ -11,6 +11,19 @@ async function digest(path: string): Promise<string> {
 
 const PLUGIN = fileURLToPath(new URL("../", import.meta.url));
 
+Deno.test("the inline scripts are what their sources build", async () => {
+  const built = await Deno.makeTempFile({ suffix: ".json" });
+  try {
+    const argv: string[] = JSON.parse(await Deno.readTextFile(join(PLUGIN, "package.json"))).scripts["bundle:inline-scripts"].split(" ");
+    const kept = argv.pop()!;
+    const { success, stderr } = await new Deno.Command(argv[0], { args: [...argv.slice(1), built], cwd: PLUGIN }).output();
+    if (!success) throw new Error(new TextDecoder().decode(stderr));
+    assertEquals(await Deno.readTextFile(join(PLUGIN, kept)), await Deno.readTextFile(built), "Rebuild with pnpm run bundle:inline-scripts");
+  } finally {
+    await Deno.remove(built);
+  }
+});
+
 for (const name of ["xstate", "xwing"]) Deno.test({
   name: `the vendored ${name} bundle is what its source builds`,
   sanitizeOps: false,

@@ -598,6 +598,8 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
     else if (cfg.auth && !cfg.auth.required) await upgradeEarlierGuest(cfg);
     const required = cfg.auth?.required ? await requiredSession(cfg, conversions?.signedIn) : null;
+    // The check dropped what was drawn for an account that is no longer the device's.
+    if (served !== null && !served.isConnected) served = servedStrip = initialFields = null;
     const device = !required && mintsGuests(cfg) ? await adoptLiveSession(cfg, conversions?.signedIn) : null;
     const adopted = required ? required.adopted : device?.adopted ?? null;
     let clearedBadSession = false;
@@ -842,6 +844,10 @@ export async function createShell({ config, mount, preload = true, hostDomModule
 
     await catalogued;
     const { createStore } = await dataPlane;
+    // The session the document was drawn and checked for starts from its
+    // answers; one that signs in at the gate, or that the page becomes later,
+    // reads its own.
+    let servedReader = required?.drawn ? required.session.token : null;
     const beforeStore = budget();
     if (beforeStore) await beforeStore;
     // One store per session: its rows and shapes are what that session
@@ -906,6 +912,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       identity,
       appBase,
       mintedGuest,
+      servedReader,
       ensureSession: null,
       ensureWriteSession: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSession : null,
       ensureWriteSubject: !cfg.auth?.required && mintsGuests(cfg) ? ensureWriteSubject : null,
@@ -1073,6 +1080,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       session = next;
       signedIn = person;
       mintedGuest = next === null ? !cfg.auth?.required && mintsGuests(cfg) : !person;
+      servedReader = null;
       guestSession = null;
       sessionLifecycle.setSession(next);
       releasePreferences();

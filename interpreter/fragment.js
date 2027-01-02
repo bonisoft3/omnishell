@@ -922,9 +922,11 @@ export function entryValues(route) {
 // query string is folded in under its own names, so `?q=x` reaches a screen as
 // {param.q}.
 function matchRoute(pattern, path, allowed = {}) {
-  const [cleanPath, queryString] = path.split("?");
-  const ps = pattern.split("/");
-  const xs = cleanPath.split("/");
+  const [spelled, queryString] = path.split("?");
+  // The door takes one trailing slash (pronto's #routeRegexp).
+  const segments = (address) => address.replace(/(?<=.)\/$/, "").split("/");
+  const ps = segments(pattern);
+  const xs = segments(spelled);
   if (ps.length !== xs.length && !(ps.length === xs.length + 1 && optionalSegment(ps[ps.length - 1]))) return null;
   const params = {};
   // The query is read FIRST so the pattern's own captures land over it: a

@@ -115,7 +115,7 @@ describe("overlapping render ownership", () => {
     waiting.b.resolve(); waiting.a.resolve()
     const results = await Promise.all([a, b])
     for (const [i, id] of ['a', 'b'].entries()) {
-      expect([...results[i].keys()]).toEqual([`https://context.test/crud/${id}`])
+      expect([...results[i].keys()]).toEqual([`/crud/${id}`])
     }
     expect(callbacks.size).toBe(0)
   })

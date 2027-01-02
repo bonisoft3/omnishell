@@ -69,6 +69,16 @@ describe("the reads a render makes", () => {
     expect(await reads.stop()).toEqual(new Map([[readKey(current), '[{"id":"current-render"}]']]))
   })
 
+  // On Kubernetes the renderer's door is a path on its sidecar.
+  it("are named as the browser asks for them, whatever path the door is under", async () => {
+    const door = "http://localhost:3500/v1.0/invoke/caddy/method"
+    const reads = recordReads(door, async () => Response.json([{ id: "t1" }]), (url) => readKey(url))
+    reads.start()
+    await reads.fetch(`${door}/crud/team?select=*`)
+    reads.capture(`${door}/crud/player?select=*`)?.([{ id: "p1" }])
+    expect([...(await reads.stop()).keys()].sort()).toEqual(["/crud/player?select=*", "/crud/team?select=*"])
+  })
+
   it("survive the parser whatever their rows hold", () => {
     const body = JSON.stringify([{ name: "</script><script>alert(1)</script>", note: "a b" }])
     const html = carryReads("<!doctype html><html><body><main></main></body></html>", new Map([["/crud/team", body]]), servedReadsScript)
@@ -334,6 +344,43 @@ describe("a document carrying its reads", () => {
       expect(await store.query("team", null, { filter: "slug=eq.flamengo" })).toEqual([{ id: "t1", name: "network" }])
       expect(asked.length).toBe(1)
     }, true)
+  })
+
+  // Behind required sign-in the document was drawn with the reader's own
+  // session, and the sign-in check found it still theirs (signin.js).
+  describe("for the signed-in reader it was drawn for", () => {
+    const mine = { ...cfg, mintedGuest: false, servedReader: "t" }
+    const flamengo = { filter: "slug=eq.flamengo" }
+    const network = [{ id: "t1", name: "network" }]
+
+    it("answers each read once", () => inDocument(async (asked) => {
+      const store = createStore("", mine)
+      expect(await store.query("team", null, { ...flamengo, current: true })).toEqual(served)
+      expect(asked).toEqual([])
+      expect(document.getElementById("pronto-reads")).toBe(null)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(await store.query("team", null, { ...flamengo, current: true })).toEqual(network)
+    }, true))
+
+    it("asks the network once the shell has moved to another address", () => inDocument(async () => {
+      const store = createStore("", mine)
+      globalThis.location = new URL("https://gol.example/equipe/santos") as unknown as Location
+      expect(await store.query("team", null, flamengo)).toEqual(network)
+    }, true))
+
+    it("asks the network after a write", () => inDocument(async () => {
+      const store = createStore("", mine)
+      await store.upload("crest", new Blob(["png"]))
+      expect(await store.query("team", null, flamengo)).toEqual(network)
+    }, true))
+
+    // The device's session can be another's by the time the store is made.
+    it("asks the network once the device holds another session, and drops what was carried", () => inDocument(async () => {
+      localStorage.setItem("pronto-token", JSON.stringify({ token: "other", user: { id: "u2" } }))
+      const store = createStore("", mine)
+      expect(await store.query("team", null, flamengo)).toEqual(network)
+      expect(document.getElementById("pronto-reads")).toBe(null)
+    }, true))
   })
 
   // Regression: a 401 forgot the token after the guest was minted, and every

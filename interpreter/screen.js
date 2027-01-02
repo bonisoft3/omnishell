@@ -238,7 +238,7 @@ export function prefetchScreen(appBase, route) {
 let leaving = false;
 globalThis.addEventListener?.("pagehide", () => { leaving = true; });
 globalThis.addEventListener?.("pageshow", () => { leaving = false; });
-const report = (err) => {
+const logError = (err) => {
   if (!leaving) console.error(err);
 };
 
@@ -2285,6 +2285,7 @@ const PROMPT_FOLD_MS = 4;
 const inFlight = new WeakMap();
 
 export async function interpretScreen(mount, appBase, route, store, params = {}, opts = {}) {
+  const report = opts.report ?? logError;
   opts.signal?.throwIfAborted();
   const document = mount.ownerDocument;
   const screenOpts = opts;
@@ -6231,7 +6232,7 @@ export async function interpretScreen(mount, appBase, route, store, params = {},
 
   if (opts.onHeadReady) {
     track((async () => {
-      await Promise.all(regions.map((r) => r.el._prontoOwnReady));
+      if (opts.headLeads !== false) await Promise.all(regions.map((r) => r.el._prontoOwnReady));
       setTimeout(resolveHeadFlushed, 0);
       await opts.onHeadReady(screen, cas, settleActions);
     })()).catch((err) => {
