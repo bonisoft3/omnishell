@@ -38,6 +38,7 @@ export { routeAt } from "./fragment.js";
 import { assetURL, preloadLinkedScreens, preloadScreen, releaseOf, setRelease } from "./preloads.js";
 import { startLinkPrefetch } from "./link-prefetch.js";
 import { signalName } from "./passkey-signals.js";
+import { Unreached, askEntry, bootEntry, unreached } from "./reach.js";
 import { requiredSession, adoptLiveSession, adoptGuest, askAhead, cover, deviceAccounts, deviceName, dropAhead, forgetAccount, forgetSession, keepsWork, learnDeviceAlone, loginCeremony, mintGuest, provisionalKey, provisionalWorkKey, mintsGuests, nameForm, nameTaken, openRecoveryDialog, passkeyCancelled, passkeyFramed, passkeyGetDenied, passkeyGetFrameDenied, postJson, recoveryCodeStep, renderAuthError, requireIdentity, providersOffered, recoveryKey, registerCeremony, rememberAccount, renameAccount, renderLogin, renderSession, renderSignin, revokePush, sessionOwner, storedSessionOwner, syncAuthDOM, uncover, upgradeEarlierGuest } from "./signin.js";
 
 const releaseKey = (imports) => templateHash(JSON.stringify(imports));
@@ -597,7 +598,37 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
     }
     else if (cfg.auth && !cfg.auth.required) await upgradeEarlierGuest(cfg);
-    const required = cfg.auth?.required ? await requiredSession(cfg, conversions?.signedIn) : null;
+    let required = null;
+    let closed = false;
+    if (cfg.auth?.required) {
+      try {
+        required = await requiredSession(cfg, conversions?.signedIn);
+      } catch (error) {
+        if (!(error instanceof Unreached)) throw error;
+        closed = true;
+      }
+    }
+    // Every way in is the server's, so a gate it does not answer for is not drawn.
+    if (closed || (required?.session === null && await unreached())) {
+      await catalogued;
+      const { locale } = localeAt(cfg, location.pathname || "/", location.search ?? "", globalThis.navigator?.languages);
+      dismissSplash();
+      takeEarlyGestures();
+      const note = document.createElement("div");
+      note.className = "shell-unreached";
+      note.setAttribute("role", "alert");
+      const said = document.createElement("p");
+      said.textContent = chrome("chrome_unreached", locale);
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = chrome("chrome_unreached_retry", locale);
+      retry.addEventListener("click", () => location.reload());
+      note.append(said, retry);
+      mount.replaceChildren(note);
+      addEventListener("online", () => location.reload(), { once: true });
+      // Nobody is handed a shell that has not opened.
+      return new Promise(() => {});
+    }
     // The check dropped what was drawn for an account that is no longer the device's.
     if (served !== null && !served.isConnected) served = servedStrip = initialFields = null;
     const device = !required && mintsGuests(cfg) ? await adoptLiveSession(cfg, conversions?.signedIn) : null;
@@ -862,7 +893,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       ? await openRouteCheckpoints(running, visitSubject) : null;
     const routePath = () => location.pathname + location.search;
     const bootPath = routePath();
-    const restored = checkpoints && arriving?.route.offlineReads === "replicated" && navigator.onLine === false
+    const restored = checkpoints && arriving?.route.offlineReads === "replicated" && await unreached()
       ? await checkpoints.read(routePath()) : null;
     let publishedPath;
     let group;
@@ -898,12 +929,12 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     }
     if (checkpoints && !restored) addEventListener("online", publicRowsChanged);
     let redirectedFrom;
-    const snapshots = browserShapeSnapshots(cfg, appBase.href, running?.["/shell/shell.json"]);
+    const snapshots = browserShapeSnapshots(cfg, appBase.href, running?.["/shell/shell.json"], unreached);
     let resumeOnSync;
     const makeStore = () => createStore("", {
       ...cfg,
       snapshots,
-      onReconnect: navigator.onLine === false ? () => resumeOnSync?.() : undefined,
+      onReconnect: bootEntry() || navigator.onLine === false ? () => resumeOnSync?.() : undefined,
       publicCheckpoint: restored?.collections,
       onPublicChange: checkpoints && !restored ? publicRowsChanged : undefined,
       // Asked as each collection starts syncing: a guest minted or adopted
@@ -1788,22 +1819,19 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         ...(initialFields === null ? {} : { initial: [...new Map([...(recovery?.initial ?? []), ...initialFields])] }),
       }));
     };
-    if (restored || (snapshots && navigator.onLine === false)) {
+    if (bootEntry() || navigator.onLine === false) {
+      // The boot does not wait to learn whether it was answered: its live
+      // reads leave beside the question.
       const resumeLive = async () => {
         if (!resumeOnSync) return;
         resumeOnSync = undefined;
+        if (!await unreached()) return;
         try { await saveForReload(); } finally { location.reload(); }
       };
       resumeOnSync = resumeLive;
-      // A public visit checkpoint has no live subscription to wake it.
-      // Eager shapes keep retrying and confirm reachability through onReconnect.
-      if (restored) {
-        if (navigator.onLine) { await resumeLive(); return; }
-        addEventListener("online", resumeLive, { once: true });
-      }
     }
     heal = async () => {
-      if (!canHeal()) return false;
+      if (!canHeal() || await unreached()) return false;
       await saveForReload();
       await purgeEntries();
       sessionStorage.setItem(HEAL_KEY, String(Date.now()));
@@ -1835,7 +1863,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (canonical !== undefined) restate(restatedHref(canonical, location.search, location.hash));
         ({ route, params, locale, written } = currentRoute());
       }
-      if (checkpoints && navigator.onLine === false && route.offlineReads === "replicated" && (routePath() !== bootPath || current)) {
+      if (checkpoints && route.offlineReads === "replicated" && (routePath() !== bootPath || current) && (navigator.onLine === false || await unreached())) {
         const savedVisit = await checkpoints.read(routePath(), { pointerOnly: true });
         if (turn !== showing) return;
         if (savedVisit && savedVisit !== restored?.visit) {
@@ -2178,7 +2206,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         await Promise.race([showTurn(navigationType, turn, boundPresentation), expired, aborted]);
         if (turn === showing) {
           const address = location.pathname + location.search;
-          if (checkpoints && !restored && navigator.onLine && current?.route.offlineReads === "replicated") {
+          if (checkpoints && navigator.onLine && current?.route.offlineReads === "replicated" && !await unreached()) {
             const from = redirectedFrom?.target === address ? redirectedFrom : undefined;
             if (from || group?.route !== current.route || group.search !== location.search || !Object.entries(group.params).every(([k, v]) => current.params[k] === v)) {
               visit = crypto.randomUUID();
@@ -2430,18 +2458,14 @@ export async function createShell({ config, mount, preload = true, hostDomModule
       })().finally(() => { restarting = null; });
       return restarting;
     };
+    let firstEntry = bootEntry();
     const checkRelease = () => {
       if (checking || running === null) return checking;
       checking = (async () => {
-        let res;
-        try {
-          res = await fetch(location.href, { cache: "no-store", headers: { accept: "text/html" } });
-        } catch (error) {
-          // Offline, or the door is down: no deployment is learned of.
-          if (error instanceof TypeError) return;
-          throw error;
-        }
-        if (!res.ok) return;
+        const res = await (firstEntry ?? askEntry());
+        firstEntry = undefined;
+        // Offline, or the door is down: no deployment is learned of.
+        if (res === null || !res.ok) return;
         // A portal or a door answering for ours redirects, serves another
         // kind of document, or a page without a release map: nothing is
         // learned of, and the screen stays. A broken entry is a boot's to
@@ -2450,6 +2474,9 @@ export async function createShell({ config, mount, preload = true, hostDomModule
         if (res.redirected || (kind !== null && !kind.includes("text/html"))) return;
         const found = SERVED_MAP.exec(await res.text());
         if (found === null) return;
+        // A table opened on its kept rows keeps retrying, and its first answer
+        // is what reloads: any sooner, the page would come back without them.
+        if (resumeOnSync && !snapshots?.opened && await unreached()) return resumeOnSync();
         const next = JSON.parse(found[1]).imports;
         const plan = planRelease(running, next, cfg.routes.map((r) => ({
           html: new URL(r.files.html, appBase).pathname,
@@ -2573,6 +2600,7 @@ export async function createShell({ config, mount, preload = true, hostDomModule
     // Painted from the worker's copy, which is any deployment old.
     if (document.querySelector('meta[name="pronto-kept"]')) heed();
     setInterval(heed, RELEASE_CHECK_MS);
+    addEventListener("online", heed);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) heed();
     });

@@ -100,7 +100,9 @@ is `chrome_passkey`, `chrome_signin_with`, `chrome_device`, `chrome_close`,
 `chrome_signed_in_guest`, `chrome_create_passkey`, `chrome_delete_account`,
 `chrome_delete_confirm`, `chrome_ways`, `chrome_way_add`, `chrome_way_remove`,
 `chrome_way_taken`, `chrome_ways_stale`, `chrome_recovery`,
-`chrome_recovery_hint` and `chrome_later`.
+`chrome_recovery_hint` and `chrome_later`. `.shell-unreached` is the page of an
+app without guests that the server did not answer: `chrome_unreached` and a
+button, `chrome_unreached_retry`.
 
 ## What you are writing
 

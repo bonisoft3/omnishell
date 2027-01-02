@@ -224,8 +224,9 @@ async function openVisits(release, name, routeKey, byPath = false) {
 }
 
 // The Mecha eager-shape snapshot contract. A shorter key marks a complete
-// shape, so an acquired empty table survives a restart too.
-export function browserShapeSnapshots(cfg, app, release) {
+// shape, so an acquired empty table survives a restart too. `unreached` is
+// reach.js's: the kept rows are read only where nothing answers.
+export function browserShapeSnapshots(cfg, app, release, unreached) {
   if (typeof indexedDB === "undefined" || cfg.sql || globalThis.__omnishellSql || globalThis.__omnishellStorage?.sql) return;
   const offline = new Set(Object.keys(cfg.schema ?? {}).filter(t => cfg.schema[t].durability === "offline"));
   if (!offline.size) return;
@@ -265,17 +266,22 @@ export function browserShapeSnapshots(cfg, app, release) {
   let wiped = false;
   const empty = () => ({ ready: false, rows: [] });
   return {
+    /** Whether a table was opened on its kept rows. */
+    opened: false,
     async load(table, subject) {
       if (wiped || !eligible(table, subject)) return empty();
       // A new eager subscription starts at the beginning of its shape.
       // Replace the previous acquisition only once the new one is complete.
       acquiring.set(acquisition(table, subject), new Map());
-      if (navigator.onLine) return empty();
+      if (!await unreached()) return empty();
       const key = [subject, release, table];
       return transact("readonly", store => {
         const ready = store.get(key);
         const rows = store.getAll(IDBKeyRange.bound(key, [...key, []], true));
-        return () => ({ ready: ready.result === true, rows: ready.result ? rows.result : [] });
+        return () => {
+          if (ready.result) this.opened = true;
+          return { ready: ready.result === true, rows: ready.result ? rows.result : [] };
+        };
       });
     },
     async applyBatch(table, subject, ops, ready) {

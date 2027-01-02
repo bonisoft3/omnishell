@@ -173,6 +173,8 @@ const ACCOUNT_EXTRA = {
   chrome_delete_keep: "Keep my account",
   chrome_passkey_framed: "Passkeys can't be used inside an embedded view. Open this page in a new tab to sign in.",
   chrome_passkey_open_tab: "Open in a new tab",
+  chrome_unreached: "No connection. This page opens once the server answers.",
+  chrome_unreached_retry: "Try again",
 };
 
 export const CHROME = { ...LOGIN, ...SESSION, ...SIGNIN, ...PROVIDERS, ...CONSENT, ...RECOVERY, ...ENROLLED, ...ADMISSION, ...ACCOUNT_EXTRA };

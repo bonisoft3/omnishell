@@ -520,7 +520,7 @@ _presenterPolicy: _ @embed(file="presenter-security-policy.txt", type=text)
 		modules: [...#Path]
 		modules: [
 			"shell.js", "cortex-navigation.js", "row-attachments.js", "machine-engine.js", "observe-actor.js", "invoked-actors.js", "chrome.js", "screen.js", "action-binding.js", "screen-shortcuts.js", "presentation-outputs.js", "time.js", "fragment.js", "data-sync.js", "interaction-collections.js", "feature-flags.js", "abort.js", "validate.js", "render.js",
-			"release-plan.js", "read-contract.js", "early-replay.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js", "revalidation.js", "source-sync.js",
+			"release-plan.js", "read-contract.js", "early-replay.js", "reach.js", "nav-feedback.js", "preloads.js", "link-prefetch.js", "passkey-signals.js", "signin.js", "consent.js", "attribution.js", "events.js", "conversions.js", "markup.js", "script-url.js", "deferred-boot.js", "revalidation.js", "source-sync.js",
 			"host-dom.js", "dom-ownership.js", "hatch.js", "hatch-worker.js", "hatch-presenter.js", "presenter-realm.js", "presenter.js",
 			"storybook.js", "jessie.js", "statechart.js", "kinetic.js", "kinetic-milestones.js", "kinetic-session.js", "kinetic-sound.js", "kinetic-mount.js", "rtc-channel.js", "prng.js",
 			"vendor/mecha-client.js", "vendor/flagd.js", "vendor/openfeature.js", "vendor/xstate.js", "vendor/js-yaml.js", "vendor/ses.umd.min.js", "vendor/morphlex.js",

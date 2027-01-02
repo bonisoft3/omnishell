@@ -6,6 +6,7 @@ import { parseMarkup } from "./markup.js";
 import { ACCOUNT_ICONS, accountBox, nameOf, offersSignin, ownName, providerHref, providerKey, providerName, signinBox, stroke, supportsPasskeys, worded } from "./chrome.js";
 import { authPosture } from "./cortex-navigation.js";
 import { signal, signalName } from "./passkey-signals.js";
+import { unanswered, unreached } from "./reach.js";
 
 export const recoveryKey = "pronto-release-recovery";
 export const sessionOwner = (session) => {
@@ -115,8 +116,8 @@ const sessionHinted = () => (globalThis.document?.cookie ?? "").split(";").some(
  * service says: a release its program's, a local stack none, each signing in
  * by redirect or, `credential` naming its client, by its own button; and what
  * a passkey may do there, a local stack's signing up where a release's may
- * only be enrolled. Offline, none can be reached, so none is drawn; online, a
- * lookup that fails is a fault. */
+ * only be enrolled. With the server unreached none can be, so none is drawn;
+ * otherwise a lookup that fails is a fault. */
 export async function providersOffered(cfg) {
   const declared = cfg.auth.providers ?? [];
   if (declared.length === 0) return { providers: declared, credential: {} };
@@ -124,7 +125,7 @@ export async function providersOffered(cfg) {
   try {
     res = await fetch(`${cfg.auth.service}/oidc`, { credentials: "same-origin" });
   } catch (error) {
-    if (!(error instanceof TypeError) || globalThis.navigator?.onLine !== false) throw error;
+    if (!(error instanceof TypeError) || !await unreached()) throw error;
     return { providers: [], credential: {} };
   }
   if (!res.ok) throw new Error(`${res.status} GET ${cfg.auth.service}/oidc`);
@@ -165,7 +166,8 @@ export async function adoptDeviceSession(cfg, signedIn = () => {}, lives = accou
       }
     }
   } catch (error) {
-    if (accountsOnly || !(error instanceof TypeError)) throw error;
+    if (!(error instanceof TypeError)) throw error;
+    if (accountsOnly && !(cfg.auth.offline && await unreached())) throw await unanswered(error);
     return null;
   }
   // Signed out elsewhere, or the link revoked: the hint is stale, and the
@@ -238,12 +240,12 @@ function discard(doc) {
 }
 
 export async function requiredSession(cfg, signedIn) {
-  const { service, guests, entry } = cfg.auth;
+  const { service, guests, entry, offline } = cfg.auth;
   const early = prepared.get(globalThis.document);
   if (early) {
     prepared.delete(globalThis.document);
     if ("error" in early) throw early.error;
-    if (early.policy === JSON.stringify({ service, guests, entry }) && early.stored === localStorage.getItem("pronto-token")) {
+    if (early.policy === JSON.stringify({ service, guests, entry, offline }) && early.stored === localStorage.getItem("pronto-token")) {
       if (early.change) signedIn?.(...early.change);
       return early.result;
     }
@@ -262,7 +264,7 @@ export async function requiredSession(cfg, signedIn) {
     forgetSession();
     return { adopted, session: null };
   }
-  const role = entry && session ? await postJson(`/crud/rpc/${entry.rpc}`, {}, session.token) : undefined;
+  const role = entry && session ? await postJson(`/crud/rpc/${entry.rpc}`, {}, session.token).catch(async (error) => { throw await unanswered(error); }) : undefined;
   if (localStorage.getItem("pronto-token") !== stored) throw new Error("Account changed during sign-in");
   return { adopted, session, role, confirmed: alive === true };
 }

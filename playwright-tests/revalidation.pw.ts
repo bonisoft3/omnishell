@@ -164,7 +164,7 @@ Deno.test("a visit is restored for the subject it was kept under, and forgetting
         who = null
         await kept.write("public", ["/about"], { page: ["about"] })
         kept.close()
-        const shapes = browserShapeSnapshots({ schema: { memo: { durability: "offline" } }, access: {} }, "app", "release-a")
+        const shapes = browserShapeSnapshots({ schema: { memo: { durability: "offline" } }, access: {} }, "app", "release-a", async () => false)
         for (const owner of ["A", "B"]) await shapes.applyBatch("memo", owner, [{ type: "insert", key: "m", value: { id: owner } }], true)
         await shapes.close()
         await forgetAccountRows("app", "A")

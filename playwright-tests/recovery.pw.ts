@@ -28,10 +28,13 @@ async function importClosure(roots: string[]): Promise<string[]> {
   return [...seen]
 }
 
+// A session whose account boot can ask about: the other tokens here name none.
+const tokenOf = (sub: string) => `fixture.${btoa(JSON.stringify({ sub, role: "app_user", iss: "mecha:stack", acr: "1" })).replace(/=+$/, "")}.fixture`
+
 // The door as it serves a release (server/release-addresses.ts): each
 // deployment's tree addressed, every address any deployment wrote still
 // answered, and the current entry at every route.
-async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "live" | true; optionalAuth?: boolean; publicNotice?: boolean } = {}) {
+async function serve(authenticated = false, automaticGuest = false, promoteTo?: string, retarget = false, mutationDrain = false, transition: { gate?: Promise<void>; fail?: number; hatches?: boolean; locales?: boolean; coldBoot?: boolean; progressive?: boolean; delayedThen?: boolean; listRedirect?: boolean; chainRedirect?: boolean; chainDelay?: boolean; cortex?: boolean; cortexRows?: boolean; cortexTimer?: boolean; cortexRetain?: boolean; homeMutation?: boolean; acquisition?: "offline" | "live" | true; optionalAuth?: boolean; publicNotice?: boolean | "offline"; unlinked?: boolean; accountsOnly?: { offline?: boolean; providers?: string[]; passkeys?: string } } = {}) {
 
   const screen = (name: string) => `<section class="screen" data-screen="${name}"><h1>Release</h1><input name="draft" id="draft"><input name="answer" type="radio" value="no"><input name="answer" type="radio" value="yes"><div data-live="probe"><template data-item><p data-text="{id}"></p></template></div></section>`
   const files = new Map<string, string>([
@@ -61,6 +64,8 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   const acquisitions = { held: 0, released: 0, answeredB: 0 }
   let holdShapes = false
   let refusesWrites = false
+  let account = "A"
+  let refusesSession = false
   if (transition.acquisition) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.tables = ["item"]
@@ -71,6 +76,17 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     files.set("shell/shell.json", JSON.stringify(config))
     files.set("shell/screens/other.html", screen("other").replace("</section>", `<div data-live="item" ${transition.acquisition === "offline" ? 'data-order="id.desc"' : 'data-filter="id=eq.shared"'}><template data-item><p id="private-value" data-text="{value}"></p></template></div></section>`))
   }
+  // A screen the navigation links to has its reads opened ahead.
+  if (transition.unlinked) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.routes[1].nav = { strip: false }
+    files.set("shell/shell.json", JSON.stringify(config))
+  }
+  if (transition.accountsOnly) {
+    const config = JSON.parse(files.get("shell/shell.json")!)
+    config.auth = { required: true, guests: false, service: "/auth", ...transition.accountsOnly }
+    files.set("shell/shell.json", JSON.stringify(config))
+  }
   if (transition.optionalAuth) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.auth = { service: "/auth" }
@@ -79,9 +95,9 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
   if (transition.publicNotice) {
     const config = JSON.parse(files.get("shell/shell.json")!)
     config.tables.push("notice")
-    config.read.notice = "lazy"
+    if (transition.publicNotice !== "offline") config.read.notice = "lazy"
     config.access.notice = { scope: "public" }
-    config.schema.notice = { durability: "live", fields: ["id", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) }
+    config.schema.notice = { durability: transition.publicNotice === "offline" ? "offline" : "live", fields: ["id", "value"].map(name => ({ name, type: "string", ...(name === "id" ? { pk: true } : {}) })) }
     files.set("shell/shell.json", JSON.stringify(config))
     files.set("shell/screens/other.html", files.get("shell/screens/other.html")!.replace("</section>", `<div data-live="notice" data-filter="id=eq.n"><template data-item><p id="public-value" data-text="{value}"></p></template></div></section>`))
   }
@@ -262,7 +278,7 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     if (transition.acquisition && path === "test/acquisitions") return Response.json(acquisitions)
     if (transition.acquisition && path === "auth/shape") {
       const authorization = req.headers.get("authorization")
-      const owner = authorization === "Bearer userA" ? "A" : authorization === "Bearer promoted" ? "B" : null
+      const owner = authorization === "Bearer userA" || authorization === `Bearer ${tokenOf("A")}` ? "A" : authorization === "Bearer promoted" || authorization === `Bearer ${tokenOf("B")}` ? "B" : null
       if (owner === null) throw Error(`unexpected session ${authorization}`)
       return Response.json({ token: owner, where: `"owner" = '${owner}'`, expires_in: 900 })
     }
@@ -298,6 +314,9 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
       sources.A.push("item", { operation: "insert", value: row, txid: 12 })
       return Response.json([row], { status: 201, headers: { "x-txid": "12" } })
     }
+    if (path === "auth/session") return refusesSession ? new Response(null, { status: 401 }) : Response.json({ token: tokenOf(account), user: { id: account, guest: false } })
+    if (path === "auth/oidc") return Response.json({ providers: ["google"], credential: {}, passkeys: "signup" })
+    if (path === "crud/app_user") return Response.json([{ id: "A" }])
     if (path === "auth/ways") return Response.json({ ways: [], recent: false, recovery: false })
     if (path === "auth/login/start") return Response.json({ state: "challenge", challenge: "AA" })
     if (path === "auth/login/verify") return Response.json({ token: "promoted", user: { id: promoteTo, handle: "Promoted", guest: false } })
@@ -320,6 +339,8 @@ async function serve(authenticated = false, automaticGuest = false, promoteTo?: 
     base: `http://localhost:${(server.addr as Deno.NetAddr).port}`,
     received,
     holdAcquisition() { holdShapes = true },
+    refuseSession() { refusesSession = true },
+    signInAs(id: string) { account = id },
     refuseWrites(on: boolean) { refusesWrites = on },
     acquisitions,
     releaseAcquisition,
@@ -378,15 +399,22 @@ it("reopens a route visited through the shell after the origin goes offline", as
   } finally { await server.close() }
 })
 
-it("reloads offline expenses with their pending insert", async () => {
+// A browser with a network it gets no answer through (wifi without internet,
+// a server down) says it is online. The stored rows went unread there.
+for (const says of ["offline", "online"]) it(`reloads offline expenses with their pending insert in a browser that says it is ${says}`, async () => {
   const server = await serve(true, false, undefined, false, false, { acquisition: "offline" })
   const profile = await Deno.makeTempDir()
-  let context = await openProfile(profile)
+  const open = async (offline = false) => {
+    const context = await openProfile(profile, offline)
+    if (says === "online") await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => true }))
+    return context
+  }
+  let context = await open()
   try {
     const page = await context.newPage()
-    await page.addInitScript(() => {
-      if (!localStorage.getItem("pronto-token")) localStorage.setItem("pronto-token", JSON.stringify({ token: "userA", user: { id: "A", guest: true } }))
-    })
+    await page.addInitScript((token) => {
+      if (!localStorage.getItem("pronto-token")) localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "A", guest: true } }))
+    }, tokenOf("A"))
     await page.goto(server.base + "/other")
     await ready(page, "A")
     const rows = page.locator('[data-live="item"] p')
@@ -405,7 +433,7 @@ it("reloads offline expenses with their pending insert", async () => {
     await browserExpect(rows).toHaveText(["private A", "offline expense"])
     expect(server.received).toEqual([])
     await context.close()
-    context = await openProfile(profile, true)
+    context = await open(true)
     const reopened = await context.newPage()
     await reopened.goto(server.base + "/other")
     const reopenedRows = reopened.locator('[data-live="item"] p')
@@ -423,12 +451,52 @@ it("reloads offline expenses with their pending insert", async () => {
     await ready(reopened, "A")
     await browserExpect.poll(() => server.received, { timeout: 20000 }).toEqual(["pending"])
     await browserExpect(reopenedRows).toHaveText(["private A", "offline expense"])
-    await reopened.evaluate(() => localStorage.setItem("pronto-token", JSON.stringify({ token: "promoted", user: { id: "B" } })))
+    await reopened.evaluate((token) => localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "B" } })), tokenOf("B"))
     await reopened.reload()
     await browserExpect(reopenedRows).toHaveText(["private B"])
     await context.setOffline(true)
     await reopened.reload()
     await browserExpect(reopenedRows).toHaveText(["private B"])
+  } finally {
+    await context.close()
+    await server.close()
+    await Deno.remove(profile, { recursive: true })
+  }
+})
+
+// An app with no guests opens on the server's word alone unless it says
+// otherwise: a page of stored rows is a person's, and nobody vouched for them.
+for (const offline of [true, false]) it(`an accounts-only app ${offline ? "set to open offline shows" : "shows none of"} its last account's rows with no answer from the server`, async () => {
+  const server = await serve(true, false, undefined, false, false, { acquisition: "offline", accountsOnly: offline ? { offline } : {} })
+  const profile = await Deno.makeTempDir()
+  const context = await openProfile(profile)
+  try {
+    const page = await context.newPage()
+    await page.addInitScript((token) => {
+      if (!localStorage.getItem("pronto-token")) localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "A", guest: false } }))
+    }, tokenOf("A"))
+    await page.goto(server.base + "/other")
+    await ready(page, "A")
+    const rows = page.locator('[data-live="item"] p')
+    await browserExpect(rows).toHaveText(["private A"])
+    await browserExpect.poll(() => page.evaluate(async () =>
+      !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
+    )).toBe(true)
+    await context.setOffline(true)
+    await page.reload()
+    if (offline) await browserExpect(rows).toHaveText(["private A"])
+    else {
+      await browserExpect(page.locator(".shell-unreached")).toBeVisible()
+      await browserExpect(rows).toHaveCount(0)
+    }
+    await context.setOffline(false)
+    await ready(page, "A")
+    await browserExpect(rows).toHaveText(["private A"])
+    // The server's refusal is its word: nothing stored opens on it.
+    server.refuseSession()
+    await page.reload()
+    await browserExpect(rows).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem("pronto-token"))).toBe(null)
   } finally {
     await context.close()
     await server.close()
@@ -538,6 +606,178 @@ for (const required of [true, false]) {
     }
   })
 }
+
+// A page opened from a kept visit holds no live subscription, and a browser
+// that never said it was offline says nothing when the way through returns.
+it("a kept visit opens with no answer from the server and goes live once it answers, in a browser that says it is online", async () => {
+  const server = await serve(true, false, undefined, false, false, { acquisition: "live" })
+  server.releaseAcquisition()
+  const profile = await Deno.makeTempDir()
+  const open = async (offline = false) => {
+    const context = await openProfile(profile, offline)
+    await context.addInitScript((token) => {
+      Object.defineProperty(Navigator.prototype, "onLine", { get: () => true })
+      localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "A" } }))
+    }, tokenOf("A"))
+    const page = await context.newPage()
+    await page.goto(server.base + "/other")
+    await ready(page, "A")
+    await browserExpect(page.locator("#private-value")).toHaveText("private A")
+    return { context, page }
+  }
+  let { context, page } = await open()
+  try {
+    await browserExpect.poll(() => keptAccounts(page)).toEqual(["A"])
+    await browserExpect.poll(() => page.evaluate(async () =>
+      !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href)
+    )).toBe(true)
+    await context.close()
+    ;({ context, page } = await open(true))
+    await refresh(page)
+    await page.waitForTimeout(500)
+    await browserExpect(page.locator("#private-value")).toHaveText("private A")
+    const live = page.waitForEvent("domcontentloaded")
+    await context.setOffline(false)
+    await refresh(page)
+    await live
+    await ready(page, "A")
+    await browserExpect(page.locator("#private-value")).toHaveText("private A")
+  } finally {
+    await context.close()
+    await server.close()
+    await Deno.remove(profile, { recursive: true })
+  }
+})
+
+// Nothing the page asks of its server is answered while `silent` is set; what
+// the worker keeps still is.
+const silence = (token: string) => {
+  const real = globalThis.fetch
+  globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    return localStorage.getItem("silent") && !url.pathname.includes("/_immutable-") ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init)
+  }
+  if (token && !sessionStorage.getItem("seeded")) {
+    sessionStorage.setItem("seeded", "1")
+    localStorage.setItem("pronto-token", JSON.stringify({ token, user: { id: "A", guest: false } }))
+  }
+}
+
+// Nothing else the page asks at boot would tell: an app without accounts makes
+// no request of its sign-in service.
+it("an app without accounts opens its kept rows with no answer, and goes live once there is one", async () => {
+  const server = await serve(false, false, undefined, false, false, { acquisition: true, publicNotice: "offline" })
+  server.releaseAcquisition()
+  try {
+    await withPage(async page => {
+      await page.addInitScript(silence, "")
+      await page.goto(server.base + "/other")
+      await ready(page, "A")
+      await browserExpect(page.locator("#public-value")).toHaveText("public notice")
+      await browserExpect.poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href))).toBe(true)
+      await page.evaluate(() => localStorage.setItem("silent", "1"))
+      await page.reload()
+      await ready(page, "A")
+      await browserExpect(page.locator("#public-value")).toHaveText("public notice")
+      const boot = await page.evaluate(() => performance.timeOrigin)
+      await refresh(page)
+      await page.waitForTimeout(400)
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(boot)
+      await page.evaluate(() => localStorage.removeItem("silent"))
+      await browserExpect.poll(() => page.evaluate(() => performance.timeOrigin).catch(() => boot), { timeout: 20000 }).not.toBe(boot)
+      await ready(page, "A")
+      await browserExpect(page.locator("#public-value")).toHaveText("public notice")
+    })
+  } finally { await server.close() }
+})
+
+it("an accounts-only app nobody is signed in to says there is no connection", async () => {
+  const server = await serve(true, false, undefined, false, false, { accountsOnly: { providers: ["google"], passkeys: "off" } })
+  try {
+    await withPage(async page => {
+      await page.addInitScript(await Deno.readTextFile(new URL("../interpreter/early-gestures.js", import.meta.url)))
+      await page.addInitScript(silence, tokenOf("A"))
+      await page.goto(server.base + "/other")
+      await ready(page, "A")
+      await browserExpect.poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href))).toBe(true)
+      await page.evaluate(() => {
+        localStorage.removeItem("pronto-token")
+        localStorage.setItem("silent", "1")
+      })
+      await page.reload()
+      const retry = page.locator(".shell-unreached button")
+      await browserExpect(retry).toBeVisible()
+      // A document that boots after its first paint holds every click for its screen.
+      const reloaded = page.waitForEvent("domcontentloaded")
+      await retry.click()
+      await reloaded
+    })
+  } finally { await server.close() }
+})
+
+// An app that keeps offline tables waits for their shapes to answer, which a
+// screen showing none of them never opens.
+for (const acquisition of [undefined, "offline"] as const) it(`an account opened unanswered on a screen that keeps nothing is checked again on return${acquisition ? ", in an app that keeps offline tables" : ""}`, async () => {
+  const server = await serve(true, false, undefined, false, false, { acquisition, unlinked: true, accountsOnly: { offline: true } })
+  try {
+    await withPage(async page => {
+      await page.addInitScript(silence, tokenOf("A"))
+      await page.goto(server.base)
+      await ready(page, "A")
+      await browserExpect.poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href))).toBe(true)
+      await page.evaluate(() => localStorage.setItem("silent", "1"))
+      await page.reload()
+      await ready(page, "A")
+      server.refuseSession()
+      await page.evaluate(() => localStorage.removeItem("silent"))
+      await refresh(page)
+      await browserExpect.poll(() => page.evaluate(() => localStorage.getItem("pronto-token")).catch(() => "reloading")).toBe(null)
+    })
+  } finally { await server.close() }
+})
+
+it("a page opened unanswered for one account leaves it once the device is another's", async () => {
+  const server = await serve(true, false, undefined, false, false, { accountsOnly: { offline: true, providers: ["google"] } })
+  try {
+    await withPage(async page => {
+      await page.addInitScript(silence, tokenOf("A"))
+      await page.goto(server.base + "/other")
+      await ready(page, "A")
+      await browserExpect.poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open("pronto-entries-v2")).match(location.href))).toBe(true)
+      await page.evaluate(() => localStorage.setItem("silent", "1"))
+      await page.reload()
+      await ready(page, "A")
+      const boot = await page.evaluate(() => performance.timeOrigin)
+      server.signInAs("B")
+      await page.evaluate(() => localStorage.removeItem("silent"))
+      await refresh(page)
+      await browserExpect.poll(() => page.evaluate(() => performance.timeOrigin).catch(() => boot)).not.toBe(boot)
+    })
+  } finally { await server.close() }
+})
+
+// What a boot learned of the connection is not the page's for life: kept so, a
+// page with nothing to reload for neither kept its later visits nor healed.
+it("a page opened offline on a screen that keeps nothing keeps its later visits once back online", async () => {
+  const server = await serve(false, false, undefined, false, false, { acquisition: "live", publicNotice: true, optionalAuth: true })
+  server.releaseAcquisition()
+  try {
+    await withPage(async page => {
+      const kept = (path: string) => page.evaluate(async path => !!await (await caches.open("pronto-entries-v2")).match(path), path)
+      await page.goto(server.base)
+      await ready(page, "A")
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+      await browserExpect.poll(() => kept("/")).toBe(true)
+      await page.context().setOffline(true)
+      await page.reload()
+      await ready(page, "A")
+      await page.context().setOffline(false)
+      await page.evaluate(() => (window as any).navigate("/other"))
+      await browserExpect(page.locator("#public-value")).toHaveText("public notice")
+      await browserExpect.poll(() => keptPublic(page)).toContain("/other")
+    })
+  } finally { await server.close() }
+})
 
 // A visitor's visit, with its public rows, went to the public visits; a guest
 // adopted in place then acquired its rows into the account's visits, where no

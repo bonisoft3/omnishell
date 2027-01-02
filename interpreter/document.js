@@ -503,8 +503,8 @@ function deferBoot(doc, auth) {
   const loader = doc.createElement("script");
   loader.setAttribute("type", "module");
   if (auth?.required) {
-    const { service, guests, entry } = auth;
-    loader.setAttribute("data-pronto-gate", JSON.stringify({ service, guests, entry }));
+    const { service, guests, entry, offline } = auth;
+    loader.setAttribute("data-pronto-gate", JSON.stringify({ service, guests, entry, offline }));
     const style = doc.createElement("style");
     style.id = "pronto-gate";
     style.textContent = "body > nav, #app > [data-served] { display: none !important }";
