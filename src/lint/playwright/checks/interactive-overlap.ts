@@ -82,6 +82,18 @@ export async function checkInteractiveOverlap(page: Page): Promise<VisualBug[]> 
       return false
     }
 
+    // Whether a scroller of `target` cuts it off at this point: what is drawn
+    // there is outside the scroller, and scrolling brings the target into view.
+    const scrolledOut = (target: Element, x: number, y: number): boolean => {
+      for (let cur = target.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
+        const s = getComputedStyle(cur)
+        const r = cur.getBoundingClientRect()
+        if (/auto|scroll|overlay/.test(s.overflowX) && (x < r.left || x >= r.right)) return true
+        if (/auto|scroll|overlay/.test(s.overflowY) && (y < r.top || y >= r.bottom)) return true
+      }
+      return false
+    }
+
     const captureScroll = (el: Element): Array<readonly [Element, number, number]> => {
       const seen = new Set<Element>()
       const saved: Array<readonly [Element, number, number]> = []
@@ -96,6 +108,13 @@ export async function checkInteractiveOverlap(page: Page): Promise<VisualBug[]> 
       record(document.body)
       return saved
     }
+
+    // scrollIntoView moves a box a reader cannot scroll.
+    const movedHidden = (saved: Array<readonly [Element, number, number]>): boolean =>
+      saved.some(([node, top, left]) => {
+        const s = getComputedStyle(node)
+        return (node.scrollLeft !== left && s.overflowX === "hidden") || (node.scrollTop !== top && s.overflowY === "hidden")
+      })
 
     const restoreScroll = (saved: Array<readonly [Element, number, number]>) => {
       for (const [node, top, left] of saved) {
@@ -165,13 +184,13 @@ export async function checkInteractiveOverlap(page: Page): Promise<VisualBug[]> 
       let hit = findBlocker(htmlEl)
       if ("state" in hit) continue
 
-      if (isDockedChrome(hit.topElement, htmlEl)) {
+      if (isDockedChrome(hit.topElement, htmlEl) || scrolledOut(htmlEl, hit.x, hit.y)) {
         const saved = captureScroll(htmlEl)
         try {
           htmlEl.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
           const recheck = findBlocker(htmlEl)
           if ("state" in recheck) {
-            if (recheck.state === "clear" && recheck.hitTarget) continue
+            if (recheck.state === "clear" && recheck.hitTarget && !movedHidden(saved)) continue
           } else {
             hit = recheck
           }

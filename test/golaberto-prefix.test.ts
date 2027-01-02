@@ -3,7 +3,7 @@ import { parseHTML } from 'linkedom'
 import { appRenderer } from '../server/worker-document.ts'
 import { loadShell } from '../load-shell.ts'
 
-Deno.test('Golaberto team and player stream their heading before local folds settle', async () => {
+Deno.test('Golaberto team and player stream their heading before delayed reads settle', async () => {
   const root = new URL('../../../apps/golaberto/', import.meta.url)
   const assets: Record<string, string> = {}
   async function collect(dir: string) {
@@ -60,14 +60,19 @@ Deno.test('Golaberto team and player stream their heading before local folds set
         while (!hasHeading() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 5))
         assert(hasHeading(), scenario.path + ' did not stream its heading')
         assert(!chunks.join('').includes('</body>'))
+        if (scenario.table === 'player_directory') assert(!chunks.join('').includes('Real Madrid'))
       } finally { gate.resolve() }
       const streamed = await rendering
       const buffered = await render(scenario.path, {read})
       assert.equal(streamed.status, 200)
-      if (scenario.table === 'player_directory') assert(streamed.html.includes('download='), 'CSV fold must produce a download')
       // Normalize equivalent SVG empty-element spellings from the streaming serializer.
       assert.equal(parseHTML(chunks.join('')).document.toString(), parseHTML(streamed.html).document.toString())
       const left = parseHTML(streamed.html).document
+      if (scenario.table === 'player_directory') {
+        const stats = left.querySelector('tbody[data-live="player_stat"] tr')
+        assert(stats && stats.textContent.includes('Real Madrid'), 'the delayed season row must reach the document')
+        assert(Array.from(stats.querySelectorAll('td')).some(cell => cell.textContent.trim() === '90'), 'minutes played')
+      }
       const right = parseHTML(buffered.html).document
       assert.deepEqual(JSON.parse(left.getElementById('pronto-reads')!.textContent), JSON.parse(right.getElementById('pronto-reads')!.textContent))
       left.getElementById('pronto-reads')!.remove()

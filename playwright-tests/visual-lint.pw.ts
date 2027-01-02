@@ -278,6 +278,54 @@ describe("checkInteractiveOverlap - docked fixed/sticky bars", () => {
       { viewport: { width: 1280, height: 720 } },
     ))
 
+  // A wide table in a sideways scroller, beside a side column: the last headers
+  // stand where the column is drawn, and a reader scrolls the table to them.
+  it("allows controls scrolled out of their own container, and still reports one that scrolling leaves covered", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+          .wrap { overflow-x: auto; }
+          .row { display: flex; width: 900px; }
+          .row button { flex: none; width: 100px; height: 44px; }
+          .covered { position: relative; }
+          .covered i { position: absolute; inset: 0; background: red; }
+          aside { background: #eee; height: 400px; }
+        </style>
+        <div class="wrap"><div class="row">
+          ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-testid="col-${n}">${n}</button>`).join("")}
+          <span class="covered"><button data-testid="col-covered">8</button><i></i></span>
+        </div></div>
+        <aside></aside>`)
+        const bugs = await checkInteractiveOverlap(asCheckPage(page))
+        expect(bugs.map((b) => b.element)).toEqual(["col-covered"])
+        expect(await page.evaluate(() => document.querySelector(".wrap")!.scrollLeft)).toBe(0)
+      },
+      { viewport: { width: 820, height: 1180 } },
+    ))
+
+  // scrollIntoView also moves an overflow: hidden box, which no reader can scroll.
+  it("keeps reporting a control only a hidden box's own scroll would uncover", () =>
+    withPage(
+      async (page) => {
+        await page.setContent(`<style>
+          body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+          .wrap { overflow-x: auto; }
+          .clip { overflow: hidden; width: 500px; }
+          .row { display: flex; width: 900px; }
+          .row button { flex: none; width: 100px; height: 44px; }
+          aside { background: #eee; height: 400px; }
+        </style>
+        <div class="wrap"><div class="clip"><div class="row">
+          ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-testid="col-${n}">${n}</button>`).join("")}
+        </div></div></div>
+        <aside></aside>`)
+        const bugs = await checkInteractiveOverlap(asCheckPage(page))
+        expect(bugs.map((b) => b.element)).toEqual(["col-6", "col-7"])
+      },
+      { viewport: { width: 820, height: 1180 } },
+    ))
+
   it("keeps reporting overlap if a scroll retry still never hits the target itself", () =>
     withPage(
       async (page) => {
